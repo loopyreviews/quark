@@ -298,6 +298,13 @@ impl Module for GatewayModule {
                 Err(e) => tracing::error!("the gateway cannot serve: {e:#}"),
             }
         }
+        // The gateway's own text is the one source of its request series on /metrics. Without
+        // monitoring there is no /metrics to add to, which is not an error.
+        if let Ok(gw) = serve::gateway(state)
+            && crate::observability::append_metrics(state, move || gw.metrics_text()).is_err()
+        {
+            tracing::debug!("monitoring is off, so gateway metrics are not exported");
+        }
         tasks
     }
 }

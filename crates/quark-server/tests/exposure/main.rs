@@ -10,6 +10,7 @@ mod domains;
 mod forwarding;
 mod gateway;
 mod integrations;
+mod metrics;
 mod own_address;
 
 use std::collections::HashMap;
