@@ -1774,3 +1774,237 @@ fn doctor_reports_each_check() {
     assert_eq!(r.code, exit::UNAUTHENTICATED);
     assert_eq!(r.json()["ok"], false);
 }
+
+// ---------------------------------------------------------------------------------------------
+// Tables for people
+// ---------------------------------------------------------------------------------------------
+
+fn service(name: &str, state: &str) -> Value {
+    let v = json!({
+        "id": "s-4kz7n2qf8m", "owner": "ada",
+        "spec": {"name": name, "image": "ada/demo:1", "port": 8080, "resources": {"cpu": "1", "memory": "1Gi"}, "ttl": 7200},
+        "state": state, "ready_replicas": 1,
+        "urls": [{"url": format!("https://{name}-ada.quark.example.com"), "public": false}],
+        "internal_address": format!("{name}.ada.svc:8080"), "image": "ada/demo:1",
+        "expires_at": "2099-01-01T00:00:00Z", "cu": {"rate": 1.0, "reserved": 0.0, "used": 0.5},
+        "created_at": "2026-01-05T09:00:00Z", "updated_at": "2026-01-05T09:00:00Z",
+    });
+    serde_json::from_value::<quark_model::Service>(v.clone()).expect("service fixture");
+    v
+}
+
+/// One table case: the arguments, the method and path the fake answers, its answer, and the
+/// words the table must show.
+type TableCase<'a> = (Vec<&'a str>, &'a str, String, Value, Vec<&'a str>);
+
+/// Each renderer turns its API document into a table with the fields a person looks for, and
+/// never falls back to JSON for a well-formed answer.
+#[test]
+fn tables_show_what_matters() {
+    let fake = Fake::start();
+    let q = Quark::new(&fake);
+    let window = |kind: &str| json!({"kind": kind, "start": "2026-01-05T00:00:00Z", "end": "2026-01-12T00:00:00Z", "used": 12.5, "reserved": 16.0, "limit": 1000.0, "remaining": 971.5});
+    let cases: Vec<TableCase> = vec![
+        (
+            vec!["job", "get", JOB],
+            "GET",
+            format!("/jobs/{JOB}"),
+            job(JOB, "train", "failed"),
+            vec!["train", "failed", "exit_code", "ada/train:1"],
+        ),
+        (
+            vec!["job", "events", JOB],
+            "GET",
+            format!("/jobs/{JOB}/events"),
+            json!([{"at": "2026-01-05T09:00:00Z", "kind": "queued", "message": "Waiting for room."}, {"at": "2026-01-05T09:01:00Z", "kind": "started", "message": "Running on worker-1."}]),
+            vec!["queued", "Waiting for room.", "started"],
+        ),
+        (
+            vec!["queue"],
+            "GET",
+            "/queue".into(),
+            json!({"running": [job(JOB, "train", "running")], "waiting": [{"position": 1, "job": job(OTHER, "eval", "queued")}]}),
+            vec!["train", "eval", "capacity"],
+        ),
+        (
+            vec!["service", "list"],
+            "GET",
+            "/services".into(),
+            page(vec![service("demo", "running")], None),
+            vec!["demo", "running"],
+        ),
+        (
+            vec!["service", "get", "demo"],
+            "GET",
+            "/services/demo".into(),
+            service("demo", "running"),
+            vec!["demo", "https://demo-ada.quark.example.com", "8080"],
+        ),
+        (
+            vec!["secret", "list"],
+            "GET",
+            "/secrets".into(),
+            json!([{"name": "hf-token", "owner": "ada", "created_at": "2026-01-05T09:00:00Z", "updated_at": "2026-01-05T09:00:00Z", "used_by": ["train"]}]),
+            vec!["hf-token"],
+        ),
+        (
+            vec!["volume", "list"],
+            "GET",
+            "/volumes".into(),
+            json!([{"name": "data", "owner": "ada", "size": "50Gi", "created_at": "2026-01-05T09:00:00Z"}]),
+            vec!["data", "50Gi"],
+        ),
+        (
+            vec!["capacity"],
+            "GET",
+            "/capacity".into(),
+            json!({"nodes": 3, "nodes_ready": 3, "schedulable": {"cpu": "48", "memory": "192Gi", "gpu": 2}, "allocated": {"cpu": "8", "memory": "32Gi"},
+                "free": {"cpu": "40", "memory": "160Gi", "gpu": 2}, "largest_free": {"cpu": "16", "memory": "64Gi", "gpu": 1},
+                "capacity_rate": 96.0, "rate": 16.0, "running_jobs": 2, "queued_jobs": 1, "services": 1, "week_used": 120.0, "month_used": 480.0}),
+            vec!["40", "160Gi"],
+        ),
+        (
+            vec!["audit"],
+            "GET",
+            "/audit".into(),
+            page(
+                vec![
+                    json!({"id": 7, "at": "2026-01-05T09:00:00Z", "actor": "ada", "agent": "claude", "action": "job.cancel", "target": JOB, "outcome": "ok", "summary": "Cancelled the job train."}),
+                ],
+                None,
+            ),
+            vec!["ada", "job.cancel", "Cancelled the job train."],
+        ),
+        (
+            vec!["whoami"],
+            "GET",
+            "/auth/me".into(),
+            me("ada", &["read", "write"]),
+            vec!["ada", "member"],
+        ),
+        (
+            vec![
+                "estimate",
+                "--name",
+                "t",
+                "--image",
+                "ada/train:1",
+                "--cpu",
+                "4",
+                "--memory",
+                "16Gi",
+            ],
+            "POST",
+            "/estimate".into(),
+            estimate(true, vec![]),
+            vec!["8"],
+        ),
+        (
+            vec!["usage"],
+            "GET",
+            "/usage".into(),
+            json!({"week": window("week"), "month": window("month"), "rate": 8.0}),
+            vec!["12.5", "1000"],
+        ),
+    ];
+    for (args, method, path, reply, want) in cases {
+        fake.on(method, &path, vec![Reply::ok(reply)]);
+        let mut full = args.clone();
+        full.extend(["-o", "table"]);
+        let r = q.run(&full);
+        assert_eq!(r.code, 0, "quark {}: {}", args.join(" "), r.stderr);
+        let first = r.stdout.trim_start().chars().next().unwrap_or(' ');
+        assert!(
+            first != '{' && first != '[',
+            "quark {} fell back to JSON:\n{}",
+            args.join(" "),
+            r.stdout
+        );
+        for w in want {
+            assert!(
+                r.stdout.contains(w),
+                "quark {}: no {w:?} in\n{}",
+                args.join(" "),
+                r.stdout
+            );
+        }
+    }
+}
+
+#[test]
+fn submit_can_wait_for_the_job() {
+    let fake = Fake::start();
+    fake.ok("POST", "/jobs", job(JOB, "train", "queued"));
+    fake.on(
+        "GET",
+        &format!("/jobs/{JOB}"),
+        vec![
+            Reply::ok(job(JOB, "train", "running")),
+            Reply::ok(job(JOB, "train", "succeeded")),
+        ],
+    );
+    let r = Quark::new(&fake).run(&[
+        "job",
+        "submit",
+        "--name",
+        "train",
+        "--image",
+        "ada/train:1",
+        "--cpu",
+        "1",
+        "--memory",
+        "1Gi",
+        "--wait",
+        "--timeout",
+        "1m",
+    ]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(r.json()["state"], "succeeded");
+}
+
+#[test]
+fn a_cloudflare_token_is_read_from_stdin_never_argv() {
+    let fake = Fake::start();
+    fake.ok(
+        "POST",
+        "/integrations/cloudflare",
+        json!({"id": "int-4kz7n2qf8m"}),
+    );
+    let q = Quark::new(&fake);
+    let r = q.run_with_stdin(
+        &[
+            "integration",
+            "cloudflare",
+            "add",
+            "--name",
+            "main",
+            "--account-id",
+            "acct",
+            "--zone",
+            "example.com",
+            "--platform",
+        ],
+        "cf-secret-token\n",
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let seen = &fake.requests("POST", "/integrations/cloudflare")[0];
+    assert_eq!(seen.json()["api_token"], "cf-secret-token");
+    assert_eq!(seen.json()["zone"], "example.com");
+    assert_eq!(seen.param("scope").as_deref(), Some("platform"));
+    assert!(seen.header("idempotency-key").is_some());
+    let empty = q.run_with_stdin(
+        &[
+            "integration",
+            "cloudflare",
+            "add",
+            "--name",
+            "main",
+            "--account-id",
+            "acct",
+            "--zone",
+            "example.com",
+        ],
+        "  \n",
+    );
+    assert_eq!(empty.code, exit::USAGE);
+}
