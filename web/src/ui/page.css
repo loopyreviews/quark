@@ -259,14 +259,15 @@ button.row:hover,
     order: 2;
     margin-left: auto;
   }
+  /* The end's own line stays right-aligned, so a figure sits beside the state or action it is
+     about ("5 days left" next to Revoke); only chips, which describe the row, start at the left. */
   .row-end {
     order: 3;
     width: 100%;
-    justify-content: space-between;
+    justify-content: flex-end;
   }
-  /* A row with no figure keeps its state at the right edge, as on every other row. */
-  .row-end > :only-child {
-    margin-left: auto;
+  .row-end > .chips:first-child {
+    margin-right: auto;
   }
   /* Figures right-align to line up in a column; on their own line they start at the left edge. */
   .row-figure {
