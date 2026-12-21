@@ -1,6 +1,7 @@
 use super::*;
 use crate::distribution::{DIGEST, Params, digest};
 use axum::body::{Body, to_bytes};
+use futures::TryStreamExt;
 use http::{HeaderMap, header};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -233,11 +234,29 @@ impl Registry {
         let platforms = self.platforms(&mut tx, repo, &doc).await?;
         push_repo(&mut tx, repo).await?;
         let at = now();
-        sqlx::query("INSERT INTO manifests(repo,digest,media,body,subject,artifact,annotations,platforms,touched)
-            VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(repo,digest) DO UPDATE SET touched=excluded.touched")
-            .bind(repo).bind(&d).bind(media).bind(&bytes[..]).bind(subject).bind(artifact)
-            .bind(doc.annotations.as_ref().map(serde_json::to_string).transpose()?).bind(serde_json::to_string(&platforms)?).bind(at)
-            .execute(&mut *tx).await?;
+        sqlx::query(
+            "INSERT INTO manifests(
+                repo,digest,media,body,subject,artifact,annotations,platforms,touched
+            )
+            VALUES(?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(repo,digest) DO UPDATE SET touched=excluded.touched",
+        )
+        .bind(repo)
+        .bind(&d)
+        .bind(media)
+        .bind(&bytes[..])
+        .bind(subject)
+        .bind(artifact)
+        .bind(
+            doc.annotations
+                .as_ref()
+                .map(serde_json::to_string)
+                .transpose()?,
+        )
+        .bind(serde_json::to_string(&platforms)?)
+        .bind(at)
+        .execute(&mut *tx)
+        .await?;
         for layer in doc.config.iter().chain(doc.layers.iter().flatten()) {
             sqlx::query("INSERT OR IGNORE INTO layers(repo,parent,blob) VALUES(?,?,?)")
                 .bind(repo)
@@ -256,9 +275,17 @@ impl Registry {
         }
         if r != d {
             super::management::touch_tag(&mut tx, repo, r).await?;
-            sqlx::query("INSERT INTO tags(repo,tag,digest,pushed) VALUES(?,?,?,?)
-                ON CONFLICT(repo,tag) DO UPDATE SET digest=excluded.digest,pushed=excluded.pushed,pulled=NULL")
-                .bind(repo).bind(r).bind(&d).bind(at).execute(&mut *tx).await?;
+            sqlx::query(
+                "INSERT INTO tags(repo,tag,digest,pushed) VALUES(?,?,?,?)
+                ON CONFLICT(repo,tag) DO UPDATE SET
+                    digest=excluded.digest,pushed=excluded.pushed,pulled=NULL",
+            )
+            .bind(repo)
+            .bind(r)
+            .bind(&d)
+            .bind(at)
+            .execute(&mut *tx)
+            .await?;
         }
         tx.commit().await?;
         let mut builder = Response::builder()
@@ -323,24 +350,65 @@ impl Registry {
 
     pub(crate) async fn referrers(&self, repo: &str, d: &str, params: &Params) -> Result<Response> {
         let filter = params.get("artifactType");
-        let rows=sqlx::query("SELECT digest,media,length(body) AS size,artifact,annotations FROM manifests WHERE repo=? AND subject=? AND (? IS NULL OR artifact=?) ORDER BY digest")
-            .bind(repo).bind(d).bind(filter).bind(filter).fetch_all(&self.0.db).await?;
-        let mut descriptors = Vec::new();
-        for row in rows {
-            let mut desc = json!({"digest":row.try_get::<String,_>("digest")?,"mediaType":row.try_get::<String,_>("media")?,"size":row.try_get::<i64,_>("size")?});
+        let after = params.get("last").map(String::as_str).unwrap_or_default();
+        if !after.is_empty() {
+            digest(after)?;
+        }
+        let mut rows = sqlx::query(
+            "SELECT digest,media,length(body) AS size,artifact,annotations FROM manifests
+             WHERE repo=? AND subject=? AND (? IS NULL OR artifact=?) AND digest>?
+             ORDER BY digest",
+        )
+        .bind(repo)
+        .bind(d)
+        .bind(filter)
+        .bind(filter)
+        .bind(after)
+        .fetch(&self.0.db);
+        let mut builder = Response::builder().header(header::CONTENT_TYPE, INDEX);
+        if filter.is_some() {
+            builder = builder.header("oci-filters-applied", "artifactType");
+        }
+        // Annotations can be nearly as large as a manifest. Stream rows into
+        // a bounded page, always allowing at least one descriptor through.
+        let mut page =
+            format!(r#"{{"schemaVersion":2,"mediaType":"{INDEX}","manifests":["#).into_bytes();
+        let mut last = String::new();
+        while let Some(row) = rows.try_next().await? {
+            let mut desc = json!({
+                "digest":row.try_get::<String,_>("digest")?,
+                "mediaType":row.try_get::<String,_>("media")?,
+                "size":row.try_get::<i64,_>("size")?
+            });
             if let Some(artifact) = row.try_get::<Option<String>, _>("artifact")? {
                 desc["artifactType"] = artifact.into();
             }
             if let Some(annotations) = row.try_get::<Option<String>, _>("annotations")? {
                 desc["annotations"] = serde_json::from_str(&annotations)?;
             }
-            descriptors.push(desc);
+            let bytes = serde_json::to_vec(&desc)?;
+            if !last.is_empty() {
+                if page.len() + bytes.len() + 3 > MAX {
+                    let mut query = url::form_urlencoded::Serializer::new(String::new());
+                    query.append_pair("last", &last);
+                    if let Some(value) = filter {
+                        query.append_pair("artifactType", value);
+                    }
+                    builder = builder.header(
+                        header::LINK,
+                        format!(
+                            "</v2/{repo}/referrers/{d}?{}>; rel=\"next\"",
+                            query.finish()
+                        ),
+                    );
+                    break;
+                }
+                page.push(b',');
+            }
+            page.extend(bytes);
+            last = row.try_get("digest")?;
         }
-        let mut builder = Response::builder().header(header::CONTENT_TYPE, INDEX);
-        if filter.is_some() {
-            builder = builder.header("oci-filters-applied", "artifactType");
-        }
-        let index = json!({"schemaVersion":2,"mediaType":INDEX,"manifests":descriptors});
-        Ok(builder.body(Body::from(serde_json::to_vec(&index)?))?)
+        page.extend(b"]}");
+        Ok(builder.body(Body::from(page))?)
     }
 }

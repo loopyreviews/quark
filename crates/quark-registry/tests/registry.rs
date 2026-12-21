@@ -786,3 +786,120 @@ async fn manifest_put_racing_sweep_keeps_its_old_layer() {
         CONFIG
     );
 }
+
+#[tokio::test]
+async fn staging_is_bounded_and_survives_an_interrupted_chunk() {
+    let Fixture { dir, host, reg } = Fixture::new(Config::default(), Some(4)).await;
+    let start = format!("{BASE}/blobs/uploads/");
+    let a = call(&reg, "POST", &start, "", 202).await;
+    let b = call(&reg, "POST", &start, "", 202).await;
+    call(&reg, "PATCH", a.location(), "abc", 202).await;
+    call(&reg, "PATCH", b.location(), "de", 403).await;
+    let id = a.headers["docker-upload-uuid"].to_str().unwrap();
+    let path = dir.path().join("uploads").join(id);
+    let stream = futures::stream::iter([
+        Ok(Bytes::from_static(b"d")),
+        Err(std::io::Error::other("connection lost")),
+    ]);
+    check(
+        request(
+            &reg,
+            "PATCH",
+            a.location(),
+            ADA,
+            &[],
+            Body::from_stream(stream),
+        )
+        .await,
+        400,
+    )
+    .await;
+    assert_eq!(std::fs::read(&path).unwrap(), b"abc");
+    drop(reg);
+    std::fs::write(&path, b"abc-unacknowledged").unwrap();
+    let reg = Registry::open(dir.path(), Config::default(), host.clone(), host)
+        .await
+        .unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), b"abc");
+    call(
+        &reg,
+        "PUT",
+        &format!("{}?digest={}", a.location(), sha("abcd")),
+        "d",
+        201,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn exclusive_volume_and_missing_database() {
+    let Fixture { dir, host, reg } = Fixture::default().await;
+    let open = || Registry::open(dir.path(), Config::default(), host.clone(), host.clone());
+    assert!(matches!(open().await, Err(quark_registry::Error::Locked)));
+    upload(&reg, "ada/train", "data").await;
+    drop(reg);
+    std::fs::rename(
+        dir.path().join("registry.sqlite"),
+        dir.path().join("detached"),
+    )
+    .unwrap();
+    assert!(matches!(
+        open().await,
+        Err(quark_registry::Error::MissingDatabase)
+    ));
+}
+
+#[tokio::test]
+async fn large_referrer_pages_preserve_the_artifact_filter() {
+    let f = Fixture::default().await;
+    let mut artifact = index(INDEX, vec![]);
+    artifact["subject"] = descriptor("subject", IMAGE);
+    artifact["artifactType"] = json!("application/example+json");
+    let mut digests = Vec::new();
+    for i in 0..2 {
+        artifact["annotations"] = json!({"example":format!("{i}{}","a".repeat(4*1024*1024))});
+        digests.push(put(&f.reg, &format!("item{i}"), &artifact).await);
+    }
+    digests.sort();
+    let url = format!(
+        "{BASE}/referrers/{}?artifactType=application%2Fexample%2Bjson",
+        sha("subject")
+    );
+    let first = call(&f.reg, "GET", &url, "", 200).await;
+    assert_eq!(first.json()["manifests"][0]["digest"], digests[0]);
+    let next = first.headers["link"]
+        .to_str()
+        .unwrap()
+        .strip_prefix('<')
+        .unwrap()
+        .split_once('>')
+        .unwrap()
+        .0;
+    assert!(next.contains("artifactType=application%2Fexample%2Bjson"));
+    let second = call(&f.reg, "GET", next, "", 200).await;
+    assert_eq!(second.json()["manifests"][0]["digest"], digests[1]);
+    assert!(!second.headers.contains_key("link"));
+}
+
+#[tokio::test]
+async fn concurrent_chunks_acknowledge_each_offset_once() {
+    let f = Fixture::default().await;
+    let r = call(&f.reg, "POST", &format!("{BASE}/blobs/uploads/"), "", 202).await;
+    let patch = || {
+        request(
+            &f.reg,
+            "PATCH",
+            r.location(),
+            ADA,
+            &[("content-range", "0-1")],
+            "ab",
+        )
+    };
+    let (a, b) = tokio::join!(patch(), patch());
+    assert!(matches!(
+        (a.status().as_u16(), b.status().as_u16()),
+        (202, 416) | (416, 202)
+    ));
+    let url = format!("{}?digest={}", r.location(), sha("ab"));
+    call(&f.reg, "PUT", &url, "", 201).await;
+}

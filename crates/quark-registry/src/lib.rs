@@ -115,6 +115,12 @@ pub enum Error {
     /// Embedded schema could not be applied.
     #[error("Check the registry migration log. {0}")]
     Migration(#[from] sqlx::migrate::MigrateError),
+    /// A second writer attempted to open the same directory.
+    #[error("The registry volume is in use. Share the existing handle or stop the other writer.")]
+    Locked,
+    /// Metadata disappeared independently of the blob store.
+    #[error("Restore the registry database before opening this nonempty blob directory.")]
+    MissingDatabase,
     /// Storage failed.
     #[error("Check registry volume capacity and permissions. {0}")]
     Storage(#[from] std::io::Error),
@@ -190,6 +196,12 @@ impl IntoResponse for Error {
                 http::HeaderValue::from_static("Basic realm=\"quark\""),
             );
         }
+        if status == Status::TOO_MANY_REQUESTS {
+            response.headers_mut().insert(
+                http::header::RETRY_AFTER,
+                http::HeaderValue::from_static("1"),
+            );
+        }
         response
     }
 }
@@ -205,6 +217,8 @@ struct Inner {
     config: Config,
     collection: RwLock<()>,
     uploads: Vec<Mutex<()>>,
+    transfers: tokio::sync::Semaphore,
+    _writer: std::fs::File,
 }
 
 fn now() -> i64 {
@@ -229,6 +243,25 @@ impl Registry {
         for dir in ["uploads", "blobs"] {
             tokio::fs::create_dir_all(root.join(dir)).await?;
         }
+        let writer = std::fs::File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(root.join("writer.lock"))?;
+        writer.try_lock().map_err(|err| match err {
+            std::fs::TryLockError::WouldBlock => Error::Locked,
+            std::fs::TryLockError::Error(err) => err.into(),
+        })?;
+        // An accidentally detached database is not an empty registry. Never
+        // let orphan cleanup erase the only copy of a populated volume.
+        let populated = tokio::fs::read_dir(root.join("blobs"))
+            .await?
+            .next_entry()
+            .await?
+            .is_some();
+        if populated && !root.join("registry.sqlite").try_exists()? {
+            return Err(Error::MissingDatabase);
+        }
         let opts = SqliteConnectOptions::new()
             .filename(root.join("registry.sqlite"))
             .create_if_missing(true)
@@ -241,7 +274,16 @@ impl Registry {
             .max_connections(1)
             .connect_with(opts)
             .await?;
+        if populated
+            && sqlx::query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='blobs'")
+                .fetch_optional(&db)
+                .await?
+                .is_none()
+        {
+            return Err(Error::MissingDatabase);
+        }
         sqlx::migrate!().run(&db).await?;
+        blobs::recover(&db, &root).await?;
         Ok(Self(Arc::new(Inner {
             db,
             root,
@@ -249,6 +291,8 @@ impl Registry {
             policy,
             config,
             collection: RwLock::new(()),
+            transfers: tokio::sync::Semaphore::new(32),
+            _writer: writer,
             uploads: (0..256).map(|_| Mutex::new(())).collect(),
         })))
     }
@@ -262,7 +306,14 @@ impl Registry {
 }
 
 async fn push_repo(db: &mut SqliteConnection, repo: &str) -> Result<()> {
-    sqlx::query("INSERT INTO repositories(name,owner,pushed) VALUES(?,?,?) ON CONFLICT(name) DO UPDATE SET pushed=excluded.pushed")
-        .bind(repo).bind(owner(repo)).bind(now()).execute(db).await?;
+    sqlx::query(
+        "INSERT INTO repositories(name,owner,pushed) VALUES(?,?,?)
+         ON CONFLICT(name) DO UPDATE SET pushed=excluded.pushed",
+    )
+    .bind(repo)
+    .bind(owner(repo))
+    .bind(now())
+    .execute(db)
+    .await?;
     Ok(())
 }

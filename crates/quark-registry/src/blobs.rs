@@ -11,6 +11,36 @@ use tokio::{
 use tokio_util::io::ReaderStream;
 use uuid::Uuid;
 
+// The offset is the durable acknowledgement. An interrupted write can leave
+// an extra tail. A crash after the final rename can leave no staging file.
+pub(crate) async fn recover(db: &SqlitePool, root: &Path) -> Result<()> {
+    let rows: Vec<(String, i64)> = sqlx::query_as("SELECT id,offset FROM uploads")
+        .fetch_all(db)
+        .await?;
+    for (id, offset) in rows {
+        Uuid::try_parse(&id).map_err(|_| invalid())?;
+        let path = root.join("uploads").join(&id);
+        match fs::metadata(&path).await {
+            Ok(meta) if meta.len() >= offset as u64 => {
+                if meta.len() > offset as u64 {
+                    let file = File::options().write(true).open(path).await?;
+                    file.set_len(offset as u64).await?;
+                    file.sync_all().await?;
+                }
+                continue;
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+        sqlx::query("DELETE FROM uploads WHERE id=?")
+            .bind(id)
+            .execute(db)
+            .await?;
+    }
+    Ok(())
+}
+
 pub(crate) struct Upload<'a> {
     pub method: Method,
     pub headers: &'a HeaderMap,
@@ -65,8 +95,15 @@ async fn link(
         }
     }
     push_repo(db, repo).await?;
-    sqlx::query("INSERT INTO links(repo,digest,touched) VALUES(?,?,?) ON CONFLICT(repo,digest) DO UPDATE SET touched=excluded.touched")
-        .bind(repo).bind(d).bind(now()).execute(db).await?;
+    sqlx::query(
+        "INSERT INTO links(repo,digest,touched) VALUES(?,?,?)
+         ON CONFLICT(repo,digest) DO UPDATE SET touched=excluded.touched",
+    )
+    .bind(repo)
+    .bind(d)
+    .bind(now())
+    .execute(db)
+    .await?;
     Ok(())
 }
 pub(crate) async fn owner_bytes(db: &mut SqliteConnection, user: &str) -> Result<u64> {
@@ -236,8 +273,20 @@ impl Registry {
                 } else {
                     None
                 };
-                self.append(repo, id, offset, target, req.headers, req.body)
-                    .await
+                let result = self
+                    .append(repo, id, offset, target, req.headers, req.body)
+                    .await;
+                if result.is_err() {
+                    // Failed chunks and digest mismatches must not consume
+                    // space outside the acknowledged session size.
+                    let path = self.upload_path(id);
+                    if let Ok(file) = File::options().write(true).open(path).await
+                        && file.metadata().await?.len() > offset
+                    {
+                        file.set_len(offset).await?;
+                    }
+                }
+                result
             }
             _ => Err(reject(
                 Status::METHOD_NOT_ALLOWED,
@@ -282,41 +331,66 @@ impl Registry {
         }
         file.set_len(offset).await?;
         file.seek(SeekFrom::Start(offset)).await?;
-        let mut stream = body.into_data_stream();
-        let mut len = offset;
-        while let Some(chunk) = tokio::time::timeout(Duration::from_secs(120), stream.next())
-            .await
-            .map_err(|_| invalid())?
-        {
-            let bytes = chunk.map_err(|_| invalid())?;
-            len = len.checked_add(bytes.len() as u64).ok_or_else(invalid)?;
-            if len > i64::MAX as u64 || expected.is_some_and(|n| len - offset > n) {
+        let received = async {
+            let mut stream = body.into_data_stream();
+            let mut len = offset;
+            while let Some(chunk) = tokio::time::timeout(Duration::from_secs(120), stream.next())
+                .await
+                .map_err(|_| invalid())?
+            {
+                let bytes = chunk.map_err(|_| invalid())?;
+                len = len.checked_add(bytes.len() as u64).ok_or_else(invalid)?;
+                if len > i64::MAX as u64 || expected.is_some_and(|n| len - offset > n) {
+                    return Err(invalid());
+                }
+                if let Some(limit) = limit
+                    && len > limit
+                {
+                    return Err(quota_error(limit, self.owner_usage(owner(repo)).await?));
+                }
+                file.write_all(&bytes).await?;
+            }
+            if [expected, declared]
+                .into_iter()
+                .flatten()
+                .any(|n| n != len - offset)
+            {
                 return Err(invalid());
             }
-            if let Some(limit) = limit
-                && len > limit
-            {
-                return Err(quota_error(limit, self.owner_usage(owner(repo)).await?));
-            }
-            file.write_all(&bytes).await?;
+            Ok(len)
         }
-        if [expected, declared]
-            .into_iter()
-            .flatten()
-            .any(|n| n != len - offset)
-        {
-            return Err(invalid());
-        }
+        .await;
+        // Tokio may still have a write in flight when reading a later frame
+        // fails. Join it before rolling back the session's uncommitted tail.
         file.flush().await?;
+        let len = received?;
         file.sync_all().await?;
         drop(file);
         let Some(d) = target else {
+            let mut tx = self.0.db.begin().await?;
+            // Bound staged content independently from published content.
+            // Until the digest is verified we cannot know whether it deduplicates.
+            if let Some(limit) = limit {
+                let staged: i64 = sqlx::query_scalar(
+                    "SELECT coalesce(sum(offset),0) FROM uploads WHERE id<>? AND repo GLOB ?",
+                )
+                .bind(id)
+                .bind(format!("{}/*", owner(repo)))
+                .fetch_one(&mut *tx)
+                .await?;
+                if (staged as u64).saturating_add(len) > limit {
+                    return Err(denied(format!(
+                        "The staging limit is {limit} bytes. Other pending uploads use {staged} bytes. Finish or cancel an upload first."
+                    )));
+                }
+            }
             sqlx::query("UPDATE uploads SET offset=?, touched=? WHERE id=?")
                 .bind(len as i64)
                 .bind(now())
                 .bind(id)
-                .execute(&self.0.db)
+                .execute(&mut *tx)
                 .await?;
+            tx.commit().await?;
             return progress(repo, id, len, Status::ACCEPTED);
         };
         let mut file = File::open(&path).await?;
@@ -336,7 +410,8 @@ impl Registry {
         // can leave an unlinked complete object, never a partially visible one.
         let mut tx = self.0.db.begin().await?;
         sqlx::query(
-            "INSERT INTO blobs(digest,size,created) VALUES(?,?,?) ON CONFLICT(digest) DO NOTHING",
+            "INSERT INTO blobs(digest,size,created) VALUES(?,?,?)
+         ON CONFLICT(digest) DO NOTHING",
         )
         .bind(d)
         .bind(len as i64)
@@ -391,7 +466,7 @@ impl Registry {
             let Some((start, end)) = range(value, size) else {
                 let mut resp = reject(
                     Status::RANGE_NOT_SATISFIABLE,
-                    "RANGE_INVALID",
+                    "SIZE_INVALID",
                     "Request a range within this blob.",
                 )
                 .into_response();

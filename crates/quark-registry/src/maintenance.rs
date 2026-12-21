@@ -59,8 +59,13 @@ impl Registry {
         let at = now();
         let mut removed = 0;
         for (repo, rule) in rules(&mut tx, &self.0.config.retention).await? {
-            let tags:Vec<(String,String,i64)>=sqlx::query_as("SELECT tag,digest,max(pushed,coalesce(pulled,0)) FROM tags WHERE repo=? ORDER BY pushed DESC,tag")
-                .bind(&repo).fetch_all(&mut *tx).await?;
+            let tags = sqlx::query_as::<_, (String, String, i64)>(
+                "SELECT tag,digest,max(pushed,coalesce(pulled,0))
+                 FROM tags WHERE repo=? ORDER BY pushed DESC,tag",
+            )
+            .bind(&repo)
+            .fetch_all(&mut *tx)
+            .await?;
             for (index, (tag, d, recent)) in tags.into_iter().enumerate() {
                 if !keep(&rule, index, &tag, recent, at) && self.uses(&repo, &tag, &d).await? == 0 {
                     untag(&mut tx, &repo, &tag).await?;
@@ -153,9 +158,15 @@ impl Registry {
     }
 
     async fn prune(&self, db: &mut SqliteConnection, repo: &str, before: i64) -> Result<u32> {
-        let rows:Vec<(String,bool)>=sqlx::query_as("SELECT digest, touched>=? OR EXISTS(
-            SELECT 1 FROM tags t WHERE t.repo=m.repo AND t.digest=m.digest) FROM manifests m WHERE repo=?")
-            .bind(before).bind(repo).fetch_all(&mut *db).await?;
+        let rows = sqlx::query_as::<_, (String, bool)>(
+            "SELECT digest, touched>=? OR EXISTS(
+                SELECT 1 FROM tags t WHERE t.repo=m.repo AND t.digest=m.digest
+             ) FROM manifests m WHERE repo=?",
+        )
+        .bind(before)
+        .bind(repo)
+        .fetch_all(&mut *db)
+        .await?;
         let mut pending = Vec::new();
         let mut dead = HashSet::new();
         for (d, root) in rows {

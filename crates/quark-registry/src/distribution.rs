@@ -49,7 +49,7 @@ pub(crate) fn tag(value: &str) -> Result<()> {
     TAG.is_match(value).then_some(()).ok_or_else(|| {
         reject(
             Status::BAD_REQUEST,
-            "TAG_INVALID",
+            "MANIFEST_INVALID",
             "Supply a valid tag of at most 128 characters.",
         )
     })
@@ -85,10 +85,25 @@ fn credentials(value: &HeaderValue) -> Option<Credentials> {
 }
 
 async fn handle(State(reg): State<Registry>, req: Request) -> Response {
-    let mut response = reg
-        .dispatch(req)
+    // Keep each upload's lock until its last file write and metadata change
+    // finish, even when hyper drops the handler on a disconnect.
+    let result = if matches!(*req.method(), Method::PUT | Method::POST | Method::PATCH) {
+        tokio::spawn(async move {
+            let _permit = reg.0.transfers.try_acquire().map_err(|_| {
+                reject(
+                    Status::TOO_MANY_REQUESTS,
+                    "TOOMANYREQUESTS",
+                    "The registry is busy. Retry in one second.",
+                )
+            })?;
+            reg.dispatch(req).await
+        })
         .await
-        .unwrap_or_else(IntoResponse::into_response);
+        .unwrap_or(Err(Error::Unavailable))
+    } else {
+        reg.dispatch(req).await
+    };
+    let mut response = result.unwrap_or_else(IntoResponse::into_response);
     response
         .headers_mut()
         .insert(VERSION, HeaderValue::from_static("registry/2.0"));
@@ -266,8 +281,16 @@ impl Registry {
                 tag(last)?;
             }
             super::management::exists(&mut db, repo).await?;
-            sqlx::query_scalar("SELECT tag FROM tags WHERE repo=? AND (tag COLLATE NOCASE,tag)>(?,?) ORDER BY tag COLLATE NOCASE,tag LIMIT ?")
-                .bind(repo).bind(last).bind(last).bind(n+1).fetch_all(&mut *db).await?
+            sqlx::query_scalar(
+                "SELECT tag FROM tags WHERE repo=? AND (tag COLLATE NOCASE,tag)>(?,?)
+                 ORDER BY tag COLLATE NOCASE,tag LIMIT ?",
+            )
+            .bind(repo)
+            .bind(last)
+            .bind(last)
+            .bind(n + 1)
+            .fetch_all(&mut *db)
+            .await?
         } else {
             sqlx::query_scalar("SELECT name FROM repositories WHERE name>? ORDER BY name LIMIT ?")
                 .bind(last)

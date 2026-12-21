@@ -31,11 +31,23 @@ pub(crate) async fn exists(db: &mut SqliteConnection, repo: &str) -> Result<()> 
 }
 
 async fn repository(db: &mut SqliteConnection, repo: &str) -> Result<Repository> {
-    let row=sqlx::query("SELECT owner,retention,pushed,pulled,
-        (SELECT count(*) FROM tags WHERE repo=name) AS tags,
-        (SELECT coalesce(sum(size),0) FROM blobs WHERE digest IN (
-            SELECT blob FROM image_blobs i JOIN tags t ON i.repo=t.repo AND t.digest=i.root WHERE i.repo=name
-        )) AS size FROM repositories WHERE name=?").bind(repo).fetch_optional(db).await?.ok_or_else(unknown_repo)?;
+    let row = sqlx::query(
+        "WITH RECURSIVE reachable(digest) AS (
+            SELECT digest FROM tags WHERE repo=?1
+            UNION
+            SELECT child FROM children JOIN reachable ON parent=digest WHERE repo=?1
+        )
+        SELECT owner,retention,pushed,pulled,
+            (SELECT count(*) FROM tags WHERE repo=?1) AS tags,
+            (SELECT coalesce(sum(size),0) FROM blobs WHERE digest IN (
+                SELECT blob FROM layers JOIN reachable ON parent=digest WHERE repo=?1
+            )) AS size
+        FROM repositories WHERE name=?1",
+    )
+    .bind(repo)
+    .fetch_optional(db)
+    .await?
+    .ok_or_else(unknown_repo)?;
     Ok(Repository {
         name: repo.into(),
         owner: row.try_get("owner")?,
@@ -58,8 +70,16 @@ async fn repository(db: &mut SqliteConnection, repo: &str) -> Result<Repository>
 
 pub(crate) async fn touch_tag(db: &mut SqliteConnection, repo: &str, tag: &str) -> Result<()> {
     // Start the untagged clock on removal or replacement, even for old images.
-    sqlx::query("UPDATE manifests SET touched=? WHERE repo=? AND digest=(SELECT digest FROM tags WHERE repo=? AND tag=?)")
-        .bind(now()).bind(repo).bind(repo).bind(tag).execute(db).await?;
+    sqlx::query(
+        "UPDATE manifests SET touched=? WHERE repo=?
+         AND digest=(SELECT digest FROM tags WHERE repo=? AND tag=?)",
+    )
+    .bind(now())
+    .bind(repo)
+    .bind(repo)
+    .bind(tag)
+    .execute(db)
+    .await?;
     Ok(())
 }
 pub(crate) async fn untag(db: &mut SqliteConnection, repo: &str, tag: &str) -> Result<()> {
@@ -90,8 +110,16 @@ impl Registry {
     ) -> Result<Page<Repository>> {
         let mut db = self.0.db.acquire().await?;
         let limit = limit.clamp(1, PAGE_MAX);
-        let mut names:Vec<String>=sqlx::query_scalar("SELECT name FROM repositories WHERE (? IS NULL OR owner=?) AND name>? ORDER BY name LIMIT ?")
-            .bind(owner).bind(owner).bind(cursor.unwrap_or("")).bind(limit+1).fetch_all(&mut *db).await?;
+        let mut names: Vec<String> = sqlx::query_scalar(
+            "SELECT name FROM repositories WHERE (? IS NULL OR owner=?)
+             AND name>? ORDER BY name LIMIT ?",
+        )
+        .bind(owner)
+        .bind(owner)
+        .bind(cursor.unwrap_or(""))
+        .bind(limit + 1)
+        .fetch_all(&mut *db)
+        .await?;
         let more = names.len() > limit as usize;
         names.truncate(limit as usize);
         let mut items = Vec::new();
@@ -116,10 +144,23 @@ impl Registry {
         name(repo)?;
         let mut db = self.0.db.acquire().await?;
         exists(&mut db, repo).await?;
-        let rows=sqlx::query("SELECT t.*,m.platforms,(SELECT coalesce(sum(size),0) FROM image_blobs i JOIN blobs b ON i.blob=b.digest
-            WHERE i.repo=t.repo AND i.root=t.digest) AS size
-            FROM tags t JOIN manifests m USING(repo,digest) WHERE t.repo=? ORDER BY t.pushed DESC,tag")
-            .bind(repo).fetch_all(&mut *db).await?;
+        let rows = sqlx::query(
+            "WITH RECURSIVE tree(root,node) AS (
+                SELECT DISTINCT digest,digest FROM tags WHERE repo=?1
+                UNION
+                SELECT root,child FROM children JOIN tree ON parent=node WHERE repo=?1
+            ), sizes AS (
+                SELECT root,sum(size) AS bytes FROM (
+                    SELECT DISTINCT root,blob FROM tree JOIN layers ON node=parent WHERE repo=?1
+                ) JOIN blobs ON blob=digest GROUP BY root
+            )
+            SELECT t.*,m.platforms,coalesce(sizes.bytes,0) AS size
+            FROM tags t JOIN manifests m USING(repo,digest) LEFT JOIN sizes ON root=t.digest
+            WHERE t.repo=?1 ORDER BY t.pushed DESC,tag",
+        )
+        .bind(repo)
+        .fetch_all(&mut *db)
+        .await?;
         drop(db);
         let mut result = Vec::new();
         for row in rows {
@@ -287,9 +328,14 @@ impl Registry {
 
     /// Global deduplicated blob storage and last successful maintenance run.
     pub async fn usage(&self) -> Result<RegistryUsage> {
-        let row:SqliteRow=sqlx::query("SELECT (SELECT count(*) FROM repositories) AS repos,(SELECT count(*) FROM tags) AS tags,
-            (SELECT coalesce(sum(size),0) FROM blobs) AS bytes,(SELECT report FROM maintenance WHERE id=1) AS report")
-            .fetch_one(&self.0.db).await?;
+        let row: SqliteRow = sqlx::query(
+            "SELECT (SELECT count(*) FROM repositories) AS repos,
+                    (SELECT count(*) FROM tags) AS tags,
+                    (SELECT coalesce(sum(size),0) FROM blobs) AS bytes,
+                    (SELECT report FROM maintenance WHERE id=1) AS report",
+        )
+        .fetch_one(&self.0.db)
+        .await?;
         Ok(RegistryUsage {
             repositories: row.try_get("repos")?,
             tags: row.try_get("tags")?,
