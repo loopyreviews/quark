@@ -14,6 +14,14 @@ quark service create --name api --image ada/api:3 --port 8000 --cpu 1 --memory 1
     --metrics-port 8000 --metrics-path /metrics
 ```
 
+A job that listens on a port can be scraped the same way, with the same two flags. An answer
+that carries no `Content-Type` is read as the text format, so a file behind any web server
+will do. `up` says whether the last scrape worked, 1 or 0:
+
+```sh
+quark metrics query 'up{quark_id="$service"}' --service api
+```
+
 **A job** pushes them. Quark sets `QUARK_METRICS_URL` and `QUARK_METRICS_TOKEN` in every
 workload; POST the text format there, with the token as a bearer token, every 10 to 60 seconds:
 

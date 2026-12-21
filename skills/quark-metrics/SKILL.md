@@ -87,7 +87,9 @@ quark metrics query 'rate(pod_cpu_usage_seconds_total{quark_id="$job"}[5m])' --j
 quark metrics query 'quark_workload_cu_used{quark_pipeline="$pipeline"}' --pipeline moons --json
 ```
 
-An empty result right after starting is normal: wait for the first push or scrape.
+An empty result right after starting is normal: wait for the first push or scrape. If a
+scraped workload stays empty, ask whether the scrape works: `up{quark_id="$job"}` with
+`--job <name>` is 1 when it does and 0 when the port, the path or the format is wrong.
 
 ## Dashboards
 
