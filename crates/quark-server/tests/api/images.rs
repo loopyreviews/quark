@@ -484,7 +484,8 @@ async fn removal_wakes_collection_and_the_task_exits_on_shutdown() {
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
             let event = events.recv().await.unwrap();
-            if event.topic == "registry" && event.id.is_none() {
+            // A delete names its repository. Collection invalidates the entire list.
+            if event.topic == "images" && event.id.is_none() {
                 break;
             }
         }
