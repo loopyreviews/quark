@@ -42,15 +42,19 @@
 mod check;
 mod client;
 mod error;
+#[cfg(feature = "mock")]
+pub mod mock;
+mod probe;
 mod reconcile;
 mod types;
 
 pub use check::{AccessCheck, AccessProblem, REQUIRED_PERMISSIONS, check_access};
 pub use client::{Client, DEFAULT_BASE_URL, RetryPolicy};
 pub use error::{CloudflareError, Permission, Result};
+pub use probe::{PROBE_PATH, ProbeOutcome, ProbeSettings, is_internal, probe};
 pub use reconcile::{
     Change, Failure, FailureKind, Publication, ReconcileReport, Warning, certificate_warning,
-    reconcile, record_comment, teardown,
+    reconcile, record_comment, release, teardown,
 };
 pub use types::{
     ApiToken, Connector, DnsRecord, IngressRule, NewDnsRecord, TokenInfo, TokenOwner, TokenStatus,

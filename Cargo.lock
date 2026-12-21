@@ -2412,6 +2412,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "chrono",
+ "quark-cloudflare",
  "rand 0.9.5",
  "reqwest",
  "rustls",
@@ -2575,6 +2576,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "quark-cloudflare",
  "quark-gateway",
  "quark-kube",
  "quark-model",

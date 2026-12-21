@@ -113,6 +113,25 @@ pub struct ReadinessProbe {
     pub port: u16,
 }
 
+/// What a pod is for. Each role has its own naming and labelling rules in the builder.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PodRole {
+    /// A job's or a service's pod: named `<id>-<attempt or generation>-<index>`, tracked by the
+    /// controllers, listed by [`Cluster::list_pods`] and watched.
+    #[default]
+    Workload,
+    /// A tunnel connector Quark runs for an integration (`int-...`) in its own namespace. It is
+    /// named `<integration id>-<generation>-0`, runs as an unprivileged user with a read-only
+    /// root filesystem and no capabilities, and is placed by Kubernetes. Connectors are not
+    /// workloads: [`Cluster::list_pods`] and [`Cluster::watch`] leave them out, and their
+    /// requests count on their node like another tenant's pod (`NodeObservation::other`), so
+    /// the scheduler counts them exactly once. [`Cluster::connectors`] lists them.
+    Connector,
+}
+
+/// The value of the kind label on connector pods.
+pub const CONNECTOR_KIND: &str = "connector";
+
 /// How the node handles container exits.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum RestartPolicy {
@@ -168,6 +187,8 @@ pub struct PodPlan {
     pub hostname: Option<String>,
     /// Name of the workers' headless service.
     pub subdomain: Option<String>,
+    /// What the pod is for. Workloads unless set.
+    pub role: PodRole,
 }
 impl PodPlan {
     /// Start a plan with a stable name and workload labels. Fill in namespace,
@@ -349,8 +370,11 @@ pub trait Cluster: Send + Sync {
     ) -> Result<()>;
     /// Read one pod or return NotFound.
     async fn get_pod(&self, namespace: &str, name: &str) -> Result<PodObservation>;
-    /// Managed pods across namespaces, optionally filtered by workload id.
+    /// Managed workload pods across namespaces, optionally filtered by workload id. Connector
+    /// pods are not included.
     async fn list_pods(&self, workload: Option<&str>) -> Result<Vec<PodObservation>>;
+    /// Connector pods ([`PodRole::Connector`]) across namespaces.
+    async fn connectors(&self) -> Result<Vec<PodObservation>>;
     /// Snapshot and follow cluster changes until dropped.
     fn watch(&self) -> EventStream;
     /// Read a log without requiring UTF-8 or complete lines.

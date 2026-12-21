@@ -46,7 +46,27 @@ User workloads run in one namespace per user, `quark-<username>`, which Quark cr
 |---|---|---|
 | `QUARK_GATEWAY_PRIVATE_URL` | off | The private address of a service, with `{label}` standing for `<service>-<owner>`: `http://{label}.203-0-113-7.sslip.io:30081` or `https://{label}.apps.example.com` |
 | `QUARK_GATEWAY_TUNNEL_TARGET` | `http://quark.quark.svc.cluster.local:8082` | Where tunnel connectors send traffic: the public gateway, as seen from inside the cluster |
-| `QUARK_CLOUDFLARED_IMAGE` | a pinned `cloudflare/cloudflared` tag | The connector image |
+| `QUARK_CLOUDFLARED_IMAGE` | `cloudflare/cloudflared:2026.12.2` | The connector image. Quark runs it as user 65532 with a read-only root filesystem and no capabilities, so another image must work that way too. |
+| `QUARK_CLOUDFLARED_PROTOCOL` | `auto` | How connectors reach Cloudflare: `auto`, `http2` or `quic`. Choose `http2` where outbound UDP is blocked. |
+| `QUARK_GATEWAY_PORTS` | off | Port mode, for installations without wildcard DNS: a range like `31000-31099`, at most 1000 ports, none of them one of Quark's own listeners. Each service and control also holds a port of it, kept for its life, and is reached at `http://<host of QUARK_BASE_URL>:<port>` whatever the `Host` header says. The private gateway listens on every port of the range on `QUARK_GATEWAY_LISTEN`'s address; a port it cannot take stops start-up with an error naming this variable. Without `QUARK_GATEWAY_PRIVATE_URL`, the port address is a service's only private address. |
+| `QUARK_TRUSTED_PROXIES` | none | Comma-separated addresses or CIDRs, like `10.0.0.0/8, 192.0.2.7`, whose `X-Forwarded-For`, `X-Forwarded-Proto` and `CF-Connecting-IP` the public gateway believes, besides Quark's own connector pods. Set it when a proxy of your own, not a Quark connector, sends traffic to the public gateway. |
+
+A port the gateway cannot bind stops the server at start-up with an error naming
+`QUARK_GATEWAY_LISTEN` or `QUARK_PUBLIC_GATEWAY_LISTEN`.
+
+Each tunnel connector is one pod in Quark's namespace, named after its integration and labelled
+`quark.dev/kind=connector`, with the tunnel token in a Kubernetes secret,
+`quark-tunnel-<integration>`. It runs
+`cloudflared tunnel --no-autoupdate --metrics 0.0.0.0:2000 run`, is ready when `/ready` on port
+2000 answers, and sends traffic to `QUARK_GATEWAY_TUNNEL_TARGET`. Quark recreates it when it
+disappears and replaces it when its token, image, protocol or target changes. Its CPU and memory
+count against the node like any other pod, once.
+
+Most service hostnames are published by the domain's wildcard DNS record. An explicit record is
+made only for a name the wildcard does not cover, such as a domain's own apex or Quark's own host.
+A resolver that looked such a name up before its record existed keeps the negative answer for up
+to the zone's negative TTL, 30 minutes on Cloudflare, so a name asked for too early may take that
+long to start working from some places.
 
 ## Metrics
 

@@ -333,8 +333,8 @@ const HELP: &[Entry] = &[
     (
         "control list",
         "List control pages.",
-        "Each page with the jobs and services it controls, the actions it offers, its addresses and when it expires.",
-        "quark control list",
+        "Each page with the jobs and services it controls, the actions it offers, its addresses and when it expires. Yours by default; --all shows everyone's to an admin.",
+        "quark control list\n  quark control list --all",
     ),
     (
         "control get",

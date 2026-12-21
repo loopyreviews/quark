@@ -47,6 +47,8 @@ config:
   QUARK_GATEWAY_PRIVATE_URL: ""
   QUARK_GATEWAY_TUNNEL_TARGET: "" # quark Service in release namespace
   QUARK_CLOUDFLARED_IMAGE: ""
+  QUARK_CLOUDFLARED_PROTOCOL: "" # auto, http2 or quic; auto when empty
+  QUARK_TRUSTED_PROXIES: "" # Comma-separated CIDRs whose forwarding headers count
   QUARK_PROMETHEUS_URL: "" # Local sidecar when enabled
   QUARK_GRAFANA_URL: "" # Local sidecar when enabled
 
@@ -54,6 +56,10 @@ nodePort:
   enabled: false
   api: 30080
   gateway: 30081
+  # Port mode, where there is no wildcard DNS: a range like 31000-31099 within 30000-32767 and
+  # at most 300 wide. Each service and control also gets a port of it, reached at
+  # http://<host of QUARK_BASE_URL>:<port>. Sets QUARK_GATEWAY_PORTS.
+  gatewayPorts: ""
 # Ingress serves the dashboard, API and registry only.
 ingress:
   enabled: false

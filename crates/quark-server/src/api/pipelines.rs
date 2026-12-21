@@ -258,7 +258,8 @@ async fn remove(
         .into_iter()
         .filter(|s| s.deleted_at.is_none())
         .collect();
-    if jobs.is_empty() && services.is_empty() {
+    // A pipeline of only dashboards or controls has neither jobs nor services, and is still one.
+    if jobs.is_empty() && services.is_empty() && build(&state, &owner, &name).await?.is_none() {
         return Err(ApiError::not_found(format!("pipeline {name}")).into());
     }
     let mut tx = state.store.begin().await?;

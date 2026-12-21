@@ -20,6 +20,9 @@ pub const REQUIRED_PERMISSIONS: [Permission; 3] = [
 /// One thing in the way.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AccessProblem {
+    /// What the problem is about, named as the setup's field: `api_token`, `account_id`,
+    /// `zone` or `tunnel`.
+    pub field: &'static str,
     /// The permission to add, when that is the fix.
     pub permission: Option<Permission>,
     /// A sentence for the person who made the token.
@@ -91,6 +94,7 @@ impl AccessCheck {
 
 fn missing(permission: Permission, scope: &str) -> AccessProblem {
     AccessProblem {
+        field: "api_token",
         permission: Some(permission),
         message: format!(
             "The token is missing {} for {scope}, which Quark needs {}.",
@@ -115,6 +119,7 @@ pub async fn check_access(
         Ok(info) => check.token = Some(info),
         Err(CloudflareError::Unauthorized { message }) => {
             check.problems.push(AccessProblem {
+                field: "api_token",
                 permission: None,
                 message: format!(
                     "Cloudflare does not accept the token ({message}). Create a new API token and enter it again."
@@ -132,6 +137,7 @@ pub async fn check_access(
             check.problems.push(missing(Permission::TunnelEdit, &account_scope))
         }
         Err(CloudflareError::NotFound { .. }) => check.problems.push(AccessProblem {
+            field: "account_id",
             permission: None,
             message: format!(
                 "Cloudflare has no account {account_id} that this token can see. Check the account id: it is on the right of the account's overview page."
@@ -139,6 +145,7 @@ pub async fn check_access(
         }),
         Err(e) if e.is_transient() => return Err(e),
         Err(e) => check.problems.push(AccessProblem {
+            field: "account_id",
             permission: None,
             message: e.to_string(),
         }),
@@ -151,6 +158,7 @@ pub async fn check_access(
             check.problems.push(missing(Permission::ZoneRead, &zone_scope))
         }
         Err(CloudflareError::NotFound { .. }) => check.problems.push(AccessProblem {
+            field: "zone",
             permission: Some(Permission::ZoneRead),
             message: format!(
                 "Quark could not find the zone {zone_name} in the account {account_id}. Check the zone's name, that it is in this account, and that the token's zone resources include it."
@@ -158,6 +166,7 @@ pub async fn check_access(
         }),
         Err(e) if e.is_transient() => return Err(e),
         Err(e) => check.problems.push(AccessProblem {
+            field: "zone",
             permission: None,
             message: e.to_string(),
         }),
@@ -172,6 +181,7 @@ pub async fn check_access(
                 .push(missing(Permission::DnsEdit, &zone_scope)),
             Err(e) if e.is_transient() => return Err(e),
             Err(e) => check.problems.push(AccessProblem {
+                field: "zone",
                 permission: None,
                 message: e.to_string(),
             }),
@@ -183,6 +193,7 @@ pub async fn check_access(
             match client.get_tunnel(account_id, id).await {
                 Ok(t) => check.tunnel = Some(t),
                 Err(CloudflareError::NotFound { .. }) => check.problems.push(AccessProblem {
+                    field: "tunnel",
                     permission: None,
                     message: format!(
                         "The tunnel {id} no longer exists in Cloudflare. Check the integration again to create a new one."
@@ -191,6 +202,7 @@ pub async fn check_access(
                 Err(CloudflareError::Forbidden { .. }) => {}
                 Err(e) if e.is_transient() => return Err(e),
                 Err(e) => check.problems.push(AccessProblem {
+                    field: "tunnel",
                     permission: None,
                     message: e.to_string(),
                 }),
@@ -203,6 +215,7 @@ pub async fn check_access(
                         .push(missing(Permission::TunnelEdit, &account_scope)),
                     Err(e) if e.is_transient() => return Err(e),
                     Err(e) => check.problems.push(AccessProblem {
+                        field: "tunnel",
                         permission: None,
                         message: e.to_string(),
                     }),

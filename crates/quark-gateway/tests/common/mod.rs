@@ -160,6 +160,17 @@ async fn ws(upgrade: WebSocketUpgrade) -> AxumResponse {
     })
 }
 
+/// Sets every cookie given as a `c` query value, as written.
+async fn set_cookies_asked(req: AxumRequest) -> AxumResponse {
+    let mut r = AxumResponse::new(AxumBody::from("ok"));
+    for (k, v) in url::form_urlencoded::parse(req.uri().query().unwrap_or("").as_bytes()) {
+        if k == "c" {
+            r.headers_mut().append("set-cookie", v.parse().unwrap());
+        }
+    }
+    r
+}
+
 async fn set_cookies() -> AxumResponse {
     let mut r = AxumResponse::new(AxumBody::from("ok"));
     let h = r.headers_mut();
@@ -190,6 +201,7 @@ pub async fn upstream() -> TestUpstream {
         .route("/gated", route_get(gated))
         .route("/sse", route_get(sse))
         .route("/cookies", route_get(set_cookies))
+        .route("/set-cookies", route_get(set_cookies_asked))
         .fallback(echo)
         .with_state(state.clone());
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

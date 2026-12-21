@@ -6,7 +6,7 @@
 //! public hostname, `<label>.<domain>` or `expose.hostname`, under a domain of a ready integration
 //! the owner may use. Hostnames are unique across the platform.
 
-use quark_model::{ApiError, ServiceSpec, ServiceUrl, Violation, ids};
+use quark_model::{ApiError, Expose, ServiceSpec, ServiceUrl, Violation, ids};
 use quark_store::{RouteRow, StoreError, Tx, UserRow};
 
 use crate::error::AppError;
@@ -43,6 +43,26 @@ pub fn url_of(state: &AppState, route: &RouteRow) -> String {
     format!("http://{}", route.hostname)
 }
 
+/// The hostnames Quark itself answers on: the dashboard's and the registry's. No service or
+/// control may take one of them, whatever its owner may publish on.
+pub fn own_hostnames(state: &AppState) -> Vec<String> {
+    let c = &state.config;
+    let mut out = Vec::new();
+    for url in [&c.base_url, &c.api_internal_url] {
+        if let Some(h) = url.host_str() {
+            out.push(h.to_ascii_lowercase());
+        }
+    }
+    for host in [&c.registry.push_host, &c.registry.pull_host] {
+        if let Some(h) = host_of(&format!("http://{host}")) {
+            out.push(h.to_ascii_lowercase());
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
 /// The routes a service with `spec` owned by `owner` should have. Refuses a public service when
 /// no integration is ready, a hostname under a domain the owner cannot use, and a hostname that
 /// is taken by something else.
@@ -52,16 +72,39 @@ pub async fn plan_routes(
     spec: &ServiceSpec,
     service_id: &str,
 ) -> Result<Vec<RouteRow>, AppError> {
+    plan_routes_for(state, owner, SERVICE, &spec.name, &spec.expose, service_id).await
+}
+
+/// [`plan_routes`] for anything that gets hostnames the way a service does, like a control:
+/// `kind` is the route kind, `name` the thing's name.
+pub async fn plan_routes_for(
+    state: &AppState,
+    owner: &UserRow,
+    kind: &str,
+    name: &str,
+    expose: &Expose,
+    target_id: &str,
+) -> Result<Vec<RouteRow>, AppError> {
     let now = state.now();
-    let label = ids::service_host_label(&spec.name, &owner.username);
+    let label = ids::service_host_label(name, &owner.username);
     let mut routes = Vec::new();
-    if let Some(url) = private_url(state, &label)
-        && let Some(hostname) = host_of(&url)
-    {
+    // In port mode without a private address pattern the hostname only names the route; people
+    // reach it through its port.
+    let private_host = private_url(state, &label)
+        .and_then(|url| host_of(&url))
+        .or_else(|| {
+            let base = state.config.base_url.host_str()?;
+            state
+                .config
+                .gateway
+                .ports
+                .map(|_| format!("{label}.{base}"))
+        });
+    if let Some(hostname) = private_host {
         routes.push(RouteRow {
             hostname,
-            kind: SERVICE.into(),
-            target_id: service_id.into(),
+            kind: kind.into(),
+            target_id: target_id.into(),
             user_id: owner.id.clone(),
             public: false,
             integration_id: None,
@@ -69,7 +112,7 @@ pub async fn plan_routes(
             created_at: now,
         });
     }
-    if spec.expose.public {
+    if expose.public {
         let domains = state
             .seams
             .integrations()
@@ -83,7 +126,7 @@ pub async fn plan_routes(
             .hint("Connect Cloudflare under integrations, or ask an admin to connect one for the platform. Without expose.public the service still gets its private address.")
             .into());
         }
-        let (hostname, integration) = match &spec.expose.hostname {
+        let (hostname, integration) = match &expose.hostname {
             Some(h) => {
                 let h = h.to_ascii_lowercase();
                 let Some(d) = domains
@@ -111,8 +154,8 @@ pub async fn plan_routes(
         };
         routes.push(RouteRow {
             hostname,
-            kind: SERVICE.into(),
-            target_id: service_id.into(),
+            kind: kind.into(),
+            target_id: target_id.into(),
             user_id: owner.id.clone(),
             public: true,
             integration_id: Some(integration),
@@ -120,9 +163,21 @@ pub async fn plan_routes(
             created_at: now,
         });
     }
+    let own = own_hostnames(state);
     for r in &routes {
+        if own.contains(&r.hostname) {
+            return Err(ApiError::validation(vec![Violation::new(
+                "expose.hostname",
+                "hostname_reserved",
+                format!(
+                    "The hostname {} is Quark's own address, so nothing else can be published on it.",
+                    r.hostname
+                ),
+            )])
+            .into());
+        }
         if let Some(existing) = state.store.route(&r.hostname).await?
-            && existing.target_id != service_id
+            && existing.target_id != target_id
         {
             return Err(taken(&r.hostname));
         }
@@ -148,17 +203,54 @@ pub async fn insert_routes(tx: &mut Tx, routes: &[RouteRow]) -> Result<(), AppEr
     Ok(())
 }
 
-/// The URLs of a service, private first.
+/// The URLs of a service or control, private first. In port mode a private route also has its
+/// port's address, and only that one without a private address pattern.
 pub async fn urls_of(state: &AppState, service_id: &str) -> anyhow::Result<Vec<ServiceUrl>> {
     let mut routes = state.store.routes_of(service_id).await?;
     routes.sort_by_key(|r| (r.public, r.hostname.clone()));
-    Ok(routes
+    let private: Vec<String> = routes
         .iter()
-        .map(|r| ServiceUrl {
-            url: url_of(state, r),
-            public: r.public,
-        })
-        .collect())
+        .filter(|r| !r.public)
+        .map(|r| r.hostname.clone())
+        .collect();
+    let ports = crate::exposure::ports::ports_of(state, &private).await?;
+    let by_host = state.config.gateway.private_url.is_some();
+    let mut urls = Vec::new();
+    for r in &routes {
+        if r.public || by_host || state.config.gateway.ports.is_none() {
+            urls.push(ServiceUrl {
+                url: url_of(state, r),
+                public: r.public,
+            });
+        }
+        if let Some(port) = ports.get(&r.hostname) {
+            urls.push(ServiceUrl {
+                url: crate::exposure::ports::url(state, *port),
+                public: false,
+            });
+        }
+    }
+    Ok(urls)
+}
+
+/// Why a service has no address of its own in port mode, when every port is taken.
+pub async fn no_port_message(state: &AppState, service_id: &str) -> anyhow::Result<Option<String>> {
+    let Some(range) = state.config.gateway.ports else {
+        return Ok(None);
+    };
+    let private: Vec<String> = state
+        .store
+        .routes_of(service_id)
+        .await?
+        .into_iter()
+        .filter(|r| !r.public)
+        .map(|r| r.hostname)
+        .collect();
+    let ports = crate::exposure::ports::ports_of(state, &private).await?;
+    Ok(private
+        .iter()
+        .any(|h| !ports.contains_key(h))
+        .then(|| crate::exposure::ports::no_port_message(range)))
 }
 
 /// Every route with its owner's username, for seam (f).

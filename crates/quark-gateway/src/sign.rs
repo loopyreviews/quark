@@ -24,6 +24,8 @@ pub enum Purpose {
     Notice,
     /// Fingerprints of password secrets, so a session ends when the password changes.
     Fingerprint,
+    /// Answers to the reachability probe, which prove the answer came from this gateway.
+    Probe,
 }
 
 impl Purpose {
@@ -34,6 +36,7 @@ impl Purpose {
             Purpose::Csrf => b"quark-gateway csrf v1",
             Purpose::Notice => b"quark-gateway notice v1",
             Purpose::Fingerprint => b"quark-gateway fingerprint v1",
+            Purpose::Probe => b"quark-gateway probe v1",
         }
     }
 }
@@ -46,6 +49,7 @@ pub struct Keys {
     csrf: [u8; 32],
     notice: [u8; 32],
     fingerprint: [u8; 32],
+    probe: [u8; 32],
 }
 
 impl std::fmt::Debug for Keys {
@@ -75,6 +79,7 @@ impl Keys {
             csrf: d(Purpose::Csrf),
             notice: d(Purpose::Notice),
             fingerprint: d(Purpose::Fingerprint),
+            probe: d(Purpose::Probe),
         }
     }
 
@@ -85,6 +90,7 @@ impl Keys {
             Purpose::Csrf => &self.csrf,
             Purpose::Notice => &self.notice,
             Purpose::Fingerprint => &self.fingerprint,
+            Purpose::Probe => &self.probe,
         }
     }
 

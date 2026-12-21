@@ -61,8 +61,6 @@ metrics! {
     pod_info: GaugeVec, "One for each admitted pod.", ["quark_owner","quark_kind","quark_id","quark_name","quark_pipeline","pod","node"];
     pod_limit: GaugeVec, "Pod limits in cores or bytes.", ["quark_owner","quark_kind","quark_id","quark_name","quark_pipeline","pod","resource"];
     pod_restarts: GaugeVec, "Current pod restart count.", ["quark_owner","quark_kind","quark_id","quark_name","quark_pipeline","pod"];
-    gateway_requests_total: IntCounterVec, "Gateway responses by HTTP status.", ["quark_owner","quark_kind","quark_id","quark_name","quark_pipeline","status"];
-    gateway_request_duration_seconds: HistogramVec, "Gateway request latency in seconds.", ["quark_owner","quark_kind","quark_id","quark_name","quark_pipeline"];
 }
 
 #[test]

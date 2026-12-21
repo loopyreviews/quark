@@ -11,8 +11,21 @@ spec:
     - {name: gateway, port: 8081, targetPort: gateway}
     - {name: public, port: 8082, targetPort: public}
 {{- with .Values.nodePort }}
+{{- if and .gatewayPorts (not .enabled) }}{{ fail "nodePort.gatewayPorts needs nodePort.enabled." }}{{ end }}
 {{- if .enabled }}
 {{- if eq .api .gateway }}{{ fail "Choose distinct NodePorts for the API and private gateway." }}{{ end }}
+{{- $ports := list }}
+{{- if .gatewayPorts }}
+{{- $range := splitList "-" .gatewayPorts }}
+{{- $first := atoi (index $range 0) }}
+{{- $last := atoi (index $range 1) }}
+{{- if or (lt $first 30000) (gt $last 32767) (gt $first $last) }}{{ fail "nodePort.gatewayPorts must be a range within 30000-32767, like 31000-31099." }}{{ end }}
+{{- if gt (sub $last $first) 299 }}{{ fail "nodePort.gatewayPorts may hold at most 300 ports." }}{{ end }}
+{{- range list (int .api) (int .gateway) }}
+{{- if and (ge . $first) (le . $last) }}{{ fail "nodePort.gatewayPorts must not include nodePort.api or nodePort.gateway." }}{{ end }}
+{{- end }}
+{{- $ports = untilStep $first (int (add1 $last)) 1 }}
+{{- end }}
 ---
 apiVersion: v1
 kind: Service
@@ -31,6 +44,12 @@ spec:
       port: 8081
       targetPort: gateway
       nodePort: {{ .gateway }}
+    {{- range $ports }}
+    - name: p{{ . }}
+      port: {{ . }}
+      targetPort: {{ . }}
+      nodePort: {{ . }}
+    {{- end }}
 {{- end }}
 {{- end }}
 {{- with .Values.ingress }}

@@ -121,6 +121,7 @@ async fn a_part_that_is_off_says_so() {
         ("/api/v1/dashboards", "dashboards"),
         ("/api/v1/integrations", "integrations"),
         ("/api/v1/controls/c-1", "controls"),
+        ("/gateway/authorize", "gateway"),
         ("/grafana/", "metrics"),
         ("/internal/prom/x", "metrics"),
         ("/metrics", "metrics"),

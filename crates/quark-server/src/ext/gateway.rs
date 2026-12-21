@@ -1,13 +1,11 @@
-//! The gateway module slot. The service gateway: routing by hostname to the upstreams in `crate::seams`, access checks and expiry pages.
-//!
-//! Not built yet: this build has no gateway module, so the slot offers nothing.
+//! The gateway module slot: the service gateway in front of services and control pages, its private and public listeners, and single sign-on. See [`crate::exposure`].
 
 use std::sync::Arc;
 
 use super::Module;
 use crate::config::Config;
 
-/// The gateway module for this configuration, or `None` when there is none.
-pub fn module(_config: &Config) -> Option<Arc<dyn Module>> {
-    None
+/// The gateway module for this configuration. Always present.
+pub fn module(config: &Config) -> Option<Arc<dyn Module>> {
+    Some(Arc::new(crate::exposure::GatewayModule::new(config)))
 }

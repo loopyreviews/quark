@@ -124,7 +124,12 @@ async fn info(
                 pull_host: c.registry.pull_host.clone(),
                 insecure: c.registry.insecure,
             },
-            c.gateway.private_url.clone().unwrap_or_default(),
+            // Only an address something answers on: none while the gateway is off.
+            c.gateway
+                .private_url
+                .clone()
+                .filter(|_| state.has_module("gateway"))
+                .unwrap_or_default(),
         ),
         None => (
             RegistryInfo {

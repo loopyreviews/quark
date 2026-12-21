@@ -34,7 +34,7 @@ impl Snapshot {
             view.nodes.insert(n.name.clone(), n);
         }
         for p in pods.items {
-            if observe::managed(&p) {
+            if observe::workload(&p) {
                 view.pods
                     .insert(p.uid().unwrap_or_default(), observe::pod(p));
             } else if let Some((node, r)) = observe::other(&p, gpu)? {
@@ -106,7 +106,7 @@ impl Snapshot {
                 }
             }
         }
-        if observe::managed(&p) {
+        if observe::workload(&p) {
             let obs = observe::pod(p);
             if deleted {
                 self.pods.remove(&uid);

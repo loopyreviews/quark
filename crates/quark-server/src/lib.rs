@@ -26,6 +26,7 @@ pub mod cluster;
 pub mod config;
 pub mod control;
 pub mod error;
+pub mod exposure;
 pub mod ext;
 pub mod hub;
 pub mod idempotency;
@@ -167,6 +168,9 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
     let listener = TcpListener::bind(listen)
         .await
         .with_context(|| format!("QUARK_LISTEN: cannot listen on {listen}"))?;
+    for m in &state.modules {
+        m.prepare(&state)?;
+    }
     tracing::info!(address = %listener.local_addr()?, base_url = %state.config.base_url, "listening");
     let mut background = tasks::spawn(&state);
     background.extend(control::spawn(&state));

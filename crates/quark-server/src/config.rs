@@ -13,7 +13,7 @@ use clap::Parser;
 use url::Url;
 
 /// The connector image used when `QUARK_CLOUDFLARED_IMAGE` is not set.
-pub const DEFAULT_CLOUDFLARED_IMAGE: &str = "cloudflare/cloudflared:2024.12.2";
+pub const DEFAULT_CLOUDFLARED_IMAGE: &str = "cloudflare/cloudflared:2026.12.2";
 
 /// The command line and environment, as given.
 #[derive(Clone, Debug, Parser)]
@@ -96,6 +96,15 @@ pub struct Args {
     pub gateway_tunnel_target: String,
     #[arg(long, env = "QUARK_CLOUDFLARED_IMAGE", default_value = DEFAULT_CLOUDFLARED_IMAGE)]
     pub cloudflared_image: String,
+    /// auto, http2 or quic: how tunnel connectors reach Cloudflare.
+    #[arg(long, env = "QUARK_CLOUDFLARED_PROTOCOL", default_value = "auto")]
+    pub cloudflared_protocol: String,
+    /// Comma-separated CIDRs whose forwarding headers the public gateway believes.
+    #[arg(long, env = "QUARK_TRUSTED_PROXIES", default_value = "")]
+    pub trusted_proxies: String,
+    /// A port range like 31000-31099: each private route also holds a port of it.
+    #[arg(long, env = "QUARK_GATEWAY_PORTS", default_value = "")]
+    pub gateway_ports: String,
 
     #[arg(long, env = "QUARK_PROMETHEUS_URL")]
     pub prometheus_url: Option<String>,
@@ -183,6 +192,133 @@ pub struct GatewayConfig {
     pub private_url: Option<String>,
     pub tunnel_target: Url,
     pub cloudflared_image: String,
+    /// `auto`, `http2` or `quic`: the transport tunnel connectors use.
+    pub cloudflared_protocol: String,
+    /// Peers whose `X-Forwarded-*` and `CF-Connecting-IP` headers the public gateway believes,
+    /// besides the connectors Quark runs itself.
+    pub trusted_proxies: Vec<Cidr>,
+    /// The port range of port mode, both ends included. Each private route also holds one port
+    /// of it, and the private gateway listens on all of them.
+    pub ports: Option<PortRange>,
+}
+
+/// The most ports port mode may listen on.
+pub const MAX_GATEWAY_PORTS: u32 = 1000;
+
+/// A range of ports, both ends included.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PortRange {
+    pub first: u16,
+    pub last: u16,
+}
+
+impl PortRange {
+    /// Whether `port` is in the range.
+    pub fn contains(&self, port: u16) -> bool {
+        (self.first..=self.last).contains(&port)
+    }
+
+    /// How many ports it has.
+    pub fn len(&self) -> u32 {
+        u32::from(self.last) - u32::from(self.first) + 1
+    }
+
+    /// Never true: a range has at least one port.
+    pub fn is_empty(&self) -> bool {
+        false
+    }
+}
+
+impl std::fmt::Display for PortRange {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}-{}", self.first, self.last)
+    }
+}
+
+impl std::str::FromStr for PortRange {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let shape = || format!("\"{s}\" is not a port range; write it like 31000-31099.");
+        let (a, b) = s.trim().split_once('-').ok_or_else(shape)?;
+        let (first, last): (u16, u16) = (
+            a.trim().parse().map_err(|_| shape())?,
+            b.trim().parse().map_err(|_| shape())?,
+        );
+        if first == 0 || first > last {
+            return Err(format!(
+                "{s} is not a port range: the first port must be at least 1 and not above the last."
+            ));
+        }
+        let range = PortRange { first, last };
+        if range.len() > MAX_GATEWAY_PORTS {
+            return Err(format!(
+                "{s} has {} ports; the gateway listens on at most {MAX_GATEWAY_PORTS}.",
+                range.len()
+            ));
+        }
+        Ok(range)
+    }
+}
+
+/// An address range like `10.0.0.0/8` or `fd00::/8`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cidr {
+    pub addr: std::net::IpAddr,
+    pub prefix: u8,
+}
+
+impl Cidr {
+    /// Whether `ip` is in the range. An IPv4 address written as IPv6 (`::ffff:10.0.0.1`) counts
+    /// as the IPv4 address.
+    pub fn contains(&self, ip: std::net::IpAddr) -> bool {
+        use std::net::IpAddr;
+        match (self.addr, ip.to_canonical()) {
+            (IpAddr::V4(net), IpAddr::V4(ip)) => {
+                let mask = u32::MAX
+                    .checked_shl(32 - u32::from(self.prefix))
+                    .unwrap_or(0);
+                u32::from(net) & mask == u32::from(ip) & mask
+            }
+            (IpAddr::V6(net), IpAddr::V6(ip)) => {
+                let mask = u128::MAX
+                    .checked_shl(128 - u32::from(self.prefix))
+                    .unwrap_or(0);
+                u128::from(net) & mask == u128::from(ip) & mask
+            }
+            _ => false,
+        }
+    }
+}
+
+impl std::str::FromStr for Cidr {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Cidr, String> {
+        let s = s.trim();
+        let (addr, prefix) = match s.split_once('/') {
+            Some((a, p)) => (a, Some(p)),
+            None => (s, None),
+        };
+        let addr: std::net::IpAddr = addr
+            .parse()
+            .map_err(|_| format!("\"{s}\" is not an address range like 10.0.0.0/8."))?;
+        let max = if addr.is_ipv4() { 32 } else { 128 };
+        let prefix =
+            match prefix {
+                None => max,
+                Some(p) => p.parse::<u8>().ok().filter(|p| *p <= max).ok_or_else(|| {
+                    format!("\"{s}\" has a prefix length that is not 0 to {max}.")
+                })?,
+            };
+        Ok(Cidr { addr, prefix })
+    }
+}
+
+impl std::fmt::Display for Cidr {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}/{}", self.addr, self.prefix)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -334,15 +470,64 @@ impl Config {
         if cloudflared_image.is_empty() || cloudflared_image.contains(char::is_whitespace) {
             return Err(bad(
                 "QUARK_CLOUDFLARED_IMAGE",
-                "must be an image reference like cloudflare/cloudflared:2024.12.2.",
+                "must be an image reference like cloudflare/cloudflared:2026.12.2.",
             ));
         }
 
+        let cloudflared_protocol = a.cloudflared_protocol.trim().to_ascii_lowercase();
+        if !matches!(cloudflared_protocol.as_str(), "auto" | "http2" | "quic") {
+            return Err(bad(
+                "QUARK_CLOUDFLARED_PROTOCOL",
+                format!(
+                    "\"{}\" is not a connector protocol; use auto, http2 or quic.",
+                    a.cloudflared_protocol.trim()
+                ),
+            ));
+        }
+        let trusted_proxies = a
+            .trusted_proxies
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| {
+                s.parse::<Cidr>()
+                    .map_err(|m| bad("QUARK_TRUSTED_PROXIES", m))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+
+        let listen = addr("QUARK_LISTEN", &a.listen)?;
+        let gateway_listen = addr("QUARK_GATEWAY_LISTEN", &a.gateway_listen)?;
+        let public_gateway_listen = addr("QUARK_PUBLIC_GATEWAY_LISTEN", &a.public_gateway_listen)?;
+        let ports = match nonempty(Some(a.gateway_ports)) {
+            None => None,
+            Some(r) => {
+                let range = r
+                    .parse::<PortRange>()
+                    .map_err(|m| bad("QUARK_GATEWAY_PORTS", m))?;
+                for (name, a) in [
+                    ("QUARK_LISTEN", listen),
+                    ("QUARK_GATEWAY_LISTEN", gateway_listen),
+                    ("QUARK_PUBLIC_GATEWAY_LISTEN", public_gateway_listen),
+                ] {
+                    if range.contains(a.port()) {
+                        return Err(bad(
+                            "QUARK_GATEWAY_PORTS",
+                            format!(
+                                "{range} includes port {}, which {name} uses; choose a range without it.",
+                                a.port()
+                            ),
+                        ));
+                    }
+                }
+                Some(range)
+            }
+        };
+
         Ok(Config {
             data_dir: a.data_dir,
-            listen: addr("QUARK_LISTEN", &a.listen)?,
-            gateway_listen: addr("QUARK_GATEWAY_LISTEN", &a.gateway_listen)?,
-            public_gateway_listen: addr("QUARK_PUBLIC_GATEWAY_LISTEN", &a.public_gateway_listen)?,
+            listen,
+            gateway_listen,
+            public_gateway_listen,
             base_url,
             master_key,
             setup_token,
@@ -362,6 +547,9 @@ impl Config {
                 private_url,
                 tunnel_target: http_url("QUARK_GATEWAY_TUNNEL_TARGET", &a.gateway_tunnel_target)?,
                 cloudflared_image,
+                cloudflared_protocol,
+                trusted_proxies,
+                ports,
             },
             metrics: MetricsConfig {
                 prometheus_url: nonempty(a.prometheus_url)
@@ -720,6 +908,63 @@ mod tests {
             variable_of(&["--metrics-token", "short"]),
             "QUARK_METRICS_TOKEN"
         );
+        assert_eq!(
+            variable_of(&["--cloudflared-protocol", "udp"]),
+            "QUARK_CLOUDFLARED_PROTOCOL"
+        );
+        assert_eq!(
+            variable_of(&["--trusted-proxies", "10.0.0.0/33"]),
+            "QUARK_TRUSTED_PROXIES"
+        );
+        assert_eq!(
+            variable_of(&["--trusted-proxies", "proxy.example.com"]),
+            "QUARK_TRUSTED_PROXIES"
+        );
+        for bad in [
+            "31000",
+            "31099-31000",
+            "0-10",
+            "x-y",
+            "30000-31500",
+            "8000-8100",
+        ] {
+            assert_eq!(
+                variable_of(&["--gateway-ports", bad]),
+                "QUARK_GATEWAY_PORTS",
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn gateway_ports_are_a_range() {
+        let c = parse(&["--gateway-ports", " 31000-31099 "]).unwrap();
+        let r = c.gateway.ports.unwrap();
+        assert_eq!((r.first, r.last, r.len()), (31000, 31099, 100));
+        assert!(r.contains(31000) && r.contains(31099) && !r.contains(31100));
+        assert_eq!(r.to_string(), "31000-31099");
+        assert_eq!(parse(&[]).unwrap().gateway.ports, None);
+        // A range may not take the server's own ports.
+        let e = parse(&["--gateway-ports", "8080-8090"]).unwrap_err();
+        assert!(e.to_string().contains("QUARK_LISTEN"), "{e}");
+    }
+
+    #[test]
+    fn trusted_proxies_are_ranges() {
+        let c = parse(&["--trusted-proxies", "10.0.0.0/8, 192.0.2.7,fd00::/8"]).unwrap();
+        let t = &c.gateway.trusted_proxies;
+        assert_eq!(t.len(), 3);
+        let has = |ip: &str| t.iter().any(|r| r.contains(ip.parse().unwrap()));
+        assert!(has("10.42.0.9"));
+        assert!(has("::ffff:10.1.2.3"), "IPv4 written as IPv6");
+        assert!(has("192.0.2.7"));
+        assert!(!has("192.0.2.8"));
+        assert!(has("fd12::1"));
+        assert!(!has("11.0.0.1"));
+        assert_eq!(c.gateway.cloudflared_protocol, "auto");
+        assert!(parse(&[]).unwrap().gateway.trusted_proxies.is_empty());
+        let all: Cidr = "0.0.0.0/0".parse().unwrap();
+        assert!(all.contains("203.0.113.1".parse().unwrap()));
     }
 
     #[test]

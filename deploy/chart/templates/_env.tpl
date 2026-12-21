@@ -4,6 +4,9 @@
 {{- $_ := set $env "QUARK_NAMESPACE" (default .Release.Namespace $env.QUARK_NAMESPACE) -}}
 {{- $_ := set $env "QUARK_API_INTERNAL_URL" (default (printf "%s:8080" $service) $env.QUARK_API_INTERNAL_URL) -}}
 {{- $_ := set $env "QUARK_GATEWAY_TUNNEL_TARGET" (default (printf "%s:8082" $service) $env.QUARK_GATEWAY_TUNNEL_TARGET) -}}
+{{- if and .Values.nodePort.enabled .Values.nodePort.gatewayPorts -}}
+{{- $_ := set $env "QUARK_GATEWAY_PORTS" .Values.nodePort.gatewayPorts -}}
+{{- end -}}
 {{- if .Values.prometheus.enabled -}}
 {{- $_ := set $env "QUARK_PROMETHEUS_URL" (default "http://127.0.0.1:9090" $env.QUARK_PROMETHEUS_URL) -}}
 {{- end -}}

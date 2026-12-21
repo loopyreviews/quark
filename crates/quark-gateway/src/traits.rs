@@ -9,8 +9,13 @@ use std::net::IpAddr;
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
+use http::{Request, Response};
 use quark_model::job::JobState;
 use quark_model::service::{Access, ControlAction, ServiceState};
+
+use crate::body::GatewayBody;
+use crate::forward::ClientInfo;
+use crate::gateway::Listener;
 
 /// The store or another part of Quark did not answer.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -194,4 +199,36 @@ pub trait Controls: Send + Sync {
         target_id: &str,
         lines: usize,
     ) -> Result<String, LookupError>;
+}
+
+/// Decides whose forwarding headers (`X-Forwarded-For`, `X-Forwarded-Proto`,
+/// `CF-Connecting-IP`) to believe on a listener that takes them. Anyone else's are ignored and
+/// the visitor is the peer itself.
+pub trait TrustedPeers: Send + Sync {
+    /// Whether a connection from `peer` comes from a proxy whose headers are true.
+    fn trusted(&self, peer: IpAddr) -> bool;
+}
+
+/// Routing by port, for installations without wildcard DNS: each route also holds one port of a
+/// range, the gateway listens on every port of it, and a request on a port is for the route that
+/// holds it, whatever its `Host` says.
+pub trait PortRoutes: Send + Sync {
+    /// The host people use with the ports: the dashboard's.
+    fn host(&self) -> &str;
+    /// The hostname of the route holding `port`. `None` for a port no route holds.
+    fn hostname(&self, port: u16) -> Option<String>;
+    /// The port `hostname` holds, if any.
+    fn port(&self, hostname: &str) -> Option<u16>;
+}
+
+/// Quark's own address, which the gateway answers by handing the request to Quark itself
+/// instead of to a service: one route at the edge then carries the dashboard and the API too.
+#[async_trait]
+pub trait OwnSite: Send + Sync {
+    /// Whether `host` (lowercase, without a port) is Quark's own on this listener now.
+    fn answers(&self, host: &str, listener: Listener) -> bool;
+
+    /// Answers one request, passed on untouched: cookies, `Authorization`, upgrades and all.
+    /// `client` is the visitor as the gateway decided it, after weighing forwarding headers.
+    async fn handle(&self, req: Request<GatewayBody>, client: ClientInfo) -> Response<GatewayBody>;
 }

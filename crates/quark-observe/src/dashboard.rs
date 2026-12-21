@@ -169,7 +169,7 @@ pub fn service_dashboard(id: &str) -> DashboardSpec {
             ),
             chart(
                 "Server errors",
-                r#"sum(rate(quark_gateway_requests_total{job="quark",quark_id="$service",status=~"5.."}[5m]))"#,
+                r#"sum(rate(quark_gateway_requests_total{job="quark",quark_id="$service",status_class="5xx"}[5m]))"#,
                 "reqps",
                 "Errors",
             ),

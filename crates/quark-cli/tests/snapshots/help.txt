@@ -5244,11 +5244,14 @@ Examples:
 List control pages.
 
 Each page with the jobs and services it controls, the actions it offers, its addresses and when it
-expires.
+expires. Yours by default; --all shows everyone's to an admin.
 
 Usage: quark control list [OPTIONS]
 
 Options:
+      --all
+          Everyone's control pages (admins)
+
   -o, --output <FORMAT>
           Output format: table, json, yaml or name (ids, one per line).
           
@@ -5284,6 +5287,7 @@ Options:
 
 Examples:
   quark control list
+  quark control list --all
 
 ===== quark control get --help
 Show a control page.
