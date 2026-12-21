@@ -5,7 +5,12 @@
 #![deny(missing_docs)]
 
 mod accounting;
+mod estimate;
+pub use estimate::{estimate, estimate_service};
 mod placement;
+mod preemption;
+mod queue;
+pub use queue::{Failure, Plan, Start, Waiting, plan, queue_view};
 mod service;
 
 pub use accounting::{Interval, Reservation, usage_in_window, usage_summary, window_usage};

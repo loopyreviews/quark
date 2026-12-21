@@ -233,3 +233,31 @@ fn services_reserve_across_boundaries_and_until_renewal() {
         reason::QUOTA
     );
 }
+
+mod scheduling;
+
+fn job(id: &str, owner: &str, cores: u32, h: u64) -> Job {
+    let mut spec = quark_model::JobSpec::new(id, "ada/train", cpu(cores));
+    spec.max_runtime = Some(DurationSecs::from_hours(h));
+    Job {
+        id: id.into(),
+        owner: owner.into(),
+        spec,
+        state: JobState::Queued,
+        reason: None,
+        message: None,
+        held: false,
+        queue: None,
+        cu: CuInfo::default(),
+        max_runtime: DurationSecs::from_hours(h),
+        image: None,
+        attempt: 0,
+        exit_code: None,
+        nodes: vec![],
+        submitted_at: now(),
+        admitted_at: None,
+        started_at: None,
+        finished_at: None,
+        url: None,
+    }
+}
