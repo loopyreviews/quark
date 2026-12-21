@@ -10,7 +10,7 @@ import { listVolumes } from "../api/resource-endpoints.ts";
 import type { Volume } from "../api/resource-types.ts";
 import { PRIORITIES, type Estimate, type JobSpec, type Policy, type Priority, type WindowUsage } from "../api/types.ts";
 import { cu, duration, durationSpec, memLabel, plural, rate, until } from "../lib/format.ts";
-import { currentEstimate, useEstimate } from "../lib/estimate.ts";
+import { currentEstimate, projection, useEstimate } from "../lib/estimate.ts";
 import { PRIORITY, PRIORITY_NAME } from "../lib/jobs.ts";
 import { formatCpuMillis, formatMemoryMib, gib, parseCpu, parseDuration, parseMemory } from "../lib/quantity.ts";
 import { useResource } from "../lib/resource.ts";
@@ -209,19 +209,19 @@ export function toSpec(v: Values): JobSpec | null {
 }
 
 function Projection({ title, w, cost }: { title: string; w: WindowUsage; cost: number }) {
-  const over = w.limit != null && w.used + w.reserved + cost > w.limit;
+  const p = projection(w, cost);
   return (
     <Meter
       compact
       label={title}
-      aside={w.limit != null ? `${cu(w.used + w.reserved + cost)} of ${cu(w.limit)} CU` : "No limit"}
+      aside={w.limit != null ? `${cu(p.total)} of ${cu(w.limit)} CU` : "No limit"}
       segments={[
-        { label: "Used", value: w.used, color: "var(--ink)" },
-        { label: "Reserved", value: w.reserved, color: "var(--series-3)" },
-        { label: "This job", value: cost, color: over ? "var(--red)" : "var(--series-2)" },
+        { label: "Used", value: p.used, color: "var(--ink)" },
+        { label: "Reserved", value: p.others, color: "var(--series-3)" },
+        { label: "This job", value: p.own, color: p.over ? "var(--red)" : "var(--series-2)" },
       ]}
       limit={w.limit}
-      scale={w.limit == null ? Math.max(1, (w.used + w.reserved + cost) * 1.2) : undefined}
+      scale={w.limit == null ? Math.max(1, p.total * 1.2) : undefined}
       format={(n) => `${cu(n)} CU`}
     />
   );

@@ -22,7 +22,8 @@ vi.mock("../session.tsx", () => ({
     }) as unknown as Me,
 }));
 
-const window_ = { used: 10, reserved: 2, limit: null };
+// As the server sends them: after reserving the job, so `reserved` holds its 4 and 2 of other work.
+const window_ = { used: 10, reserved: 6, limit: null };
 const ESTIMATE = { rate: 1, max_cost: 4, max_runtime: 14_400, schedulable: true, fits_now: true, queue_ahead: 0, week: window_, month: window_, within_limits: true } as unknown as Estimate;
 
 const volume = (name: string, size: string, node?: string): Volume => ({ name, owner: "ada", size, node, created_at: "2026-11-02T09:00:00Z" });
@@ -114,6 +115,18 @@ describe("NewJob", () => {
     press("Edit resources");
     expect(current()).toContain("Resources");
     expect((screen.getByLabelText("Memory") as HTMLInputElement).value).toBe("64Gi");
+  });
+
+  it("draws the week and month the estimate carries, without adding the job to them again", async () => {
+    // The server's windows are the ones after reserving the job: 6 reserved is its 4 and 2 of
+    // other work, and 16 of 20 is where the week would stand.
+    const week = { used: 10, reserved: 6, limit: 20 };
+    vi.mocked(estimateJob).mockResolvedValue({ ...ESTIMATE, week } as unknown as Estimate);
+    render(<NewJob />);
+    fillDetails();
+    expect(await screen.findByText("16 of 20 CU")).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Used 10 CU, Reserved 2 CU, This job 4 CU, limit 20 CU" })).toBeTruthy();
+    expect(screen.getByRole("img", { name: "Used 10 CU, Reserved 2 CU, This job 4 CU" })).toBeTruthy();
   });
 
   it("submits from the review and opens the job", async () => {

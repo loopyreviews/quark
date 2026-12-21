@@ -64,6 +64,12 @@ export function rateOf(r: Resources, workers = 1): number {
   return Math.max(cores(r.cpu) * 1, gib(r.memory) * 0.5, r.gpu * 10) * workers;
 }
 
+/** A window after reserving `cost` more: what an estimate carries, as the server's does. */
+export function reserving(w: WindowUsage, cost: number): WindowUsage {
+  const reserved = round(w.reserved + cost);
+  return { ...w, reserved, remaining: w.limit == null ? null : round(Math.max(0, w.limit - w.used - reserved)) };
+}
+
 function round(n: number, places = 4): number {
   const f = 10 ** places;
   return Math.round(n * f) / f;
@@ -701,8 +707,8 @@ export class World {
       fits_now: fitsNow,
       estimated_start: fitsNow ? undefined : iso(Date.now() + (ahead + 1) * 11 * MIN),
       queue_ahead: fitsNow ? 0 : ahead,
-      week,
-      month,
+      week: reserving(week, max),
+      month: reserving(month, max),
       within_limits: fits(week) && fits(month),
       violations: this.validate(spec, owner).filter((v) => /_over_limit$/.test(v.code)),
       warnings,

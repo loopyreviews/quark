@@ -3,7 +3,7 @@
 // panel never shows an answer for a spec that is no longer on screen.
 import { useEffect, useRef, useState } from "react";
 import { isAbort } from "../api/client.ts";
-import type { Estimate, JobSpec } from "../api/types.ts";
+import type { Estimate, JobSpec, WindowUsage } from "../api/types.ts";
 
 export const ESTIMATE_DELAY = 300;
 
@@ -52,6 +52,18 @@ export function useEstimate<S = JobSpec>(spec: S | null, fetcher: (spec: S, sign
   }, [key, delay]);
 
   return state;
+}
+
+/**
+ * An estimate's week or month, split for its bar. The window the server sends is the one after
+ * reserving the workload, so its `reserved` already holds the workload's part and must not have
+ * the cost added again: what is left of `reserved` is other work. The workload's part of a window
+ * can be less than its whole cost, when the window ends before the workload would.
+ */
+export function projection(w: WindowUsage, cost: number): { used: number; others: number; own: number; total: number; over: boolean } {
+  const own = Math.min(Math.max(0, cost), w.reserved);
+  const total = w.used + w.reserved;
+  return { used: w.used, others: Math.max(0, w.reserved - own), own, total, over: w.limit != null && total > w.limit };
 }
 
 export function currentEstimate(s: EstimateState): Estimate | null {

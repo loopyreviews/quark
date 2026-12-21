@@ -2,6 +2,7 @@
 // lines, and the estimate panel beside the create form.
 import type { CSSProperties } from "react";
 import type { Estimate, Service, WindowUsage } from "../../api/types.ts";
+import { projection } from "../../lib/estimate.ts";
 import { cu, plural, rate } from "../../lib/format.ts";
 import { exposureOf } from "../../lib/services.ts";
 import { paths } from "../../router.ts";
@@ -113,19 +114,19 @@ export function UrlLines({ service }: { service: Service }) {
 }
 
 function Projection({ title, w, add, unit }: { title: string; w: WindowUsage; add: number; unit: string }) {
-  const over = w.limit != null && w.used + w.reserved + add > w.limit;
+  const p = projection(w, add);
   return (
     <Meter
       compact
       label={title}
-      aside={w.limit != null ? `${cu(w.used + w.reserved + add)} of ${cu(w.limit)} CU` : "No limit"}
+      aside={w.limit != null ? `${cu(p.total)} of ${cu(w.limit)} CU` : "No limit"}
       segments={[
-        { label: "Used", value: w.used, color: "var(--ink)" },
-        { label: "Reserved", value: w.reserved, color: "var(--series-3)" },
-        { label: unit, value: add, color: over ? "var(--red)" : "var(--series-2)" },
+        { label: "Used", value: p.used, color: "var(--ink)" },
+        { label: "Reserved", value: p.others, color: "var(--series-3)" },
+        { label: unit, value: p.own, color: p.over ? "var(--red)" : "var(--series-2)" },
       ]}
       limit={w.limit}
-      scale={w.limit == null ? Math.max(1, (w.used + w.reserved + add) * 1.2) : undefined}
+      scale={w.limit == null ? Math.max(1, p.total * 1.2) : undefined}
       format={(n) => `${cu(n)} CU`}
     />
   );

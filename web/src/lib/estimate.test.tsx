@@ -1,8 +1,8 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client.ts";
-import type { Estimate, JobSpec } from "../api/types.ts";
-import { currentEstimate, useEstimate } from "./estimate.ts";
+import type { Estimate, JobSpec, WindowUsage } from "../api/types.ts";
+import { currentEstimate, projection, useEstimate } from "./estimate.ts";
 
 const spec = (cpu: string): JobSpec => ({ name: "train", image: "ada/train:1", resources: { cpu, memory: "4Gi", gpu: 0 } });
 const answer = (rate: number) => ({ rate }) as Estimate;
@@ -82,5 +82,26 @@ describe("useEstimate", () => {
     });
     expect(result.current.status).toBe("error");
     expect(currentEstimate(result.current)).toEqual(answer(1));
+  });
+});
+
+describe("projection", () => {
+  const usage = (used: number, reserved: number, limit: number | null): WindowUsage => ({ kind: "week", start: "2026-11-02T00:00:00Z", end: "2026-11-09T00:00:00Z", used, reserved, limit, remaining: limit == null ? null : Math.max(0, limit - used - reserved) });
+
+  it("takes the workload's cost out of what the window already reserves", () => {
+    // The window is the one after reserving: 6 reserved holds the job's 4 and 2 of other work.
+    expect(projection(usage(10, 6, 20), 4)).toEqual({ used: 10, others: 2, own: 4, total: 16, over: false });
+  });
+
+  it("is over only when the window itself is, not when the cost is counted twice", () => {
+    // 10 used and 8 reserved of 20 fits. Adding the job's 4 again would have said 22 of 20.
+    expect(projection(usage(10, 8, 20), 4).over).toBe(false);
+    expect(projection(usage(10, 12, 20), 4)).toMatchObject({ total: 22, over: true });
+    expect(projection(usage(10, 12, null), 4).over).toBe(false);
+  });
+
+  it("gives the workload no more of a window than the window reserves", () => {
+    // The window ends before the job would: only 1.5 of its 4 falls inside.
+    expect(projection(usage(3, 1.5, null), 4)).toEqual({ used: 3, others: 0, own: 1.5, total: 4.5, over: false });
   });
 });

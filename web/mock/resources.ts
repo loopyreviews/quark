@@ -27,7 +27,7 @@ import type {
   Volume,
 } from "../src/api/resource-types.ts";
 import { addDashboards, removeDashboards } from "./part2.ts";
-import { iso, rateOf, type World } from "./world.ts";
+import { iso, rateOf, reserving, type World } from "./world.ts";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -979,8 +979,8 @@ function serviceEstimate(world: World, spec: ServiceSpec, owner: User, violation
     fits_now: true,
     estimated_start: iso(now),
     queue_ahead: 0,
-    week: me.week,
-    month: me.month,
+    week: reserving(me.week, max),
+    month: reserving(me.month, max),
     within_limits: fits(me.week) && fits(me.month),
     violations,
     warnings,
