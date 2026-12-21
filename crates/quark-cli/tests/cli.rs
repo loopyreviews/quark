@@ -1649,6 +1649,40 @@ fn commands_send_their_requests() {
     );
 }
 
+/// A dry run of a change asks the server about the change itself, so the estimate counts what
+/// the service already holds; it never pretends to create a second service of the same name.
+#[test]
+fn service_change_dry_run_patches_with_dry_run() {
+    let fake = Fake::start();
+    fake.ok("GET", "/services/demo", service("demo", "running"));
+    fake.ok("PATCH", "/services/s-4kz7n2qf8m", estimate(true, vec![]));
+    let q = Quark::new(&fake);
+    let r = q.run(&["service", "scale", "demo", "3", "--dry-run", "--json"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let p = &fake.requests("PATCH", "/services/s-4kz7n2qf8m")[0];
+    assert_eq!(p.param("dry_run").as_deref(), Some("true"));
+    assert_eq!(p.json()["replicas"], 3);
+    assert!(fake.requests("POST", "/services").is_empty());
+    assert_eq!(r.json()["service"], "s-4kz7n2qf8m");
+    assert_eq!(r.json()["estimate"]["schedulable"], true);
+
+    // The server's refusal is the command's failure, not a warning beside a made-up success.
+    let fake = Fake::start();
+    fake.ok("GET", "/services/demo", service("demo", "running"));
+    fake.on(
+        "PATCH",
+        "/services/s-4kz7n2qf8m",
+        vec![Reply::error(
+            429,
+            "quota_exceeded",
+            "That would pass the weekly limit.",
+        )],
+    );
+    let q = Quark::new(&fake);
+    let r = q.run(&["service", "scale", "demo", "30", "--dry-run", "--json"]);
+    assert_eq!(r.code, exit::LIMIT, "{}", r.stderr);
+}
+
 #[test]
 fn service_create_and_apply_dry_runs() {
     let fake = Fake::start();

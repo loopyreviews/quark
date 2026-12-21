@@ -235,7 +235,7 @@ fn update(ctx: &Ctx, a: ServiceUpdateArgs) -> Result<i32> {
     send_patch(ctx, &c, &current, patch, a.dry_run)
 }
 
-/// Sends a patch, or with `dry_run` shows it with an estimate of the service as it would be.
+/// Sends a patch, or with `dry_run` asks the server what the change would cost and shows that.
 fn send_patch(
     ctx: &Ctx,
     c: &Client,
@@ -246,51 +246,22 @@ fn send_patch(
     let body = serde_json::to_value(&patch)
         .map_err(|e| CliError::local(format!("Could not encode the change: {e}.")))?;
     if dry_run {
-        let mut after = current.spec.clone();
-        if let Some(i) = &patch.image {
-            after.image = i.clone();
-        }
-        if let Some(r) = patch.replicas {
-            after.replicas = r;
-        }
-        if let Some(r) = patch.resources {
-            after.resources = r;
-        }
-        if let Some(e) = &patch.expose {
-            after.expose = e.clone();
-        }
-        if let Some(p) = patch.persistent {
-            after.persistent = p;
-            if p {
-                after.ttl = None;
-            }
-        }
-        let estimate = c
-            .send(
-                Call::post("/services")
-                    .query("dry_run", "true")
-                    .json(serde_json::to_value(&after).unwrap_or(Value::Null)),
-            )
-            .unwrap_or_else(|e| {
-                ctx.out.warn(&format!(
-                    "Could not estimate the changed service: {}",
-                    e.message
-                ));
-                Value::Null
-            });
+        // The server estimates the change against what the service already holds, so scaling
+        // up by one replica is charged as one replica, not as a second service.
+        let estimate = c.send(
+            Call::new(Method::PATCH, path(&current.id))
+                .query("dry_run", "true")
+                .json(body.clone()),
+        )?;
         let v = json!({"service": current.id, "patch": body, "estimate": estimate});
         let color = ctx.out.color;
         ctx.out.emit(&v, |v| {
-            let mut s = format!(
-                "Would change {} with:\n{}",
+            Ok(format!(
+                "Would change {} with:\n{}\n{}",
                 current.spec.name,
-                crate::output::to_yaml(&v["patch"])
-            );
-            if !v["estimate"].is_null() {
-                s.push('\n');
-                s.push_str(&render::estimate(color, &v["estimate"])?);
-            }
-            Ok(s)
+                crate::output::to_yaml(&v["patch"]),
+                render::estimate(color, &v["estimate"])?
+            ))
         })?;
         return Ok(exit::OK);
     }

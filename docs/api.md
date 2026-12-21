@@ -72,8 +72,10 @@ running waits for it and replays its answer.
 
 ### Dry runs
 
-`POST /jobs`, `POST /services` and `POST /apply` accept `?dry_run=true`: everything is validated
-and estimated, nothing is created, and the answer is the `Estimate` or `Plan`.
+`POST /jobs`, `POST /services`, `PATCH /services/{service}` and `POST /apply` accept
+`?dry_run=true`: everything is validated and estimated, nothing is created or changed, and the
+answer is the `Estimate` or `Plan`. For a service that already exists the estimate is of the
+service as the patch would leave it, counted against what it already holds.
 
 ## Platform
 
@@ -160,7 +162,7 @@ start ahead of a larger one that is waiting for room, as long as it cannot delay
 | `POST /services` | write | `ServiceSpec` | 201 `Service`. With `?dry_run=true`: 200 `Estimate`. |
 | `GET /services` | read | | `Page<Service>`. Filters: `state`, `pipeline`, `user`, `all=true` (admin). |
 | `GET /services/{service}` | read | | `Service` |
-| `PATCH /services/{service}` | write | `ServicePatch` | `Service`. A new image, resources or environment rolls the replicas. |
+| `PATCH /services/{service}` | write | `ServicePatch` | `Service`. A new image, resources or environment rolls the replicas. With `?dry_run=true`: 200 `Estimate`. |
 | `POST /services/{service}/stop` | write | | `Service`. Replicas go to zero; the hostname answers with a "stopped" page. |
 | `POST /services/{service}/start` | write | | `Service` |
 | `POST /services/{service}/restart` | write | | `Service` |
