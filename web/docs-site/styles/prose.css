@@ -263,6 +263,7 @@
   overflow: hidden;
   border-radius: var(--radius);
   background: var(--pane);
+  container-type: inline-size;
 }
 .home-hero .pic {
   margin: 0;
@@ -270,13 +271,19 @@
 .home-hero img {
   width: 100%;
 }
-/* The render leaves its lower left clear for the headline. */
+/* The render leaves its lower left clear for the headline: about a third of
+   its width, so the headline breaks after its first word and is sized from
+   the render's width, which keeps it off the tiles at every width. */
 .home-hero h1 {
   position: absolute;
   left: 40px;
+  left: 4.4cqw;
   bottom: 34px;
+  bottom: 3.8cqw;
+  max-width: 8em;
   font-size: 42px;
-  line-height: 44px;
+  font-size: clamp(26px, 4.6cqw, 42px);
+  line-height: 1.06;
   letter-spacing: -0.035em;
 }
 .doc-home .prose {
@@ -320,6 +327,7 @@
   }
   .home-hero h1 {
     position: static;
+    max-width: none;
     margin-top: 20px;
     font-size: 31px;
     line-height: 35px;

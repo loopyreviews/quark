@@ -103,10 +103,15 @@ fn file(path: &str, bytes: &'static [u8], cache: &'static str, head: bool) -> Re
     resp
 }
 
+/// How a page is cached: not at all, and it is not to be rewritten on the way. A proxy in front
+/// of the server may otherwise add scripts of its own to the HTML (an analytics beacon, a decoder
+/// for the addresses it hides), which the page's policy refuses and reports on every load.
+pub(crate) const PAGE_CACHE: &str = "no-store, no-transform";
+
 fn index(head: bool) -> Response {
     let mut resp = match FILES.get("index.html") {
-        Some(bytes) => file("index.html", bytes, "no-store", head),
-        None => file("index.html", NOT_BUILT.as_bytes(), "no-store", head),
+        Some(bytes) => file("index.html", bytes, PAGE_CACHE, head),
+        None => file("index.html", NOT_BUILT.as_bytes(), PAGE_CACHE, head),
     };
     let h = resp.headers_mut();
     h.insert(
@@ -208,7 +213,10 @@ mod tests {
             .unwrap();
         assert!(!script.contains("unsafe"), "{script}");
         assert_eq!(resp.headers()[header::X_FRAME_OPTIONS], "SAMEORIGIN");
-        assert_eq!(resp.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(
+            resp.headers()[header::CACHE_CONTROL],
+            "no-store, no-transform"
+        );
     }
 
     #[test]

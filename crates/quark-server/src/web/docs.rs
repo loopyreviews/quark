@@ -18,7 +18,7 @@ use axum::body::Body;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::Response;
 
-use super::CONTENT_SECURITY_POLICY;
+use super::{CONTENT_SECURITY_POLICY, PAGE_CACHE};
 
 /// The embedded files, keyed by their path under `web/dist`.
 pub type Files = HashMap<&'static str, &'static [u8]>;
@@ -83,13 +83,16 @@ pub fn serve(
     }
     let key = format!("docs/{sub}");
     if let Some(bytes) = files.get(key.as_str()) {
+        let page = key.ends_with(".html");
         let cache = if sub.starts_with("_assets/") {
             IMMUTABLE
+        } else if page {
+            PAGE_CACHE
         } else {
             NO_STORE
         };
         let mut resp = file(&key, bytes, StatusCode::OK, cache, head);
-        if key.ends_with(".html") {
+        if page {
             policy(&mut resp);
         }
         return resp;
@@ -131,7 +134,7 @@ fn not_found(files: &Files, head: bool) -> Response {
 }
 
 fn html(bytes: &'static [u8], status: StatusCode, head: bool) -> Response {
-    let mut resp = file("index.html", bytes, status, NO_STORE, head);
+    let mut resp = file("index.html", bytes, status, PAGE_CACHE, head);
     policy(&mut resp);
     resp
 }
@@ -281,7 +284,10 @@ mod tests {
         let home = get(&f, "/docs");
         assert_eq!(home.status(), StatusCode::OK);
         assert_html_policy(&home);
-        assert_eq!(header(&home, header::CACHE_CONTROL), Some("no-store"));
+        assert_eq!(
+            header(&home, header::CACHE_CONTROL),
+            Some("no-store, no-transform")
+        );
         assert_eq!(header(&home, header::VARY), Some("Accept"));
         assert_eq!(body(home).await, "<p>home</p>");
 
@@ -406,7 +412,10 @@ mod tests {
             let resp = get(&f, path);
             assert_eq!(resp.status(), StatusCode::NOT_FOUND, "{path}");
             assert_html_policy(&resp);
-            assert_eq!(header(&resp, header::CACHE_CONTROL), Some("no-store"));
+            assert_eq!(
+                header(&resp, header::CACHE_CONTROL),
+                Some("no-store, no-transform")
+            );
             assert_eq!(body(resp).await, "<p>docs 404</p>", "{path}");
         }
     }

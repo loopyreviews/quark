@@ -183,7 +183,7 @@ async fn the_dashboard_falls_back_to_the_app() {
         let r = s.get(path).send().await;
         assert_eq!(r.status, 200, "{path}");
         assert!(r.header("content-type").unwrap().starts_with("text/html"));
-        assert_eq!(r.header("cache-control"), Some("no-store"));
+        assert_eq!(r.header("cache-control"), Some("no-store, no-transform"));
     }
     let r = s.get("/assets/index-deadbeef.js").send().await;
     assert_eq!(r.status, 404, "a missing hashed asset is not the app");
