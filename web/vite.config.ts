@@ -2,7 +2,7 @@
 // The dashboard's build. In development `/api/v1` is served by the mock in `mock/`, which this
 // config only loads for `vite` (serve); `vite build` never sees it, so no fixture reaches the
 // bundle the server embeds. Set `QUARK_API` to a running server's origin to develop against it
-// instead: requests to `/api` are then proxied there and the mock stays off.
+// instead: requests to `/api` and `/grafana` are then proxied there and the mock stays off.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
@@ -58,7 +58,14 @@ export default defineConfig(({ command }) => ({
     fs: { allow: [".."] },
     // The server's cookies are scoped to its own origin; the proxy keeps the browser on this one,
     // so the session and CSRF cookies it sets land here and are sent back.
-    proxy: REAL_API ? { "/api": { target: REAL_API, changeOrigin: true, cookieDomainRewrite: "" } } : undefined,
+    // The embedded Grafana keeps the address the browser asked for: the server lets its pages
+    // post only from the origin their requests name.
+    proxy: REAL_API
+      ? {
+          "/api": { target: REAL_API, changeOrigin: true, cookieDomainRewrite: "" },
+          "/grafana": { target: REAL_API, changeOrigin: false, ws: true },
+        }
+      : undefined,
   },
   build: {
     outDir: "dist",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alignSeries, chartSpan, formatValue, lastKnownQuery, lastValue, latestIn, rangeWindow, runOf, runWindow, seriesName, wholeQuery } from "./metrics.ts";
+import { alignSeries, chartSpan, formatValue, grafanaQuery, lastKnownQuery, lastValue, latestIn, rangeWindow, runOf, runWindow, seriesName, wholeQuery } from "./metrics.ts";
 
 describe("formatValue", () => {
   it("writes each unit", () => {
@@ -190,5 +190,31 @@ describe("runWindow", () => {
     expect(w.start).toBe(972);
     // A clock behind the server's start never turns the window inside out.
     expect(runWindow({ start: 1000, end: null }, 0).end).toBeGreaterThan(runWindow({ start: 1000, end: null }, 0).start);
+  });
+});
+
+describe("grafanaQuery", () => {
+  const win = { start: 999_975, end: 1_000_080 };
+  const base = { run: null, win, refresh: null, tick: 0, theme: "light" as const };
+
+  it("asks for a range that ends now as one, and hides Grafana's own pickers", () => {
+    expect(grafanaQuery({ ...base, range: "6h" })).toBe("&_dash.hideTimePicker=true&theme=light&from=now-6h&to=now&_=0");
+    expect(grafanaQuery({ ...base, range: "30d", theme: "dark" })).toContain("&theme=dark&from=now-30d&to=now");
+  });
+
+  it("follows a run from its start, and to its end once it is over", () => {
+    const going = grafanaQuery({ ...base, range: "run", run: { start: 1_000_003, end: null }, refresh: "30s" });
+    expect(going).toBe("&_dash.hideTimePicker=true&theme=light&from=999975000&to=now&refresh=30s");
+    const over = grafanaQuery({ ...base, range: "run", run: { start: 1_000_003, end: 1_000_042 } });
+    expect(over).toBe("&_dash.hideTimePicker=true&theme=light&from=999975000&to=1000080000&_=0");
+  });
+
+  it("looks again on a tick only when Grafana is not refreshing by itself", () => {
+    expect(grafanaQuery({ ...base, range: "1h", tick: 3 })).toMatch(/&_=3$/);
+    expect(grafanaQuery({ ...base, range: "1h", tick: 3, refresh: "1m" })).toMatch(/&refresh=1m$/);
+  });
+
+  it("falls back to six hours for a run that has not started", () => {
+    expect(grafanaQuery({ ...base, range: "run" })).toContain("&from=now-6h&to=now");
   });
 });

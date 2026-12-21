@@ -127,8 +127,9 @@ itself while the work runs. A `stat`, `gauge`, `bar` or `table` shows the latest
 range on screen. On Run that is the last value of every series in the run, so a stage that is
 over keeps its final numbers beside the ones still running. On a range that ends now it is
 what reports now, or what last reported in the range when nothing does. A line is drawn where
-its series has readings and left open where it has none. The Grafana view opens on the same
-range, and its panels of latest values show every series' last value in it.
+its series has readings and left open where it has none. The Grafana view follows the page:
+the same range, refresh and theme, and its panels of latest values show every series' last
+value in the range.
 
 A dashboard that a pipeline's manifest made follows its stage. When the stage is run again (a
 retry, or start on a control page), the dashboard's job is the new one. A dashboard made by

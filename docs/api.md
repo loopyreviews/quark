@@ -381,7 +381,9 @@ name or pipeline. Use `job="nodes"` to select them. For Quark's ledger metrics u
 | `quark_workload_cu_used` | Gauge for each running workload across all attempts and replicas. Carries the workload labels above. For example, `quark_workload_cu_used{job="quark",quark_id="$job"}`. |
 
 Grafana is served under `/grafana/` behind Quark's sign-in. `Dashboard.embed_path` is the path to
-load in a same-origin frame. It is empty when Grafana is disabled. Dashboard definitions
+load in a same-origin frame. It is empty when Grafana is disabled. Grafana's own address options
+can follow it, such as `&from=now-1h&to=now&refresh=30s&theme=dark`; a dashboard keeps what it
+shows until asked again unless `refresh` is given. Dashboard definitions
 are available with either sidecar configured. Grafana synchronization is asynchronous.
 Only Quark sessions can open Grafana. Members have Viewer access to their own folder.
 Grafana's own pages do not send `X-Quark-CSRF`, so Quark adds it to a request whose `Origin` is

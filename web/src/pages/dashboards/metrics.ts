@@ -266,6 +266,21 @@ export function runWindow(run: Run, now: number): { start: number; end: number; 
   return { start, end, step };
 }
 
+/**
+ * What follows a dashboard's embed path so that Grafana shows what the page does, and leaves the
+ * choosing to the page: its own range and refresh pickers are hidden. A range that ends now is
+ * asked for as one ("now-6h" to "now"), so Grafana keeps it current when it refreshes; a run that
+ * is over has fixed ends. A dashboard has no refresh of its own, so without one the frame looks
+ * again only when its address changes, which `tick` makes it do.
+ */
+export function grafanaQuery(o: { range: RangeChoice; run: Run | null; win: { start: number; end: number }; refresh: string | null; tick: number; theme: "light" | "dark" }): string {
+  const ran = o.range === "run" && o.run != null;
+  const over = ran && o.run?.end != null;
+  const from = ran ? Math.round(o.win.start * 1000) : `now-${o.range === "run" ? "6h" : o.range}`;
+  const to = over ? Math.round(o.win.end * 1000) : "now";
+  return `&_dash.hideTimePicker=true&theme=${o.theme}&from=${from}&to=${to}${o.refresh ? `&refresh=${o.refresh}` : `&_=${o.tick}`}`;
+}
+
 /** How much room a chart takes out of 24 columns: the asked width, else half. */
 export function chartSpan(width?: number): number {
   return width && width >= 1 && width <= 24 ? Math.round(width) : 12;

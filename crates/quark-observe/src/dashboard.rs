@@ -85,10 +85,33 @@ pub fn dashboard(uid: &str, spec: &DashboardSpec) -> Result<Value, DashboardErro
         let latest = !matches!(chart.kind, ChartKind::Timeseries);
         let table = matches!(chart.kind, ChartKind::Bar | ChartKind::Table);
         let expr = substitute(&spec.target, &chart.query)?;
+        let unit = chart.unit.as_deref().unwrap_or("short");
+        // Grafana colours a figure and a gauge by thresholds of its own, red from 80 up, which
+        // says nothing about a step count or a byte count. A figure is a plain number and a
+        // gauge one colour, with a share's gauge running to the whole.
+        let mut defaults = json!({"unit":unit});
+        let options = match chart.kind {
+            ChartKind::Stat => json!({"colorMode":"none","graphMode":"none"}),
+            ChartKind::Gauge => {
+                defaults["thresholds"] =
+                    json!({"mode":"absolute","steps":[{"color":"green","value":null}]});
+                if let Some(whole) = match unit {
+                    "percentunit" => Some(1),
+                    "percent" => Some(100),
+                    _ => None,
+                } {
+                    defaults["min"] = json!(0);
+                    defaults["max"] = json!(whole);
+                }
+                json!({"showThresholdMarkers":false,"showThresholdLabels":false})
+            }
+            _ => json!({}),
+        };
         panels.push(json!({
             "id":i+1,"title":chart.title,"type":kind,"datasource":datasource,
             "gridPos":{"x":x,"y":y,"w":width,"h":8},
-            "fieldConfig":{"defaults":{"unit":chart.unit.as_deref().unwrap_or("short")},"overrides":[]},
+            "fieldConfig":{"defaults":defaults,"overrides":[]},
+            "options":options,
             "targets":[{"refId":"A","datasource":datasource,
                 "expr":if latest{latest_in_range(&expr)}else{expr},
                 "legendFormat":chart.legend.as_deref().unwrap_or("__auto"),
@@ -96,10 +119,12 @@ pub fn dashboard(uid: &str, spec: &DashboardSpec) -> Result<Value, DashboardErro
         }));
         x += width;
     }
+    // No refresh of its own: an address cannot turn one off, only on, and the page that frames a
+    // dashboard says how often to look with `refresh` in the address.
     Ok(
         json!({"uid":uid,"tags":["quark-managed"],"title":spec.title.as_ref().unwrap_or(&spec.name),"schemaVersion":41,
         "editable":false,"timezone":"browser","time":{"from":"now-6h","to":"now"},
-        "refresh":"30s","panels":panels}),
+        "refresh":"","panels":panels}),
     )
 }
 
@@ -378,12 +403,25 @@ mod tests {
             spec.charts[i].width = Some([8, 16, 20, 8][i]);
             spec.charts[i].kind = kind;
         }
+        spec.charts[1].unit = Some("percentunit".into());
         let d = dashboard("test", &spec).unwrap();
+        assert_eq!(d["refresh"], "");
         let panels = &d["panels"];
         assert_eq!(
             panels[0]["targets"][0]["expr"],
             r#"last_over_time(x{quark_pipeline="run"}[$__range])"#
         );
+        // A gauge is one colour and a share's runs to the whole; a figure is a plain number.
+        let gauge = &panels[1]["fieldConfig"]["defaults"];
+        assert_eq!(gauge["thresholds"]["steps"].as_array().unwrap().len(), 1);
+        assert_eq!((&gauge["min"], &gauge["max"]), (&json!(0), &json!(1)));
+        assert_eq!(panels[1]["options"]["showThresholdMarkers"], false);
+        assert_eq!(panels[2]["options"]["colorMode"], "none");
+        assert_eq!(
+            panels[2]["fieldConfig"]["defaults"]["thresholds"],
+            Value::Null
+        );
+        assert_eq!(panels[4]["options"], json!({}));
         for (i, (kind, x, y)) in [
             ("barchart", 0, 0),
             ("gauge", 8, 0),

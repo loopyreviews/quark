@@ -7,6 +7,7 @@ import { ApiError } from "../../api/client.ts";
 import { deleteDashboard, getDashboard, getJob } from "../../api/endpoints.ts";
 import { getPipeline } from "../../api/resource-endpoints.ts";
 import { useResource } from "../../lib/resource.ts";
+import { useTheme } from "../../lib/theme.ts";
 import { navigate, paths, useLocation } from "../../router.ts";
 import { useInfo } from "../../session.tsx";
 import { useTitle } from "../../shell/frame.tsx";
@@ -17,7 +18,7 @@ import { Menu, MenuRow, Modal, useMenu, useToast } from "../../ui/overlay.tsx";
 import { Bone, Card, EmptyState, ErrorLine, ErrorState, Page, PageHeader } from "../../ui/page.tsx";
 import { isOff } from "../../ui/PartOff.tsx";
 import { ChartView } from "./ChartView.tsx";
-import { RANGE_PRESETS, chartSpan, rangeWindow, runOf, runWindow, type RangeChoice, type Run } from "./metrics.ts";
+import { RANGE_PRESETS, chartSpan, grafanaQuery, rangeWindow, runOf, runWindow, type RangeChoice, type Run } from "./metrics.ts";
 import { MetricsOff, dashboardTitle, targetLabel, useCanEdit } from "./parts.tsx";
 
 const REFRESH = [
@@ -77,13 +78,8 @@ export function useRangeControls(base: (q: Record<string, string>) => string, ru
       />
     </>
   );
-  // The same range for Grafana. A preset, or a run under way, ends at "now" and Grafana keeps it
-  // current by itself. A run that is over has fixed ends, so its frame only looks again when its
-  // address changes: the tick does that, unless Grafana is refreshing on its own.
-  const over = range === "run" && run?.end != null;
-  const from = range === "run" && run ? Math.round(win.start * 1000) : `now-${range}`;
-  const to = over ? Math.round(win.end * 1000) : "now";
-  const grafana = `&from=${from}&to=${to}${refresh.seconds ? `&refresh=${refresh.value}` : over ? `&_=${tick}` : ""}`;
+  const [theme] = useTheme();
+  const grafana = grafanaQuery({ range, run, win, refresh: refresh.seconds ? refresh.value : null, tick, theme });
   return { q, set, win, tick, controls, grafana, refresh: () => setTick((n) => n + 1) };
 }
 
