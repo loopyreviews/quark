@@ -28,7 +28,7 @@ jobs:                            # each a job spec: quark explain job-spec
     after: [prepare]
     priority: high
     resources: {cpu: "4", memory: 2Gi}
-    max_runtime: 30m
+    max_runtime: 10m
     retries: 2
     volumes: [{name: moons, path: /data}]
 services: []                     # each a service spec: quark explain service-spec
@@ -57,21 +57,30 @@ with a field like `jobs[1].resources.cpu`), 3 for a policy refusal. The plan:
   `estimate.max_cost` is its rate over its `ttl` (to the month's end when persistent).
 - `ok`, `violations`, `warnings`.
 
-The worst case is `max_cost` plus every service's `estimate.max_cost`. Compare it with
+The worst case is `max_cost` plus every service's `estimate.max_cost`. Estimates price one
+attempt: a job with `retries: N` can use up to N+1 times its `max_cost`, so quote both (the
+example: 2 CU, or 3.3 CU if training used both retries). Compare it with
 `quark whoami --json` `.usage.week.remaining` and `.usage.month.remaining`. Jobs reserve their
 `max_cost` only while they run and give back what they did not use, so the real spend is
 usually far lower: say both numbers.
 
 When the person asks for "the best compute units" or "the distribution", answer with numbers:
 
-1. **Measure how the program scales**: time a short run locally with 1, 2, 4 and 8 processes
-   (the example's `PROCS` and `STEPS`). Cost per run is time × cores; the best shape is the knee,
-   where one more core stops buying proportionally less time. The example measured 1 → 4
-   processes at 3.5× the speed for 13% more core-seconds, and 8 at 5.4× for 50% more: 4 cores.
+1. **Measure how the program scales**: time a short run locally with 1, 2, 4 and 8 processes.
+   Cost per run is time × cores; the best shape is the knee, where one more core stops buying
+   proportionally less time. The example measured 1 → 4 processes at 3.5× the speed for 13%
+   more core-seconds, and 8 at 5.4× for 50% more: 4 cores. With the example, use a scratch
+   `DATA_DIR`, run `prepare` once, and delete `$DATA_DIR/checkpoints` before each timed run
+   (otherwise it resumes, or exits 2 because `STEPS` changed); set `PROCS` and a small `STEPS`.
+   Set `max_runtime` from the full run's time: 1.5 to 2 times it, and at least about 10 minutes
+   for a short job, since a cold start pulls the image and cluster cores may be slower.
 2. **Price the candidates**: `quark estimate -f stage.yaml --compare cpu=2,memory=2Gi
    --compare cpu=8,memory=4Gi --json` (extract one job of the manifest into `stage.yaml`). It
    gives each shape's rate, worst case, and whether and when it would start; a bigger shape that
-   waits in the queue may finish later.
+   waits in the queue may finish later. If the server cannot estimate, work the rate out
+   yourself from `quark settings get --json` `.cu`: in mode `max` a worker's rate per hour is
+   the largest of cores × `cpu_core`, GiB × `memory_gib` and GPUs × `gpu`, and its worst case is
+   rate × `max_runtime` in hours. Say the figures are yours, not Quark's.
 3. **Report the distribution**: the per-stage table from the dry-run plan (stage, shape, rate,
    worst case), the total worst case, the expected real spend from your timing, and what remains
    in the person's week and month.
@@ -101,16 +110,24 @@ small password-protected service with stop and start" maps to these steps. A com
 example ships with this skill: `quark skills show quark-pipelines example/pipeline.yaml`, and
 `example/train.py`, `example/quarkmetrics.py`, `example/Dockerfile`. Copy it, then adapt.
 
-1. **Check** (`quark` skill): `quark doctor --json`, `quark whoami --json` (username,
-   `max_priority` must allow `high`, CU remaining), `quark node list --json` (architecture,
-   free cores and memory, GPUs).
+"A small service with password protection that gives me actions like stop and start" is a
+**control page**: a page of buttons behind a password, which holds no CU. The example also runs
+`moons-status`, a small status page (0.25 CU/h for its 4h ttl) that shows the run's progress and
+that the control page can restart. Keep it when the person would want to see progress outside
+the dashboard, and say what it costs; drop it and the `restart` action otherwise.
+
+1. **Check** (`quark` skill): `quark doctor --json`, `quark version --json` (metrics and a
+   gateway URL are needed for the dashboard and the control page), `quark whoami --json`
+   (username, `max_priority` must allow `high`, CU remaining), `quark node list --json`
+   (architecture, free cores and memory, GPUs).
 2. **Write the program** with stages selected by an argument (`prepare`, `train`,
    `evaluate`). The trainer must checkpoint to the volume, resume from the checkpoint when it
    starts again (`QUARK_ATTEMPT` above 1, or a control page's start), checkpoint on SIGTERM,
    and push its metrics (`quark-metrics`: loss, learning rate, throughput). Run it locally on a
    small setting before spending CU.
 3. **Build and push** the image for the nodes' architecture (`quark-images`), with a new tag
-   per build: `quark image push ada/moons:1 --from moons.tar`.
+   per build: `quark image push ada/moons:1 --from moons.tar`. If the architecture cannot be
+   read, build for both `linux/arm64` and `linux/amd64`.
 4. **Create the control page's password** without it ever appearing in a command or your
    output (`quark-services`):
 

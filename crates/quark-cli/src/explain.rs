@@ -291,8 +291,8 @@ reason quota. Weeks start Monday 00:00 UTC; months are calendar months in UTC.
                   memory or CPU that costs nothing extra, a worker count that fits
 A service's estimate is of its ttl, or for a persistent one of the rest of the month.
 
-`quark estimate --compare cpu=8,memory=32Gi --compare workers=2` estimates other shapes
-side by side. `quark usage` shows your windows; `quark usage --by kind --from ...` a series.
+`quark estimate` with a job's flags (or -f) and `--compare cpu=8,memory=32Gi --compare workers=2`
+estimates other shapes side by side. `quark usage` shows your windows; `quark usage --by kind --from ...` a series.
 ";
 
 const QUEUE: &str = "\

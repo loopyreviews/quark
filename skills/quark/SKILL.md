@@ -13,9 +13,9 @@ all of it with the `quark` command; never use `kubectl` against a Quark cluster.
 ## Check the setup first
 
 ```sh
-quark version --client --json   # installed? exit 0
-quark doctor --json             # config, server, token, clock: {"ok": true, "checks": [...]}
-quark whoami --json             # .user.username, .user.policy (limits), .usage.week / .month
+quark doctor --json    # config, server, token, clock: {"ok": true, "checks": [...]}
+quark version --json   # what this server offers: .server.features, .server.gateway, .server.registry
+quark whoami --json    # .user.username, .user.policy (limits), .usage.week / .month
 ```
 
 - `quark doctor` exits with the code of its first failure; each failed check has a `hint`.
@@ -24,6 +24,10 @@ quark whoami --json             # .user.username, .user.policy (limits), .usage.
   --no-browser`. It prints a URL and a code and waits until the person confirms them in the
   browser: give both to the person and keep the command running. Never ask for their password.
 - Remember the username: images are `<username>/<name>:<tag>` and names in skills use `ada`.
+- Read what the server offers before planning: `.server.features.metrics` (false: no metrics
+  and no dashboards), `.server.features.public_services`, and `.server.gateway.private_url`
+  (empty: services and control pages get no URL to send). Tell the person up front what this
+  server cannot do instead of discovering it halfway.
 
 ## Every task follows the same loop
 
@@ -60,7 +64,7 @@ quark whoami --json             # .user.username, .user.policy (limits), .usage.
 | 3 | forbidden by role or policy | tell the person what was refused and why; never work round it |
 | 4 | server unreachable, or outcome unknown | look before repeating; repeat only with the same `--idempotency-key` |
 | 5 | not signed in | `quark auth login` |
-| 6 | not found | list again; use ids from JSON |
+| 6 | not found | list again; use ids from JSON. A message "There is no route ..." means this server does not offer that feature at all: stop that part and tell the person |
 | 7 | conflict with the current state | fetch it and decide again (`--replace` for a pipeline you own) |
 | 8 | over a CU limit, quota or rate limit | shrink it or wait; never ask an admin to raise it unasked |
 | 9 | a wait timed out | wait again or look at it |
@@ -79,7 +83,8 @@ refused (exit 2, `ambiguous_name`): use the id. Full detail: `quark explain exit
   for or the estimate justifies. `urgent`, `--public`, `--access open` and `--persistent` need
   the person to have asked for them.
 - Spend past a limit: if the estimate is not `within_limits`, or the plan's worst case is more
-  than about half of what remains this week (`.usage.week.remaining`), say so and ask.
+  than about half of what remains this week (`.usage.week.remaining`; null means no limit), say
+  so and ask.
 - Cancel, delete or replace anything you did not create in this task.
 
 ## Which skill next
@@ -95,4 +100,5 @@ refused (exit 2, `ambiguous_name`): use the id. Full detail: `quark explain exit
 
 The command explains itself: `quark explain` lists reference topics (`job-spec`,
 `service-spec`, `manifest`, `compute-units`, `queue`, `dashboards`, `policy`), and every command
-takes `--help` with examples.
+takes `--help` with examples. Off a terminal `quark explain TOPIC` prints JSON; read it with
+`quark explain TOPIC -o table` (plain text) or take `.text`.

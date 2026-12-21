@@ -26,21 +26,28 @@ hour.
 | | resources | rate | held to | most it can cost |
 |---|---|---|---|---|
 | prepare | 1 core, 512Mi | 1 CU/h | 10m | 0.17 CU |
-| train | 4 cores, 2Gi | 4 CU/h | 30m | 2 CU per attempt |
+| train | 4 cores, 2Gi | 4 CU/h | 10m | 0.67 CU per attempt |
 | evaluate | 1 core, 512Mi | 1 CU/h | 10m | 0.17 CU |
 | moons-status | 0.25 core, 256Mi | 0.25 CU/h | 4h | 1 CU |
 
-The worst case is about 3.3 CU, or 7.3 CU if training failed and used both of its retries to the
-limit. 3000 steps on 4 cores take about a minute (35 seconds on a recent laptop), so a real run
-uses about 0.1 CU for the jobs, plus the status page's time.
+The worst case is 2 CU, or 3.3 CU if training failed and used both of its retries to the limit
+(an estimate prices one attempt). 3000 steps on 4 cores take about a minute (35 seconds on a recent laptop), so a real run
+uses about 0.1 CU for the jobs, plus the status page's time. `max_runtime` is 10 minutes, ten
+times the run, because a cold start pulls the image and cluster cores may be slower than a
+laptop's; at 4 CU/h the headroom costs nothing unless it is used.
 
 Why 4 cores: measured on 400 steps, 4 processes run 3.5 times as fast as 1 for 13% more
 core-seconds, while 8 run 5.4 times as fast for 50% more. Four is the knee: past it each extra
 core buys less time than it costs. A node keeps 1 core and 2Gi back by default, so train fits
 on any node with room for 4 more cores.
 
-`quark estimate --cpu 4 --memory 2Gi --max-runtime 30m --compare cpu=2,memory=1Gi --compare cpu=8,memory=4Gi`
-prices the alternatives side by side.
+The command prices the alternatives side by side (it takes the job's flags, name and image
+included):
+
+```sh
+quark estimate --name train --image ada/moons:1 --cpu 4 --memory 2Gi --max-runtime 10m \
+    --compare cpu=2,memory=1Gi --compare cpu=8,memory=4Gi
+```
 
 ## Build and push the image
 

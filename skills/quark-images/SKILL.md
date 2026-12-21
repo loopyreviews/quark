@@ -27,6 +27,10 @@ docker buildx build --platform linux/arm64,linux/amd64 -t train:1 \
 
 `podman save --format oci-archive` and OCI layout directories work too.
 
+`quark image push` reads the nodes first to refuse an image none can run. If the nodes cannot be
+read (`quark node list` fails), build for both architectures and push with `--force`, which skips
+that check; say that you could not confirm the architecture.
+
 ## Push
 
 ```sh

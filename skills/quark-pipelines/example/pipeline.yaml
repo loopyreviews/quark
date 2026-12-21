@@ -1,9 +1,12 @@
 # The training pipeline at high priority: prepare data, train, evaluate, with a dashboard for the
 # run, a status page and a password-protected control page to stop, start and restart it.
 #
-# Replace `ada` with your username (quark whoami --json | jq -r .user.username) in the three
-# images. Before applying, create the control page's password secret (see README.md), then:
+# Replace `ada` with your username (quark whoami --json | jq -r .user.username) in the four
+# images. Before applying, create the control page's password secret from a file only you can
+# read; the password never appears in this file or on a command line:
 #
+#   (umask 077; mkdir -p ~/.config/quark; openssl rand -base64 18 > ~/.config/quark/moons-control.password)
+#   quark secret set moons-control-password --from-file ~/.config/quark/moons-control.password
 #   quark apply -f pipeline.yaml --dry-run      # the plan: what it can cost, nothing created
 #   quark apply -f pipeline.yaml
 #
@@ -22,16 +25,18 @@ jobs:
     volumes:
       - {name: moons, path: /data, size: 1Gi}
 
-  # Trains on 4 cores: the gradient of each batch is split across 4 processes. Rate 4 CU/h, held
-  # to 30 minutes: at most 2 CU reserved, about 0.1 CU used. Checkpoints go to the volume, so a
-  # retry (or start on the control page) resumes from the last one.
+  # Trains on 4 cores: the gradient of each batch is split across 4 processes; timed at 1, 2, 4
+  # and 8, 4 is where more cores stop paying for themselves. The run takes about a minute; 10
+  # minutes leaves room for slower cores and a cold start. Rate 4 CU/h: at most 0.67 CU an
+  # attempt, about 0.07 CU used. Checkpoints go to the volume, so a retry (or start on the
+  # control page) resumes from the last one.
   - name: train
     image: ada/moons:1
     args: [train]
     after: [prepare]
     priority: high
     resources: {cpu: "4", memory: 2Gi}
-    max_runtime: 30m
+    max_runtime: 10m
     retries: 2
     env:
       STEPS: "3000"
@@ -80,7 +85,6 @@ dashboards:
       - {title: CPU, query: 'rate(pod_cpu_usage_seconds_total{quark_pipeline="$pipeline"}[5m])', legend: '{{quark_name}}'}
       - {title: Memory, query: 'pod_memory_working_set_bytes{quark_pipeline="$pipeline"}', unit: bytes, legend: '{{quark_name}}'}
       - {title: Compute units per hour held (all your work), query: quark_owner_cu_rate, kind: stat, width: 12}
-      - {title: Compute units used, query: quark_cu_used, kind: stat, legend: '{{window}}', width: 12}
 
 controls:
   # Stop cancels the training job (it checkpoints first); start submits it again and it resumes;

@@ -14,6 +14,7 @@ Read the `quark` skill first for the loop, output and exit codes.
 ```sh
 quark whoami --json        # .user.policy: max_cpu, max_memory, max_gpu, max_workers, max_runtime,
                            #   max_priority; .usage.week/.month: used, reserved, limit, remaining
+                           #   (limit and remaining are null when there is no limit)
 quark capacity --json      # .free and .largest_free: the biggest single worker that fits now
 quark node list --json     # per node: .free, .pool, .info.arch, .ready, .schedulable
 ```
@@ -26,7 +27,8 @@ quark node list --json     # per node: .free, .pool, .info.arch, .ready, .schedu
 - **Memory.** The data and model in memory plus a margin. A worker above its memory is killed
   with `out_of_memory`.
 - **GPU.** Only if the code uses one; a GPU is 10 CU/h on its own.
-- **max_runtime.** About 1.5 to 2 times the expected run. The job reserves `rate x max_runtime`
+- **max_runtime.** About 1.5 to 2 times the expected run, and at least about 10 minutes for a
+  short job (a cold start pulls the image; cluster cores may be slower than yours). The job reserves `rate x max_runtime`
   of your weekly and monthly CU when it starts and gives back what it did not use; too long
   blocks your quota and backfill, too short ends in `timed_out`. Platform default: 4h.
 
@@ -37,7 +39,10 @@ quark estimate --name train --image ada/train:1 --cpu 4 --memory 8Gi --max-runti
     --compare cpu=2,memory=4Gi --compare cpu=8,memory=16Gi --json
 ```
 
-The output is a list of `{shape, estimate}` (or `{shape, error}`). In each estimate:
+The output is a list of `{shape, estimate}` (or `{shape, error}`), the base shape first with
+`shape: {}`, then one per `--compare` with the fields it changed. Exit 0 while at least one shape
+was estimated; only when every shape failed does the first error also go to stderr and set the
+exit code. In each estimate:
 `rate`, `max_cost` (the worst case), `fits_now`, `estimated_start`, `queue_ahead`,
 `within_limits`, `week` / `month` (after reserving it), `violations` (it would be refused),
 `warnings` (why it would wait) and `suggestions`. Act on them:
