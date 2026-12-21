@@ -139,11 +139,26 @@ export function initials(name: string): string {
   );
 }
 
-/** Initials on a colour picked from `seed` (the username), so a renamed person keeps their colour. */
-export function Avatar({ name, seed, size = 26 }: { name: string; seed?: string; size?: number }) {
+/**
+ * A person: their picture when they have one, else their initials on a colour picked from `seed`
+ * (the username), so a renamed person keeps their colour. The initials stay until the picture has
+ * loaded, and come back if it fails.
+ */
+export function Avatar({ name, seed, src, size = 26 }: { name: string; seed?: string; src?: string | null; size?: number }) {
+  // The source that loaded, and the one that failed: a new `src` starts over without an effect.
+  const [loaded, setLoaded] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const shown = !!src && loaded === src;
   return (
-    <span className="avatar" style={{ width: size, height: size, fontSize: Math.round(size * 0.4), background: avatarColor(seed ?? name) }} aria-hidden="true">
-      {initials(name)}
+    <span
+      className={`avatar ${shown ? "has-picture" : ""}`}
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.4), background: shown ? undefined : avatarColor(seed ?? name) }}
+      aria-hidden="true"
+    >
+      {shown ? null : initials(name)}
+      {src && failed !== src ? (
+        <img className="avatar-img" src={src} alt="" draggable={false} decoding="async" onLoad={() => setLoaded(src)} onError={() => setFailed(src)} />
+      ) : null}
     </span>
   );
 }

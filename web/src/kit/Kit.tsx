@@ -22,6 +22,11 @@ import { Elapsed, RelativeTime } from "../ui/RelativeTime.tsx";
 import { ResourceBlocks } from "./ResourceKit.tsx";
 import { KitPart2 } from "./KitPart2.tsx";
 
+/** A generated flat picture for the kit: a disc on a colour. */
+const FLAT_PICTURE =
+  "data:image/svg+xml," +
+  encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><rect width="8" height="8" fill="#2f6f5e"/><circle cx="4" cy="4" r="2.2" fill="#e9c46a"/></svg>');
+
 function Block({ title, children }: { title: string; children: ReactNode }) {
   return (
     <Section title={title}>
@@ -186,6 +191,9 @@ function Marks() {
         <Avatar name="Grace" seed="grace" />
         <Avatar name="Linus" seed="linus" />
         <Avatar name="Tomás" seed="tomas" size={34} />
+        <Avatar name="Grace" seed="grace" src={FLAT_PICTURE} size={34} />
+        {/* A picture that fails to load keeps the initials. */}
+        <Avatar name="Linus" seed="linus" src="/kit-missing-picture.png" size={34} />
         <Spinner />
         <Tooltip label="The exact time, on hover and keyboard focus.">
           <span className="mono-pill" tabIndex={0}>

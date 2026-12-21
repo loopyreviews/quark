@@ -1,0 +1,152 @@
+/* Cropping a picture: it moves under a circle; outside the circle is dimmed. */
+.crop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+.crop-stage {
+  position: relative;
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: var(--radius-card);
+  background: var(--pane);
+  cursor: grab;
+  touch-action: none;
+  outline: none;
+}
+.crop-stage:active {
+  cursor: grabbing;
+}
+.crop-stage:focus-visible {
+  box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--select);
+}
+.crop-stage img {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: none;
+  user-select: none;
+  pointer-events: none;
+  transform-origin: 0 0;
+}
+/* What stays: the inscribed circle. A wide shadow dims the rest; the ring marks the edge. */
+.crop-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: 0 0 0 999px rgba(16, 18, 15, 0.55);
+  outline: 1.5px solid rgba(255, 255, 255, 0.92);
+  outline-offset: -1px;
+  pointer-events: none;
+}
+
+/* Zoom: a small and a large picture mark either side of our own slider. */
+.crop-zoom-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  color: var(--ink-faint);
+}
+.crop-zoom-mark {
+  flex-shrink: 0;
+}
+
+/* The slider: a flat track, filled up to a round handle. No browser chrome. */
+.crop-zoom {
+  --fill: 0%;
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  margin: 0;
+  background: none;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+}
+.crop-zoom:focus {
+  outline: none;
+}
+.crop-zoom::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 999px;
+  /* Two flat fills meeting at the handle, not a blend. */
+  background: linear-gradient(to right, var(--ink-soft) var(--fill), var(--line-strong) var(--fill));
+}
+.crop-zoom::-moz-range-track {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--line-strong);
+}
+.crop-zoom::-moz-range-progress {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--ink-soft);
+}
+.crop-zoom::-webkit-slider-thumb {
+  width: 16px;
+  height: 16px;
+  margin-top: -6px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ink);
+  box-shadow: 0 0 0 3px var(--card);
+  appearance: none;
+  -webkit-appearance: none;
+  transition: transform var(--dur-micro) var(--ease);
+}
+.crop-zoom::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ink);
+  box-shadow: 0 0 0 3px var(--card);
+}
+.crop-zoom:active::-webkit-slider-thumb {
+  transform: scale(1.12);
+}
+.crop-zoom:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px var(--card), 0 0 0 5px var(--select);
+}
+.crop-zoom:focus-visible::-moz-range-thumb {
+  box-shadow: 0 0 0 3px var(--card), 0 0 0 5px var(--select);
+}
+.crop-zoom:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.crop .error-line {
+  align-self: stretch;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .crop-zoom::-webkit-slider-thumb {
+    transition: none;
+  }
+}
+
+/* A person's picture large, with what can be done to it under their name. */
+.profile-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.profile-head > .avatar {
+  flex-shrink: 0;
+}
+.profile-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.profile-head .error-line {
+  margin-top: 6px;
+}
+@media (max-width: 560px) {
+  .profile-head {
+    align-items: flex-start;
+  }
+}

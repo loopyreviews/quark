@@ -1,15 +1,16 @@
 // The person's own page: who they are and what their role allows, their password, and their API
 // tokens (create with the secret shown once, revoke with a confirm).
 import { useState } from "react";
-import { changePassword, createToken, listTokens, revokeToken } from "../api/endpoints.ts";
+import { changePassword, createToken, listTokens, removeAvatar, revokeToken, setAvatar } from "../api/endpoints.ts";
 import { newIdempotencyKey } from "../api/client.ts";
 import { PASSWORD_MIN, type CreatedToken, type Scope, type Token } from "../api/types.ts";
 import { cu, durationSpec, left, shortDate } from "../lib/format.ts";
 import { PRIORITY_NAME } from "../lib/jobs.ts";
 import { useResource } from "../lib/resource.ts";
 import { nameError, newPasswordError } from "../lib/validation.ts";
-import { useMe } from "../session.tsx";
+import { useMe, useSession } from "../session.tsx";
 import { useTitle } from "../shell/frame.tsx";
+import { AvatarCrop, usePictureFile, type OpenedPicture } from "../ui/AvatarCrop.tsx";
 import { Avatar, Badge, Button, Chips, CopyButton, MonoPill } from "../ui/controls.tsx";
 import { CheckRow, PasswordField, Picker, TextField } from "../ui/fields.tsx";
 import { useForm } from "../ui/form.ts";
@@ -32,14 +33,62 @@ const EXPIRY = [
   { value: "never", title: "Never", desc: "Lasts until you revoke it." },
 ];
 
+/** Change or remove your own picture: choose a file, crop it, save. */
+function usePictureActions() {
+  const me = useMe();
+  const { refresh } = useSession();
+  const username = me.user.username;
+  const [picture, setPicture] = useState<OpenedPicture | null>(null);
+  const [error, setError] = useState<unknown>(null);
+  const [removing, setRemoving] = useState(false);
+  const file = usePictureFile(
+    (p) => {
+      setError(null);
+      setPicture(p);
+    },
+    (message) => setError(message),
+  );
+  const close = () => {
+    const open = picture;
+    setPicture(null);
+    // Let go of the file after the exit fade, so the picture does not blink out mid-fade.
+    window.setTimeout(() => open?.release(), 200);
+  };
+  const save = async (blob: Blob) => {
+    await setAvatar(username, blob);
+    await refresh();
+    close();
+  };
+  const remove = async () => {
+    setRemoving(true);
+    setError(null);
+    try {
+      await removeAvatar(username);
+      await refresh();
+    } catch (e) {
+      setError(e);
+    } finally {
+      setRemoving(false);
+    }
+  };
+  const dialog = (
+    <>
+      {file.element}
+      <AvatarCrop picture={picture} onClose={close} onSave={save} />
+    </>
+  );
+  return { choose: () => file.choose(), remove, removing, error, dialog };
+}
+
 function Profile() {
   const me = useMe();
   const u = me.user;
   const p = u.policy;
+  const pic = usePictureActions();
   return (
     <Card>
-      <div className="card-pad" style={{ display: "flex", alignItems: "center", gap: 14 }}>
-        <Avatar name={u.display_name || u.username} seed={u.username} size={46} />
+      <div className="card-pad profile-head">
+        <Avatar name={u.display_name || u.username} seed={u.username} src={u.avatar_url} size={72} />
         <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 16 }}>
             {u.display_name || u.username}
@@ -51,7 +100,19 @@ function Profile() {
             <span className="mono">{u.username}</span>
             {u.email ? <> · {u.email}</> : null} · joined {shortDate(u.created_at)}
           </span>
+          <div className="profile-actions">
+            <Button icon={u.avatar_url ? "photo" : "upload"} onClick={pic.choose}>
+              {u.avatar_url ? "Change" : "Upload picture"}
+            </Button>
+            {u.avatar_url ? (
+              <Button tone="danger" busy={pic.removing} onClick={() => void pic.remove()}>
+                Remove
+              </Button>
+            ) : null}
+          </div>
+          <ErrorLine error={pic.error} />
         </div>
+        {pic.dialog}
       </div>
       <div className="card-pad" style={{ borderTop: "1px solid var(--line)" }}>
         <Kv

@@ -279,12 +279,28 @@
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  overflow: hidden;
   border-radius: 50%;
   color: #fff;
   font-weight: 500;
   line-height: 1;
   letter-spacing: 0;
   user-select: none;
+}
+
+/* The picture sits over the initials and shows only once it has loaded, so a slow or broken
+   picture never leaves an empty circle. */
+.avatar-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  opacity: 0;
+}
+.avatar.has-picture .avatar-img {
+  opacity: 1;
 }
 
 /* A thin ring with a gap, turning. Only where something is genuinely loading or saving. */

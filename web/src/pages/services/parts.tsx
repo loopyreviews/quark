@@ -46,7 +46,7 @@ export function ServiceRow({ service, showOwner, mine }: { service: Service; sho
     <Row
       href={paths.service(service.id)}
       mine={mine}
-      lead={showOwner ? <Avatar name={service.owner} seed={service.owner} size={22} /> : undefined}
+      lead={showOwner ? <Avatar name={service.owner} seed={service.owner} src={service.owner_avatar_url} size={22} /> : undefined}
       name={service.spec.name}
       line={kind === "private" ? null : <Chip icon={kind === "open" ? "world" : kind === "password" ? "password" : "lock-access"}>Public</Chip>}
       sub={

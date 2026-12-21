@@ -50,6 +50,8 @@ const STATUS_CODES: Record<number, ErrorCode> = {
   403: "forbidden",
   404: "not_found",
   409: "conflict",
+  413: "invalid_request",
+  415: "invalid_request",
   422: "validation_failed",
   429: "rate_limited",
   501: "not_configured",
@@ -67,6 +69,8 @@ export interface RequestOptions {
   body?: unknown;
   query?: Record<string, string | number | boolean | string[] | null | undefined>;
   signal?: AbortSignal;
+  /** Bytes sent as they are, with the blob's type, in place of a JSON `body`. */
+  raw?: Blob;
   /** Sent as `Idempotency-Key` so a retried create returns the first result instead of a second thing. */
   idempotencyKey?: string;
   headers?: Record<string, string>;
@@ -109,7 +113,9 @@ function headersFor(method: string, opts: RequestOptions): Record<string, string
       headers["X-Quark-CSRF"] = csrf;
     }
   }
-  if (opts.body !== undefined) {
+  if (opts.raw) {
+    headers["Content-Type"] = opts.raw.type || "application/octet-stream";
+  } else if (opts.body !== undefined) {
     headers["Content-Type"] = "application/json";
   }
   if (opts.idempotencyKey) {
@@ -124,7 +130,7 @@ async function send(path: string, opts: RequestOptions): Promise<Response> {
     return await fetch(apiUrl(path, opts.query), {
       method,
       headers: headersFor(method, opts),
-      body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
+      body: opts.raw ?? (opts.body === undefined ? undefined : JSON.stringify(opts.body)),
       credentials: "same-origin",
       signal: opts.signal,
     });

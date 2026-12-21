@@ -162,11 +162,11 @@ function AccountMenu() {
   return (
     <>
       <button ref={trigger} type="button" className="avatar-btn" aria-label="Account" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-        <Avatar name={name} seed={me.user.username} size={28} />
+        <Avatar name={name} seed={me.user.username} src={me.user.avatar_url} size={28} />
       </button>
       <Menu anchor={trigger} open={open} onClose={() => setOpen(false)} label="Account" align="end" width={240}>
         <div className="account-head">
-          <Avatar name={name} seed={me.user.username} size={34} />
+          <Avatar name={name} seed={me.user.username} src={me.user.avatar_url} size={34} />
           <div className="account-who">
             <span className="account-name">{name}</span>
             <span className="account-sub mono">{me.user.username}</span>

@@ -280,7 +280,7 @@ export function RepositoryPage({ repo }: { repo: string }) {
             [
               "Owner",
               <>
-                <Avatar name={r.owner} seed={r.owner} size={18} /> {r.owner}
+                <Avatar name={r.owner} seed={r.owner} src={r.owner_avatar_url} size={18} /> {r.owner}
               </>,
             ],
             ["Size", `${bytes(r.size_bytes)}, each shared layer once`],

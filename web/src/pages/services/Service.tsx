@@ -477,7 +477,7 @@ function Details({ svc }: { svc: ServiceT }) {
     [
       "Owner",
       <>
-        <Avatar name={svc.owner} seed={svc.owner} size={18} /> {svc.owner}
+        <Avatar name={svc.owner} seed={svc.owner} src={svc.owner_avatar_url} size={18} /> {svc.owner}
       </>,
     ],
     ["Image", <span className="mono break-any">{svc.image || s.image}</span>],

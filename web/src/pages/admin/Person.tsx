@@ -3,7 +3,7 @@
 // deleting the account with what each will stop spelled out first.
 import { useState } from "react";
 import { ApiError } from "../../api/client.ts";
-import { deleteUser, getSettings, getUsage, getUser, inviteUser, updateUser } from "../../api/endpoints.ts";
+import { deleteUser, getSettings, getUsage, getUser, inviteUser, removeAvatar, updateUser } from "../../api/endpoints.ts";
 import type { Invite, Policy, PolicyPatch, User } from "../../api/types.ts";
 import { ago, dateTime } from "../../lib/format.ts";
 import { useResource } from "../../lib/resource.ts";
@@ -11,7 +11,7 @@ import { displayNameError, optionalEmailError } from "../../lib/validation.ts";
 import { navigate, paths } from "../../router.ts";
 import { useTitle } from "../../shell/frame.tsx";
 import { AutoPicker, AutoTextField, saveError, useSaveQueue } from "../../ui/AutoSave.tsx";
-import { Button, IconButton } from "../../ui/controls.tsx";
+import { Avatar, Button, IconButton } from "../../ui/controls.tsx";
 import { Menu, MenuRow, Modal, useMenu, useToast } from "../../ui/overlay.tsx";
 import { Bone, Card, EmptyState, ErrorLine, ErrorState, Page, PageHeader, Section, SettingRow, Settings } from "../../ui/page.tsx";
 import { WindowMeter } from "../usage/parts.tsx";
@@ -76,6 +76,48 @@ function DeleteModal({ user, open, onClose }: { user: User; open: boolean; onClo
   );
 }
 
+function RemovePictureModal({ user, open, onClose, onDone }: { user: User; open: boolean; onClose: () => void; onDone: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      locked={busy}
+      title={`Remove ${user.username}'s picture?`}
+      footer={
+        <>
+          <Button size="pill" onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+          <Button
+            tone="danger"
+            size="pill"
+            busy={busy}
+            onClick={async () => {
+              setBusy(true);
+              setError(null);
+              try {
+                await removeAvatar(user.username);
+                onDone();
+                onClose();
+              } catch (e) {
+                setError(saveError(e));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Remove picture
+          </Button>
+        </>
+      }
+    >
+      {error ? <ErrorLine error={error} /> : null}
+    </Modal>
+  );
+}
+
 function DisableModal({ user, open, onClose, onDone }: { user: User; open: boolean; onClose: () => void; onDone: (u: User) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -125,7 +167,7 @@ function PersonView({ username }: { username: string }) {
   const settings = useResource((signal) => getSettings({ signal }), [], { live: { topics: ["settings"] } });
   const usage = useResource((signal) => getUsage({ signal, user: username }), [username], { live: { topics: ["usage", "job", "service"], owner: username } });
   const menu = useMenu();
-  const [confirm, setConfirm] = useState<"disable" | "delete" | null>(null);
+  const [confirm, setConfirm] = useState<"disable" | "delete" | "picture" | null>(null);
   const [invite, setInvite] = useState<Invite | null>(null);
   const [inviting, setInviting] = useState(false);
   const u = user.data;
@@ -277,6 +319,18 @@ function PersonView({ username }: { username: string }) {
           <Section title="Account">
             <Card>
               <Settings>
+                <SettingRow name="Picture">
+                  <span className="setting-value" style={{ display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 10 }}>
+                    <Avatar name={u.display_name || u.username} seed={u.username} src={u.avatar_url} size={34} />
+                    {u.avatar_url ? (
+                      <Button tone="danger" onClick={() => setConfirm("picture")}>
+                        Remove
+                      </Button>
+                    ) : (
+                      <span className="soft">None</span>
+                    )}
+                  </span>
+                </SettingRow>
                 <SettingRow name="Role" why="Their policy starts from the role's.">
                   <AutoPicker label="Role" value={u.role} options={ROLE_OPTIONS} save={(role) => change({ role })} menuWidth={300} />
                 </SettingRow>
@@ -307,6 +361,7 @@ function PersonView({ username }: { username: string }) {
 
           <DisableModal user={u} open={confirm === "disable"} onClose={() => setConfirm(null)} onDone={(next) => user.set(() => next)} />
           <DeleteModal user={u} open={confirm === "delete"} onClose={() => setConfirm(null)} />
+          <RemovePictureModal user={u} open={confirm === "picture"} onClose={() => setConfirm(null)} onDone={() => user.set(() => ({ ...u, avatar_url: undefined }))} />
           <Modal
             open={!!invite}
             onClose={() => setInvite(null)}

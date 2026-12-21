@@ -62,7 +62,7 @@ export function JobRow({ job, showOwner, mine, position }: { job: Job; showOwner
     <Row
       href={paths.job(job.id)}
       mine={mine}
-      lead={showOwner ? <Avatar name={job.owner} seed={job.owner} size={22} /> : undefined}
+      lead={showOwner ? <Avatar name={job.owner} seed={job.owner} src={job.owner_avatar_url} size={22} /> : undefined}
       name={
         <>
           {position !== undefined ? <span className="soft">{position}. </span> : null}

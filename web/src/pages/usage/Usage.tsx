@@ -148,7 +148,7 @@ const PEOPLE: Column<UserUsage>[] = [
     sort: (u) => u.display_name.toLowerCase(),
     render: (u) => (
       <span className="cell-person">
-        <Avatar name={u.display_name} seed={u.username} size={22} />
+        <Avatar name={u.display_name} seed={u.username} src={u.avatar_url} size={22} />
         <span>{u.display_name}</span>
         <span className="soft mono">{u.username}</span>
       </span>

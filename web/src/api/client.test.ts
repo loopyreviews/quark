@@ -108,6 +108,19 @@ describe("api", () => {
     expect(post!.body).toBe('{"name":"a"}');
   });
 
+  it("sends raw bytes as they are, with their own type", async () => {
+    fetchMock.mockImplementation(async () => json(200, { ok: true }));
+    const picture = new Blob([new Uint8Array([0x52, 0x49, 0x46, 0x46])], { type: "image/webp" });
+    await api("/users/ada/avatar", { method: "PUT", raw: picture });
+    await api("/users/ada/avatar", { method: "PUT", raw: new Blob([new Uint8Array([1])]) });
+    const [, typed] = fetchMock.mock.calls[0];
+    const [, untyped] = fetchMock.mock.calls[1];
+    expect(typed!.body).toBe(picture);
+    expect((typed!.headers as Record<string, string>)["Content-Type"]).toBe("image/webp");
+    expect((typed!.headers as Record<string, string>)["X-Quark-CSRF"]).toBe("tok123");
+    expect((untyped!.headers as Record<string, string>)["Content-Type"]).toBe("application/octet-stream");
+  });
+
   it("sends the token of the cookie bound to this host when there is one", async () => {
     // Over HTTPS the dashboard's cookies carry the __Host- prefix. A page on a neighbouring
     // hostname can plant the plain name for the shared domain; it must not be the one sent.

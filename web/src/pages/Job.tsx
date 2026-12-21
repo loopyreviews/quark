@@ -226,7 +226,7 @@ function Details({ job }: { job: JobT }) {
     [
       "Owner",
       <>
-        <Avatar name={job.owner} seed={job.owner} size={18} /> {job.owner}
+        <Avatar name={job.owner} seed={job.owner} src={job.owner_avatar_url} size={18} /> {job.owner}
       </>,
     ],
     ["Image", <span className="mono" style={{ overflowWrap: "anywhere" }}>{job.image ?? s.image ?? "Native runtime"}</span>],
