@@ -35,9 +35,10 @@ rules:
   - apiGroups: [""]
     resources: [namespaces]
     verbs: [get, create, patch, delete]
+  # Written with server-side apply, which needs create as well as patch for a new object.
   - apiGroups: [""]
     resources: [services, secrets]
-    verbs: [patch, delete]
+    verbs: [create, patch, delete]
   - apiGroups: [""]
     resources: [persistentvolumeclaims]
     verbs: [get, create, delete]

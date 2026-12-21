@@ -35,7 +35,7 @@ Commands:
   dashboard    Create and open metrics dashboards
   metrics      Query metrics with PromQL
   control      Create control pages: buttons that start, stop or restart chosen jobs and services
-  integration  Connect Cloudflare zones so services can be published on public hostnames
+  integration  Connect domains so services can be published on public hostnames
   node         See and adjust the cluster's nodes
   capacity     Show the platform's capacity: what is free, held and queued
   usage        Show compute-unit usage: yours, a user's, every user's or every node's
@@ -2322,7 +2322,7 @@ Options:
           How long a temporary service lives, like 2h. Default: the platform's (1h)
 
       --public
-          Also publish it on a public hostname through a Cloudflare integration
+          Also publish it on a public hostname under an integration's domain
 
       --hostname <HOSTNAME>
           The public hostname to use instead of <name>-<you>.<domain>
@@ -5204,7 +5204,7 @@ Options:
           With --access password: the secret that holds the password
 
       --public
-          Also publish it on a public hostname through a Cloudflare integration
+          Also publish it on a public hostname under an integration's domain
 
       --hostname <HOSTNAME>
           The public hostname to use instead of the default
@@ -5423,16 +5423,18 @@ Examples:
   quark control url demo
 
 ===== quark integration --help
-Connect Cloudflare zones so services can be published on public hostnames
+Connect domains so services can be published on public hostnames
 
 Usage: quark integration [OPTIONS] <COMMAND>
 
 Commands:
-  list        List Cloudflare integrations. [alias: ls]
+  list        List the domains services can be published under. [alias: ls]
   get         Show an integration.
-  check       Test the token, the zone and the tunnel again
-  remove      Remove an integration, its tunnel and its DNS records [alias: rm]
+  check       Test it again: the token, the zone and the tunnel, or that the domain leads to Quark
+  remove      Remove an integration. A tunnel and DNS records Quark made for it go with it [alias:
+              rm]
   cloudflare  Cloudflare integrations
+  domain      Domains whose route to Quark is made outside it
   help        Print this message or the help of the given subcommand(s)
 
 Options:
@@ -5472,14 +5474,17 @@ Options:
 Examples:
   quark integration cloudflare add --name main --account-id 0123abcd --zone example.com --token-file
   cf.token
+  quark integration domain add --name main --domain apps.example.com --tunnel-token-file
+  tunnel.token --platform
   quark integration list
   quark integration check int-4kz7n2qf8m
   quark integration remove int-4kz7n2qf8m --yes
 
 ===== quark integration list --help
-List Cloudflare integrations.
+List the domains services can be published under.
 
-Each integration with its zone, domain, scope (yours or the platform's), status and tunnel.
+Each integration with its domain, scope (yours or the platform's), status and how many hostnames it
+carries.
 
 Usage: quark integration list [OPTIONS]
 
@@ -5523,7 +5528,8 @@ Examples:
 ===== quark integration get --help
 Show an integration.
 
-Its zone, domain, tunnel, status, and the services published through it.
+Its kind, domain, tunnel, whether Quark runs the tunnel's connector, its status and how many
+hostnames it carries.
 
 Usage: quark integration get [OPTIONS] <ID>
 
@@ -5569,9 +5575,10 @@ Examples:
   quark integration get int-4kz7n2qf8m
 
 ===== quark integration check --help
-Test the token, the zone and the tunnel again
+Test it again: the token, the zone and the tunnel, or that the domain leads to Quark
 
-Checks the token, the tunnel and the DNS records again and prints the result. Exit 1 when the
+Tests it again and prints the result: the token, the zone and the tunnel of a Cloudflare
+integration, and for every kind that a name under the domain leads to this Quark. Exit 1 when the
 integration does not work, with the reason.
 
 Usage: quark integration check [OPTIONS] <ID>
@@ -5618,10 +5625,10 @@ Examples:
   quark integration check int-4kz7n2qf8m
 
 ===== quark integration remove --help
-Remove an integration, its tunnel and its DNS records
+Remove an integration. A tunnel and DNS records Quark made for it go with it
 
-Removes the tunnel and the DNS records Quark created, and unpublishes every service on it. The
-services keep their private addresses.
+Removes the integration with the tunnel and the DNS records Quark created for it; a route made
+outside Quark is left alone. Refused while services are published through it.
 
 Usage: quark integration remove [OPTIONS] <ID>
 
@@ -5719,8 +5726,9 @@ Examples:
 ===== quark integration cloudflare add --help
 Connect a Cloudflare zone. The API token is read from stdin, a file or a variable.
 
-The token needs Cloudflare Tunnel edit for the account and DNS edit for the zone. It is stored
-encrypted and never returned.
+The token needs Cloudflare Tunnel edit for the account, and DNS edit and Zone read for the zone. It
+is stored encrypted and never returned. Quark makes the tunnel, its routes and its DNS records, and
+runs the tunnel's connector.
 
 Usage: quark integration cloudflare add [OPTIONS] --name <NAME> --account-id <ACCOUNT_ID> --zone <ZONE>
 
@@ -5791,6 +5799,128 @@ Examples:
   cf.token
   printf '%s' "$CF_TOKEN" | quark integration cloudflare add --name main --account-id 0123abcd
   --zone example.com --domain apps.example.com --platform
+
+===== quark integration domain --help
+Domains whose route to Quark is made outside it
+
+Usage: quark integration domain [OPTIONS] <COMMAND>
+
+Commands:
+  add   Publish services under a domain that already leads to Quark's public gateway
+  help  Print this message or the help of the given subcommand(s)
+
+Options:
+  -o, --output <FORMAT>
+          Output format: table, json, yaml or name (ids, one per line).
+          
+          The default is table on a terminal and json anywhere else. JSON is exactly what the API
+          returned; its shapes are a compatibility promise.
+
+          Possible values:
+          - table: Aligned columns for people. The default on a terminal
+          - json:  The API's JSON, unchanged. The default when stdout is not a terminal
+          - yaml:  The same document as YAML
+          - name:  Ids (or names) only, one per line
+
+      --json
+          Shorthand for --output json
+
+      --context <NAME>
+          Use this context (a server and its credentials) instead of the current one
+
+      --agent <NAME>
+          Name the coding agent running this command, for the audit log. Detected when left out.
+          
+          Also QUARK_AGENT. Claude Code, Codex and Muse are detected from the variables they set. It
+          is attribution only and grants nothing.
+
+      --no-color
+          No colour, even on a terminal. NO_COLOR does the same
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+
+Examples:
+  quark integration domain add --name main --domain apps.example.com --tunnel-token-file
+  tunnel.token --platform
+
+===== quark integration domain add --help
+Publish services under a domain that already leads to Quark's public gateway.
+
+For a tunnel, or any proxy, whose routes and DNS records are kept outside Quark: a wildcard for the
+domain must lead to the gateway, and Quark changes nothing outside the cluster. Given the tunnel's
+token, Quark runs the tunnel's connector itself. The token is stored encrypted and never returned.
+
+Usage: quark integration domain add [OPTIONS] --name <NAME> --domain <DOMAIN>
+
+Options:
+      --name <NAME>
+          What to call the integration
+
+  -o, --output <FORMAT>
+          Output format: table, json, yaml or name (ids, one per line).
+          
+          The default is table on a terminal and json anywhere else. JSON is exactly what the API
+          returned; its shapes are a compatibility promise.
+
+          Possible values:
+          - table: Aligned columns for people. The default on a terminal
+          - json:  The API's JSON, unchanged. The default when stdout is not a terminal
+          - yaml:  The same document as YAML
+          - name:  Ids (or names) only, one per line
+
+      --domain <DOMAIN>
+          The domain to publish under, like apps.example.com
+
+      --json
+          Shorthand for --output json
+
+      --context <NAME>
+          Use this context (a server and its credentials) instead of the current one
+
+      --platform
+          For every user (admins). Default: your own
+
+      --agent <NAME>
+          Name the coding agent running this command, for the audit log. Detected when left out.
+          
+          Also QUARK_AGENT. Claude Code, Codex and Muse are detected from the variables they set. It
+          is attribution only and grants nothing.
+
+      --tunnel-token-file <PATH>
+          A file holding the tunnel's token, for Quark to run the tunnel's connector
+
+      --no-color
+          No colour, even on a terminal. NO_COLOR does the same
+
+      --tunnel-token-env <VAR>
+          An environment variable holding the tunnel's token
+
+      --tunnel-token-stdin
+          Read the tunnel's token from stdin
+
+      --idempotency-key <KEY>
+          Make a retried command safe: the server answers a repeat with what the first one did.
+          
+          The command always sends an Idempotency-Key and reuses it across its own retries. Pass
+          your own stable key (any string up to 128 characters) when you may run the whole command
+          again, for example after exit 4. Keys are kept for 24 hours.
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+
+Examples:
+  quark integration domain add --name main --domain apps.example.com --platform
+  quark integration domain add --name main --domain apps.example.com --tunnel-token-file
+  tunnel.token --platform
+  printf '%s' "$TUNNEL_TOKEN" | quark integration domain add --name mine --domain ada.example.com
+  --tunnel-token-stdin
 
 ===== quark node --help
 See and adjust the cluster's nodes

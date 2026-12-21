@@ -358,7 +358,9 @@ fn run_checks(ctx: &Ctx, checks: &mut Vec<Check>) {
                             ));
                         }
                     }
-                    if !t.scopes.contains(&quark_model::Scope::Registry) {
+                    if info.as_ref().is_some_and(|i| i.features.registry)
+                        && !t.scopes.contains(&quark_model::Scope::Registry)
+                    {
                         checks.push(Check::warn(
                             "token",
                             "The token cannot push images (no registry scope).",
@@ -366,7 +368,10 @@ fn run_checks(ctx: &Ctx, checks: &mut Vec<Check>) {
                         ));
                     }
                 }
-                if let Some(i) = &info {
+                if let Some(i) = &info
+                    && i.features.registry
+                    && !i.registry.push_host.is_empty()
+                {
                     checks.push(docker_check(&i.registry.push_host));
                 }
             }
@@ -495,6 +500,14 @@ pub fn version(ctx: &Ctx, a: VersionArgs) -> Result<i32> {
                 s.get("version")
                     .and_then(Value::as_str)
                     .unwrap_or("unknown"),
+            );
+            d.add(
+                "registry",
+                if v["server"]["features"]["registry"] == true {
+                    "available"
+                } else {
+                    "off"
+                },
             );
             d.opt(
                 "address",

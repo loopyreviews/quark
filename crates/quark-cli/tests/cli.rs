@@ -1774,6 +1774,20 @@ fn version_and_completion_work_offline() {
 }
 
 #[test]
+fn doctor_skips_registry_advice_when_the_server_has_none() {
+    let fake = Fake::start();
+    let mut server = info();
+    server["features"]["registry"] = json!(false);
+    fake.on("GET", "/healthz", vec![Reply::text(200, "ok")]);
+    fake.ok("GET", "/info", server);
+    fake.ok("GET", "/auth/me", me("ada", &["read", "write"]));
+    let result = Quark::new(&fake).run(&["doctor"]);
+    assert_eq!(result.code, 0, "{}", result.stderr);
+    assert!(!result.stdout.contains("registry login"));
+    assert!(!result.stdout.contains("no registry scope"));
+}
+
+#[test]
 fn doctor_reports_each_check() {
     let fake = Fake::start();
     fake.on("GET", "/healthz", vec![Reply::text(200, "ok")]);
@@ -2041,4 +2055,76 @@ fn a_cloudflare_token_is_read_from_stdin_never_argv() {
         "  \n",
     );
     assert_eq!(empty.code, exit::USAGE);
+}
+
+#[test]
+fn a_domain_made_outside_quark_needs_no_token_and_takes_one_only_off_argv() {
+    let fake = Fake::start();
+    fake.ok(
+        "POST",
+        "/integrations/domain",
+        json!({"id": "int-4kz7n2qf8m"}),
+    );
+    let q = Quark::new(&fake);
+    let base = [
+        "integration",
+        "domain",
+        "add",
+        "--name",
+        "main",
+        "--domain",
+        "apps.example.com",
+    ];
+
+    // Without a token nothing is read from stdin and no token is sent.
+    let r = q.run_with_stdin(&[&base[..], &["--platform"]].concat(), "ignored\n");
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let seen = &fake.requests("POST", "/integrations/domain")[0];
+    assert_eq!(seen.json()["domain"], "apps.example.com");
+    assert_eq!(seen.json().get("tunnel_token"), None);
+    assert_eq!(seen.param("scope").as_deref(), Some("platform"));
+    assert!(seen.header("idempotency-key").is_some());
+
+    // From stdin, when asked.
+    let r = q.run_with_stdin(
+        &[&base[..], &["--tunnel-token-stdin"]].concat(),
+        "tunnel-secret\n",
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let seen = &fake.requests("POST", "/integrations/domain")[1];
+    assert_eq!(seen.json()["tunnel_token"], "tunnel-secret");
+    assert_eq!(seen.param("scope"), None);
+
+    // From a file.
+    let file = support::write(&q.config_dir(), "tunnel.token", "from-a-file\n");
+    let r = q.run(&[&base[..], &["--tunnel-token-file", file.to_str().unwrap()]].concat());
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let seen = &fake.requests("POST", "/integrations/domain")[2];
+    assert_eq!(seen.json()["tunnel_token"], "from-a-file");
+
+    // An empty token is a mistake, not "no token".
+    let empty = q.run_with_stdin(&[&base[..], &["--tunnel-token-stdin"]].concat(), "  \n");
+    assert_eq!(empty.code, exit::USAGE);
+    assert_eq!(fake.requests("POST", "/integrations/domain").len(), 3);
+}
+
+#[test]
+fn a_failed_check_of_a_domain_says_what_to_look_at() {
+    let fake = Fake::start();
+    fake.ok(
+        "POST",
+        "/integrations/int-4kz7n2qf8m/check",
+        json!({
+            "id": "int-4kz7n2qf8m", "kind": "domain", "scope": "platform", "name": "main",
+            "domain": "apps.example.com", "connector": true, "status": "error",
+            "message": "No DNS record answers for names under apps.example.com.",
+            "hostnames": 0, "created_at": "2026-01-01T00:00:00Z",
+        }),
+    );
+    let q = Quark::new(&fake);
+    let r = q.run(&["integration", "check", "int-4kz7n2qf8m", "--json"]);
+    assert_eq!(r.code, exit::FAILED, "{}", r.stderr);
+    assert_eq!(r.json()["kind"], "domain");
+    let hint = r.error()["hint"].as_str().unwrap().to_string();
+    assert!(hint.contains("wildcard"), "{hint}");
 }

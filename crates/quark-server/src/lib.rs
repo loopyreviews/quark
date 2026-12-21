@@ -24,15 +24,21 @@ pub mod auth;
 pub mod clock;
 pub mod cluster;
 pub mod config;
+pub mod control;
 pub mod error;
+pub mod ext;
 pub mod hub;
 pub mod idempotency;
+mod images;
 pub mod keys;
 pub mod middleware;
+pub mod observability;
+pub mod seams;
 pub mod state;
 pub mod tasks;
 pub mod usage;
 pub mod web;
+pub mod work;
 
 pub use config::Config;
 pub use state::AppState;
@@ -42,16 +48,34 @@ const DRAIN: Duration = Duration::from_secs(30);
 
 /// The whole HTTP application.
 pub fn app(state: AppState) -> Router {
-    let api = api::routes(&state)
+    let mut api = api::routes(&state);
+    let mut root = Router::new();
+    let mut distribution = Router::new();
+    for m in &state.modules {
+        api = api.merge(m.api());
+        if m.name() == "registry" {
+            distribution = distribution.merge(m.root());
+        } else {
+            root = root.merge(m.root());
+        }
+    }
+    let api = api
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            observability::api_middleware,
+        ))
         .fallback(middleware::no_route)
         .method_not_allowed_fallback(middleware::wrong_method);
     Router::new()
         .nest("/api/v1", api)
         .merge(api::platform::probes())
+        .merge(root)
         .fallback(web::fallback)
         .method_not_allowed_fallback(middleware::wrong_method)
         .layer(DefaultBodyLimit::max(middleware::BODY_LIMIT))
         .layer(CompressionLayer::new())
+        // OCI uploads stream without a JSON cap. Preserve byte ranges on downloads.
+        .merge(distribution)
         .layer(CatchPanicLayer::custom(middleware::panic_response))
         .layer(axum::middleware::from_fn(middleware::request_context))
         .with_state(state)
@@ -118,10 +142,10 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
                 config.data_dir.display()
             )
         })?;
-    let cluster = cluster::connect(&config.cluster)
+    let cluster = cluster::connect(&config)
         .await
         .map_err(|e| anyhow::anyhow!("QUARK_CLUSTER: {e}"))?;
-    tracing::info!(cluster = %cluster.describe(), data_dir = %config.data_dir.display(), "starting");
+    tracing::info!(cluster = %cluster::describe(&config), data_dir = %config.data_dir.display(), "starting");
     let listen = config.listen;
     let (state, startup) = AppState::new(state::Parts {
         store,
@@ -144,7 +168,11 @@ pub async fn run(config: Config) -> anyhow::Result<()> {
         .await
         .with_context(|| format!("QUARK_LISTEN: cannot listen on {listen}"))?;
     tracing::info!(address = %listener.local_addr()?, base_url = %state.config.base_url, "listening");
-    let background = tasks::spawn(&state);
+    let mut background = tasks::spawn(&state);
+    background.extend(control::spawn(&state));
+    for m in &state.modules {
+        background.extend(m.start(&state));
+    }
 
     let served = serve(listener, state.clone(), termination()).await;
     state.begin_shutdown();

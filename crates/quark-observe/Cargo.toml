@@ -7,6 +7,7 @@ publish.workspace = true
 repository.workspace = true
 
 [dependencies]
+chrono.workspace = true
 quark-model.workspace = true
 promql-parser = "=0.11.2"
 lrpar = "=0.14.2"

@@ -185,9 +185,7 @@ impl Registry {
     }
 
     pub(crate) async fn uses(&self, repo: &str, tag: &str, digest: &str) -> Result<u32> {
-        let by_tag = self.0.policy.in_use(repo, tag).await?;
-        let by_digest = self.0.policy.in_use(repo, digest).await?;
-        Ok(by_tag.saturating_add(by_digest))
+        self.0.policy.tag_usage(repo, tag, digest).await
     }
 
     /// Delete one tag. Its image remains available by digest until collected.
@@ -278,6 +276,31 @@ impl Registry {
             .await?;
         tx.commit().await?;
         Ok(())
+    }
+
+    /// Remove an account's repositories and upload sessions together. The host
+    /// must exclude new pushes and submissions until the account is gone.
+    pub async fn delete_owner(&self, username: &str) -> Result<u64> {
+        let mut tx = self.0.db.begin().await?;
+        let repos: Vec<String> = sqlx::query_scalar("SELECT name FROM repositories WHERE owner=?")
+            .bind(username)
+            .fetch_all(&mut *tx)
+            .await?;
+        for repo in repos {
+            self.check_unused(&mut tx, &repo, None).await?;
+        }
+        sqlx::query("DELETE FROM uploads WHERE substr(repo,1,instr(repo,'/')-1)=? OR actor=?")
+            .bind(username)
+            .bind(username)
+            .execute(&mut *tx)
+            .await?;
+        let removed = sqlx::query("DELETE FROM repositories WHERE owner=?")
+            .bind(username)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+        tx.commit().await?;
+        Ok(removed)
     }
 
     /// Replace a rule, or clear it to restore the configured default.

@@ -14,8 +14,11 @@ async fn the_whole_first_run() {
     let v = info.json();
     assert_eq!(v["name"], "quark");
     assert_eq!(v["setup_required"], true);
-    assert_eq!(v["registry"]["push_host"], "localhost:8080");
     assert_eq!(v["features"]["metrics"], false);
+    // Where images go and how services are reached are for people who are signed in.
+    assert_eq!(v["registry"]["push_host"], "");
+    assert_eq!(v["registry"]["pull_host"], "");
+    assert_eq!(v["gateway"]["private_url"], "");
 
     // Nothing to sign in to yet.
     let r = s.login("ada", PASSWORD).await;

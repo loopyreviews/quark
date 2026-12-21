@@ -18,7 +18,9 @@ path = "src/main.rs"
 [dependencies]
 anyhow.workspace = true
 argon2.workspace = true
+async-stream = "=0.3.6"
 async-trait.workspace = true
+bytes.workspace = true
 axum = { workspace = true, features = ["matched-path", "original-uri"] }
 base64.workspace = true
 chacha20poly1305.workspace = true
@@ -30,12 +32,20 @@ hkdf = "0.12"
 hmac.workspace = true
 http.workspace = true
 http-body-util.workspace = true
+quark-gateway.workspace = true
+quark-observe.workspace = true
+quark-kube.workspace = true
 quark-model.workspace = true
+quark-registry.workspace = true
+quark-sched.workspace = true
+rustix = { version = "=1.1.6", features = ["fs"] }
 quark-store.workspace = true
 rand.workspace = true
+rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+strsim = "=0.11.1"
 subtle.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
@@ -46,6 +56,9 @@ tracing-subscriber.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+reqwest.workspace = true
+serde_yaml.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 hyper.workspace = true
 hyper-util.workspace = true
 sqlx.workspace = true

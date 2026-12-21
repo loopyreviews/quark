@@ -178,15 +178,15 @@ A service is long-running HTTP behind Quark's gateway. Flags, a file (-f), or bo
                                      permission). Otherwise it is temporary:
   ttl                   --ttl        How long a temporary service lives (default 1h). It is
                                      deleted when the time is up; `service extend` adds time.
-  expose.public         --public     Also publish on a public hostname via a Cloudflare
-                                     integration (needs public_services).
-  expose.hostname       --hostname   A full hostname in an integration's zone.
+  expose.public         --public     Also publish on a public hostname under an
+                                     integration's domain (needs public_services).
+  expose.hostname       --hostname   A full hostname under an integration's domain.
   expose.access         --access     Who gets in; see below.
   health.path           --health-path  Ready when it answers 2xx or 3xx.
   metrics, volumes, node, pool, labels: as for jobs.
 
 Addresses: every service has a private URL on Quark's gateway, reachable wherever the gateway
-is. --public also publishes it on <name>-<you>.<domain> through a Cloudflare integration
+is. --public also publishes it on <name>-<you>.<domain> under an integration's domain
 (quark integration list); it needs the public_services permission (quark whoami).
 
 Access (expose.access in a file):
@@ -345,6 +345,9 @@ EXIT CODES AND ERRORS
        Fetch the state and decide again.
   8    A compute-unit limit, a quota or a rate limit (quota_exceeded, rate_limited).
   9    A wait reached --timeout. Nothing was cancelled; wait again or look at it.
+  10   This server runs without the part that was asked for (not_configured): the registry,
+       metrics, dashboards, integrations or control pages. Nothing happened and retrying
+       will not help; plan without that part, or ask whoever runs the server.
   130  Interrupted (Ctrl-C). Nothing was cancelled.
 
 With JSON output (any time stdout is not a terminal, or --json), stderr carries one line:

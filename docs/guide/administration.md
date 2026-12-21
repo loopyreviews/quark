@@ -66,10 +66,14 @@ quark usage --users
 The reserve is what Quark keeps back on a node for the machine itself and for anything else
 running there (1 core and 2Gi by default).
 
-## Public services through Cloudflare
+## Public services
 
-Create a Cloudflare API token with **Account > Cloudflare Tunnel > Edit** and **Zone > DNS >
-Edit** for the zone, save it to a file, and connect the zone for everyone:
+A service is published on `<service>-<owner>.<domain>`, under a domain you connect. There are
+two ways to connect one.
+
+**Let Quark keep a Cloudflare tunnel.** Create a Cloudflare API token with **Account >
+Cloudflare Tunnel > Edit**, **Zone > DNS > Edit** and **Zone > Zone > Read** for the zone, save
+it to a file, and connect the zone for everyone:
 
 ```sh
 quark integration cloudflare add --name main --account-id 0123abcd --zone example.com \
@@ -77,7 +81,24 @@ quark integration cloudflare add --name main --account-id 0123abcd --zone exampl
 quark integration check int-4kz7n2qf8m
 ```
 
-Delete the token file afterwards; Quark keeps the token encrypted and never shows it again.
+Quark makes the tunnel, one wildcard DNS record for the domain and the tunnel's routes, and
+runs the tunnel's connector in the cluster.
+
+**Bring a route you made yourself.** If you would rather not give Quark an API token, make the
+route once by hand: a tunnel (or any proxy) that sends every name under the domain to Quark's
+public gateway, and a wildcard DNS record for it. Then tell Quark the domain. With the tunnel's
+token, Quark runs the connector for you; without it, you run it:
+
+```sh
+quark integration domain add --name main --domain apps.example.com --platform \
+    --tunnel-token-file ./tunnel.token
+quark integration check int-4kz7n2qf8m
+```
+
+`check` asks for a name under the domain from inside the cluster and expects Quark's own
+gateway to answer, so it tells you when the wildcard record or the route is missing.
+
+Delete the token file afterwards; Quark keeps a token encrypted and never shows it again.
 Members also need the `public_services` permission to publish a service.
 
 ## Audit and housekeeping

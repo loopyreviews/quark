@@ -1075,10 +1075,18 @@ pub fn integration(color: bool, v: &Value) -> Result<String> {
     d.add("kind", &i.kind);
     d.add("scope", format!("{:?}", i.scope).to_lowercase());
     d.opt("owner", i.owner.clone());
-    d.add("account", &i.account_id);
-    d.add("zone", &i.zone);
+    d.opt("account", i.account_id.clone());
+    d.opt("zone", i.zone.clone());
     d.add("domain", &i.domain);
     d.opt("tunnel", i.tunnel_id.clone());
+    d.add(
+        "connector",
+        if i.connector {
+            "run by Quark"
+        } else {
+            "not run by Quark"
+        },
+    );
     let status = format!("{:?}", i.status).to_lowercase();
     d.add(
         "status",
@@ -1531,18 +1539,20 @@ pub fn info(color: bool, v: &Value) -> Result<String> {
     let mut d = Details::new(color);
     d.add("server", format!("{} {}", i.name, i.version));
     d.add("address", &i.base_url);
-    d.add(
-        "registry",
-        format!(
-            "{}{}",
-            i.registry.push_host,
-            if i.registry.insecure {
-                " (plain HTTP)"
-            } else {
-                ""
-            }
-        ),
-    );
+    if i.features.registry && !i.registry.push_host.is_empty() {
+        d.add(
+            "registry",
+            format!(
+                "{}{}",
+                i.registry.push_host,
+                if i.registry.insecure {
+                    " (plain HTTP)"
+                } else {
+                    ""
+                }
+            ),
+        );
+    }
     d.add(
         "setup required",
         if i.setup_required { "yes" } else { "no" },
@@ -1551,6 +1561,7 @@ pub fn info(color: bool, v: &Value) -> Result<String> {
     d.add(
         "features",
         [
+            (f.registry, "registry"),
             (f.metrics, "metrics"),
             (f.grafana, "grafana"),
             (f.public_services, "public services"),

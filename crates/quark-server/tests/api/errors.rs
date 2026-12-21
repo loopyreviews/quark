@@ -100,17 +100,46 @@ async fn routes_and_methods_that_do_not_exist() {
     assert_eq!(r.status, 405);
     assert_eq!(r.code(), "invalid_request");
 
-    for path in [
-        "/api",
-        "/api/v2/x",
-        "/v2/",
-        "/grafana/",
-        "/internal/prom/x",
-        "/metrics",
-    ] {
+    for path in ["/api", "/api/v2/x", "/api/v1/imagesx"] {
         let r = s.get(path).send().await;
         assert_eq!(r.status, 404, "{path}");
         assert_eq!(r.code(), "not_found", "{path}");
+    }
+}
+
+/// A path that belongs to a part this server runs without says that the part is off, so nobody
+/// goes looking for a wrong address. A part that is mounted answers for its own paths, and is
+/// skipped here.
+#[tokio::test]
+async fn a_part_that_is_off_says_so() {
+    let s = Server::start().await;
+    for (path, slot) in [
+        ("/api/v1/images", "registry"),
+        ("/api/v1/registry/gc", "registry"),
+        ("/v2/", "registry"),
+        ("/api/v1/metrics/query", "metrics"),
+        ("/api/v1/dashboards", "dashboards"),
+        ("/api/v1/integrations", "integrations"),
+        ("/api/v1/controls/c-1", "controls"),
+        ("/grafana/", "metrics"),
+        ("/internal/prom/x", "metrics"),
+        ("/metrics", "metrics"),
+    ] {
+        if s.state.has_module(slot) {
+            continue;
+        }
+        let r = s.get(path).send().await;
+        assert_eq!(
+            (r.status, r.code().as_str()),
+            (501, "not_configured"),
+            "{path}"
+        );
+        assert!(
+            r.message().starts_with("This server does not offer "),
+            "{path}: {}",
+            r.message()
+        );
+        assert_eq!(r.json()["error"]["retryable"], false, "{path}");
     }
 }
 
@@ -153,12 +182,15 @@ async fn probes() {
     let s = Server::start().await;
     assert_eq!(s.get("/healthz").send().await.text(), "ok");
     assert_eq!(s.get("/readyz").send().await.text(), "ok");
-    s.cluster.set_up(false);
+    s.cluster.fail_next(
+        quark_kube::Operation::Health,
+        quark_kube::ClusterError::Unavailable("the API server is restarting".into()),
+    );
     let r = s.get("/readyz").send().await;
     assert_eq!(r.status, 503);
     assert_eq!(r.code(), "unavailable");
     assert_eq!(r.json()["error"]["retryable"], true);
-    s.cluster.set_up(true);
+    // The failure was one call; the cluster answers again.
     assert_eq!(s.get("/readyz").send().await.status, 200);
 }
 

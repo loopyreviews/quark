@@ -37,7 +37,7 @@ pub use job::{
 pub use node::{DEFAULT_POOL, LiveUsage, Node, NodeInfo, NodePatch};
 pub use platform::{
     Applied, AuditEvent, AuditOutcome, Change, Chart, ChartKind, CloudflareSetup, Dashboard,
-    DashboardSpec, DashboardTarget, GcReport, ImageTag, Integration, IntegrationScope,
+    DashboardSpec, DashboardTarget, DomainSetup, GcReport, ImageTag, Integration, IntegrationScope,
     IntegrationStatus, Manifest, MetricQuery, MetricResult, MetricSeries, Pipeline, Plan,
     PlannedItem, RegistryUsage, Repository, Retention, Secret, SetSecret, Volume,
 };

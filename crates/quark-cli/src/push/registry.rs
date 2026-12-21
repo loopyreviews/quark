@@ -175,8 +175,9 @@ impl Registry {
         );
         match status {
             401 => CliError::unauthenticated(msg).hint("Check the token; pushing needs the registry scope (quark auth login --scope registry)."),
+            403 if detail.contains("limit") => CliError::api(ErrorCode::QuotaExceeded,msg).hint("Free space by removing unused images or ask an administrator to raise the quota."),
             403 => CliError::api(ErrorCode::Forbidden, msg).hint("You can push to your own namespace only (<you>/<name>), and your policy must allow pushing."),
-            413 => CliError::api(ErrorCode::QuotaExceeded, msg).hint("Your registry quota is full: delete old tags (quark image delete) or ask an admin for more."),
+            413 => CliError::api(ErrorCode::InvalidRequest, msg).hint("A proxy such as Cloudflare may limit request size. Retry quark image push with --chunk-size 16Mi or use the registry’s private address."),
             400 | 422 => CliError::api(ErrorCode::InvalidRequest, msg),
             _ => CliError::unavailable(msg),
         }

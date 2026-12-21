@@ -363,26 +363,26 @@ const HELP: &[Entry] = &[
     // integrations, nodes, capacity
     (
         "integration list",
-        "List Cloudflare integrations.",
-        "Each integration with its zone, domain, scope (yours or the platform's), status and tunnel.",
+        "List the domains services can be published under.",
+        "Each integration with its domain, scope (yours or the platform's), status and how many hostnames it carries.",
         "quark integration list",
     ),
     (
         "integration get",
         "Show an integration.",
-        "Its zone, domain, tunnel, status, and the services published through it.",
+        "Its kind, domain, tunnel, whether Quark runs the tunnel's connector, its status and how many hostnames it carries.",
         "quark integration get int-4kz7n2qf8m",
     ),
     (
         "integration check",
         "",
-        "Checks the token, the tunnel and the DNS records again and prints the result. Exit 1 when the integration does not work, with the reason.",
+        "Tests it again and prints the result: the token, the zone and the tunnel of a Cloudflare integration, and for every kind that a name under the domain leads to this Quark. Exit 1 when the integration does not work, with the reason.",
         "quark integration check int-4kz7n2qf8m",
     ),
     (
         "integration remove",
         "",
-        "Removes the tunnel and the DNS records Quark created, and unpublishes every service on it. The services keep their private addresses.",
+        "Removes the integration with the tunnel and the DNS records Quark created for it; a route made outside Quark is left alone. Refused while services are published through it.",
         "quark integration remove int-4kz7n2qf8m --yes",
     ),
     (
@@ -390,6 +390,12 @@ const HELP: &[Entry] = &[
         "",
         "",
         "printf '%s' \"$CF_TOKEN\" | quark integration cloudflare add --name main --account-id ACCOUNT --zone example.com",
+    ),
+    (
+        "integration domain",
+        "",
+        "",
+        "quark integration domain add --name main --domain apps.example.com --tunnel-token-file tunnel.token --platform",
     ),
     (
         "node list",
