@@ -43,13 +43,26 @@ pub fn routes(state: &AppState) -> Router<AppState> {
 }
 
 /// The username rules of the model, as a violation of `field`.
-pub fn check_username(field: &str, username: &str) -> Option<Violation> {
-    validate_username(username).err().map(|e| {
-        Violation::new(
+///
+/// A name whose namespace would be the one this server itself runs in is refused as well. The
+/// cluster adapter would never hand that namespace to a user's work, so the account could not
+/// run anything; better to say so before it exists.
+pub fn check_username(field: &str, username: &str, own_namespace: &str) -> Option<Violation> {
+    if let Err(e) = validate_username(username) {
+        return Some(Violation::new(
             field,
             "invalid_username",
             format!(
                 "The {e}. Use 2 to 24 lowercase letters, digits and hyphens, starting with a letter."
+            ),
+        ));
+    }
+    (quark_model::ids::user_namespace(username) == own_namespace).then(|| {
+        Violation::new(
+            field,
+            "invalid_username",
+            format!(
+                "The username \"{username}\" is reserved here: its work would run in {own_namespace}, the namespace Quark itself runs in. Choose another."
             ),
         )
     })
@@ -153,7 +166,11 @@ async fn create(
     let now = state.now();
     let username = req.username.trim().to_string();
     let mut violations = Vec::new();
-    violations.extend(check_username("username", &username));
+    violations.extend(check_username(
+        "username",
+        &username,
+        &state.config.namespace,
+    ));
     let email = check_email("email", req.email.as_deref()).unwrap_or_else(|v| {
         violations.push(v);
         None
@@ -571,15 +588,19 @@ mod tests {
 
     #[test]
     fn field_checks() {
-        assert!(check_username("username", "ada").is_none());
-        let v = check_username("username", "Ada").unwrap();
+        assert!(check_username("username", "ada", "quark").is_none());
+        let v = check_username("username", "Ada", "quark").unwrap();
         assert_eq!(v.code, "invalid_username");
         assert!(
             v.message.starts_with("The username \"Ada\""),
             "{}",
             v.message
         );
-        assert!(check_username("username", "admin").is_some());
+        assert!(check_username("username", "admin", "quark").is_some());
+        // A server installed in quark-lab cannot have a user whose namespace is quark-lab.
+        let v = check_username("username", "lab", "quark-lab").unwrap();
+        assert!(v.message.contains("quark-lab"), "{}", v.message);
+        assert!(check_username("username", "lab", "quark").is_none());
 
         assert_eq!(check_email("email", None).unwrap(), None);
         assert_eq!(check_email("email", Some("  ")).unwrap(), None);

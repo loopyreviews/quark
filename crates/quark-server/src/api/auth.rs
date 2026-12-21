@@ -115,7 +115,11 @@ async fn do_setup(
 
     let username = req.username.trim().to_string();
     let mut violations = Vec::new();
-    violations.extend(check_username("username", &username));
+    violations.extend(check_username(
+        "username",
+        &username,
+        &state.config.namespace,
+    ));
     let email = check_email("email", req.email.as_deref()).unwrap_or_else(|v| {
         violations.push(v);
         None
