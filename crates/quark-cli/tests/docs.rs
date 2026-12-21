@@ -485,6 +485,55 @@ fn the_tokenizer_reads_shell_like_a_shell() {
     assert_eq!(cmds, want);
 }
 
+/// Commands that build a whole spec from flags refuse one without a name and an image, which
+/// the parser cannot see (they are optional so `-f` can supply them). Returns what is missing.
+fn missing_spec_flags(args: &[String]) -> Option<String> {
+    let words: Vec<&str> = args
+        .iter()
+        .map(String::as_str)
+        .filter(|a| !a.starts_with('-'))
+        .take(2)
+        .collect();
+    let builds_spec = matches!(
+        words.as_slice(),
+        ["estimate", ..] | ["job", "submit"] | ["submit", ..] | ["service", "create"]
+    );
+    let has = |flag: &str| {
+        args.iter()
+            .any(|a| a == flag || a.starts_with(&format!("{flag}=")))
+    };
+    if !builds_spec || has("-f") || has("--file") || has("--help") || has("-h") {
+        return None;
+    }
+    let missing: Vec<&str> = ["--name", "--image"]
+        .into_iter()
+        .filter(|f| !has(f))
+        .collect();
+    (!missing.is_empty()).then(|| missing.join(" and "))
+}
+
+#[test]
+fn a_spec_command_needs_a_name_and_an_image() {
+    let words = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
+    assert_eq!(
+        missing_spec_flags(&words("estimate --cpu 4 --memory 2Gi")).as_deref(),
+        Some("--name and --image")
+    );
+    assert_eq!(
+        missing_spec_flags(&words("service create --name demo --port 80")).as_deref(),
+        Some("--image")
+    );
+    assert_eq!(
+        missing_spec_flags(&words("estimate -f train.yaml --compare cpu=2")),
+        None
+    );
+    assert_eq!(
+        missing_spec_flags(&words("job submit --name a --image b --cpu 1")),
+        None
+    );
+    assert_eq!(missing_spec_flags(&words("job list --name a")), None);
+}
+
 #[test]
 fn every_documented_command_parses() {
     let mut skipped = 0;
@@ -500,7 +549,18 @@ fn every_documented_command_parses() {
         let mut argv = vec!["quark".to_string()];
         argv.extend(f.args.iter().cloned());
         match quark_cli::cli::command().try_get_matches_from(&argv) {
-            Ok(_) => {}
+            Ok(_) => {
+                // Inline spans name a command rather than run it. The README's opening example
+                // belongs to the project overview, not to these docs; it is reported instead.
+                let runnable = !f.inline && !f.place.starts_with("README.md");
+                if let Some(missing) = missing_spec_flags(&f.args).filter(|_| runnable) {
+                    bad.push(format!(
+                        "{}: quark {}\n    parses, but is refused without {missing}",
+                        f.place,
+                        f.args.join(" ")
+                    ));
+                }
+            }
             Err(e) if matches!(e.kind(), ErrorKind::DisplayHelp | ErrorKind::DisplayVersion) => {}
             Err(e)
                 if f.inline
