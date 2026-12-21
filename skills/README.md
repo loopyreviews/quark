@@ -4,6 +4,21 @@ Skills teach coding agents (Claude Code, Codex, Muse) how to work with Quark. Th
 binary carries every skill in this directory, embedded at build time, and installs them with
 `quark skills install`.
 
+## The skills
+
+| Skill | For |
+|---|---|
+| `quark` | Start here: checks, the loop every task follows (look, estimate, dry run, submit, wait, report), output and exit codes, what never to do, and which skill next. |
+| `quark-jobs` | Sizing, estimating, submitting and watching jobs; why a job waits or failed. |
+| `quark-pipelines` | Manifests: several jobs, services, dashboards and controls applied at once, with a worked training pipeline in `example/`. |
+| `quark-services` | Services and control pages, temporary or persistent, and who may open them. |
+| `quark-metrics` | Pushing and scraping metrics, queries and dashboards. |
+| `quark-images` | Building for the cluster's architecture and pushing to Quark's registry. |
+| `quark-admin` | Users, policies, settings, nodes, Cloudflare and the audit log. |
+
+`skills/quark-pipelines/example/` is a copy of `examples/training-pipeline/`; a test keeps them
+the same, so change the example and copy it.
+
 ## Layout
 
 One directory per skill. The directory name is the name the skill is installed under.
