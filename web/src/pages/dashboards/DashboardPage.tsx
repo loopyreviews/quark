@@ -142,8 +142,10 @@ export function DashboardPage({ id }: { id: string }) {
         <div className="chart-grid-24">
           {[16, 8, 12, 12].map((w, i) => (
             <Card pad key={i} style={{ "--span": w } as CSSProperties}>
-              <Bone w="40%" h={12} />
-              <Bone w="100%" h={180} style={{ marginTop: 14 }} />
+              <div className="stack is-tight">
+                <Bone w="40%" h={12} />
+                <Bone w="100%" h={180} />
+              </div>
             </Card>
           ))}
         </div>
@@ -170,13 +172,12 @@ export function DashboardPage({ id }: { id: string }) {
           line="Its charts go, here and in Grafana. The metrics themselves stay."
           footer={
             <>
-              <Button size="pill" block onClick={() => setConfirm(false)} disabled={busy}>
+              <Button size="pill" onClick={() => setConfirm(false)} disabled={busy}>
                 Cancel
               </Button>
               <Button
                 tone="danger"
                 size="pill"
-                block
                 busy={busy}
                 onClick={async () => {
                   setBusy(true);

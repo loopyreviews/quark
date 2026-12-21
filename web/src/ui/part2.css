@@ -313,6 +313,13 @@
 .stat-list {
   margin-top: 4px;
 }
+/* Room for a chart that has nothing to draw, so the card keeps its height. */
+.chart-empty.is-chart {
+  height: 120px;
+}
+.chart-empty.is-short {
+  height: 64px;
+}
 /* A table chart reaches the card's edges, like the kit's tables in a clipped card. */
 .chart-table {
   margin: 4px -16px -16px;

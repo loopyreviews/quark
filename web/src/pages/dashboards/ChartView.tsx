@@ -1,7 +1,7 @@
 // One chart of a dashboard, drawn natively from `POST /metrics/query` with the kit's charts: a line
 // chart over the page's range, or the latest values as a big figure, gauges, bars or a table. Each
 // chart asks on its own, so a slow or broken query never holds up the rest.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { isAbort } from "../../api/client.ts";
 import { queryMetrics } from "../../api/endpoints.ts";
 import type { Chart, DashboardTarget, MetricResult } from "../../api/types.ts";
@@ -72,7 +72,7 @@ function Body({ chart, data, win }: { chart: Chart; data: MetricResult; win: Win
     return (
       <>
         <ChartHead title={chart.title} />
-        <div className="chart-empty" style={{ height: kind === "stat" ? 64 : 120 }}>
+        <div className={kind === "stat" ? "chart-empty is-short" : "chart-empty is-chart"}>
           No data right now.
         </div>
       </>
@@ -93,10 +93,10 @@ function Body({ chart, data, win }: { chart: Chart; data: MetricResult; win: Win
         <ChartHead title={chart.title} />
         <dl className="kv stat-list">
           {named.slice(0, 8).map((n) => (
-            <div key={n.key} style={{ display: "contents" }}>
+            <Fragment key={n.key}>
               <dt>{n.name}</dt>
               <dd>{fmt(lastValue(n.s))}</dd>
-            </div>
+            </Fragment>
           ))}
         </dl>
       </>

@@ -144,7 +144,7 @@ export function NodePage({ name }: { name: string }) {
         <Card pad>
           <div className="grid-3">
             {[0, 1, 2].map((i) => (
-              <div key={i} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <div key={i} className="stack is-tight">
                 <Bone w="40%" h={10} />
                 <Bone w="60%" h={22} />
                 <Bone w="100%" h={8} round />

@@ -76,10 +76,10 @@ function AddPerson({ open, onClose, onCreated }: { open: boolean; onClose: () =>
         width={480}
         footer={
           <>
-            <Button size="pill" block onClick={() => navigate(paths.person(created.user.username))}>
+            <Button size="pill" onClick={() => navigate(paths.person(created.user.username))}>
               Open
             </Button>
-            <Button tone="primary" size="pill" block onClick={close}>
+            <Button tone="primary" size="pill" onClick={close}>
               Done
             </Button>
           </>
@@ -98,13 +98,12 @@ function AddPerson({ open, onClose, onCreated }: { open: boolean; onClose: () =>
       locked={form.busy}
       footer={
         <>
-          <Button size="pill" block onClick={close} disabled={form.busy}>
+          <Button size="pill" onClick={close} disabled={form.busy}>
             Cancel
           </Button>
           <Button
             tone="primary"
             size="pill"
-            block
             busy={form.busy}
             disabled={!form.valid}
             onClick={() =>

@@ -39,7 +39,7 @@ function CardsSkeleton() {
     <div className="grid-3" aria-busy="true" aria-label="Loading">
       {Array.from({ length: 6 }, (_, i) => (
         <Card key={i} pad>
-          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <div className="stack">
             <Bone w="45%" h={14} />
             <Bone w="100%" h={6} round />
             <Bone w="100%" h={6} round />

@@ -182,7 +182,7 @@ function Editor({ id, initial }: { id?: string; initial: Draft }) {
             <TextField aria-label="Name" mono placeholder="training-overview" value={draft.name} onChange={(v) => update({ name: v })} onBlur={() => blur("name")} error={error("name")} />
           </SettingRow>
           <SettingRow name="Title">
-            <TextField aria-label="Title" placeholder={draft.name || "ResNet training"} value={draft.title} onChange={(v) => update({ title: v })} />
+            <TextField aria-label="Title" placeholder={draft.name || "Training overview"} value={draft.title} onChange={(v) => update({ title: v })} />
           </SettingRow>
           <SettingRow name="Target" why="What $job, $service or $pipeline stand for in the queries." top>
             <div className="stack is-tight">

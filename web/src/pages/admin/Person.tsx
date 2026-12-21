@@ -62,10 +62,10 @@ function DeleteModal({ user, open, onClose }: { user: User; open: boolean; onClo
       }
       footer={
         <>
-          <Button size="pill" block onClick={close} disabled={busy}>
+          <Button size="pill" onClick={close} disabled={busy}>
             Cancel
           </Button>
-          <Button tone="danger" size="pill" block busy={busy} onClick={() => void go()}>
+          <Button tone="danger" size="pill" busy={busy} onClick={() => void go()}>
             {blocked ? "Stop work and delete" : "Delete"}
           </Button>
         </>
@@ -88,13 +88,12 @@ function DisableModal({ user, open, onClose, onDone }: { user: User; open: boole
       line="They are signed out everywhere and their tokens stop working. Jobs and services they already started keep running."
       footer={
         <>
-          <Button size="pill" block onClick={onClose} disabled={busy}>
+          <Button size="pill" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
           <Button
             tone="danger"
             size="pill"
-            block
             busy={busy}
             onClick={async () => {
               setBusy(true);
@@ -147,6 +146,8 @@ function PersonView({ username }: { username: string }) {
     queue(async () => {
       const next = await updateUser(username, body);
       user.set(() => next);
+      // A new role can bring new limits, and the meters show them.
+      void usage.reload();
     });
 
   const rolePolicy: Policy | undefined = u && settings.data ? settings.data.roles[u.role] : undefined;
@@ -158,6 +159,9 @@ function PersonView({ username }: { username: string }) {
       const overrides: PolicyPatch = value === undefined ? resetOverride(current, key) : setOverride(current, key, value, role);
       const next = await updateUser(username, { overrides });
       user.set(() => next);
+      if (key === "cu_weekly" || key === "cu_monthly") {
+        void usage.reload();
+      }
     });
 
   const newInvite = async () => {
@@ -309,7 +313,7 @@ function PersonView({ username }: { username: string }) {
             srTitle="Invite link"
             width={480}
             footer={
-              <Button tone="primary" size="pill" block onClick={() => setInvite(null)}>
+              <Button tone="primary" size="pill" onClick={() => setInvite(null)}>
                 Done
               </Button>
             }
