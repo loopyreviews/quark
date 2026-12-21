@@ -403,28 +403,18 @@ async fn deleting_users() {
 }
 
 #[tokio::test]
-async fn users_with_unfinished_work_are_not_deleted() {
+async fn users_with_unfinished_work_are_deleted_only_by_force() {
     let s = Server::start().await;
     let ada = s.setup().await;
-    s.user(&ada, "linus", "member").await;
-    let linus = s
-        .state
-        .store
-        .user_by_username("linus")
-        .await
-        .unwrap()
-        .unwrap();
-    // Jobs arrive in stage 2; a row is enough for the check.
-    let mut tx = s.state.store.begin().await.unwrap();
-    sqlx::query(
-        "INSERT INTO jobs (id, user_id, name, spec, state, priority, resources, cu_rate, max_runtime, submitted_at) \
-         VALUES ('j-0000000001', ?, 'train', '{}', 'running', 1, '{}', 1.0, 3600, 0)",
-    )
-    .bind(&linus.id)
-    .execute(tx.conn())
-    .await
-    .unwrap();
-    tx.commit().await.unwrap();
+    let linus = s.user(&ada, "linus", "member").await;
+    let r = s
+        .post("/api/v1/jobs")
+        .session(&linus)
+        .json(json!({"name": "train", "image": "registry.example.com/train:1", "command": ["sleep", "60"], "resources": {"cpu": "1", "memory": "1Gi"}}))
+        .send()
+        .await;
+    assert_eq!(r.status, 201, "{}", r.text());
+    let job = r.json()["id"].as_str().unwrap().to_string();
 
     let r = s
         .req(Method::DELETE, "/api/v1/users/linus")
@@ -436,28 +426,32 @@ async fn users_with_unfinished_work_are_not_deleted() {
         r.message(),
         "linus has 1 unfinished job and 0 live services."
     );
-    let r = s
-        .req(Method::DELETE, "/api/v1/users/linus?force=true")
-        .session(&ada)
-        .send()
-        .await;
-    assert_eq!(r.status, 409);
     assert!(
         r.json()["error"]["hint"]
             .as_str()
             .unwrap()
-            .contains("cannot stop")
+            .contains("force=true")
     );
     assert_eq!(
         s.last_audit("user.delete").await.outcome,
         AuditOutcome::Denied
     );
+
+    let r = s
+        .req(Method::DELETE, "/api/v1/users/linus?force=true")
+        .session(&ada)
+        .send()
+        .await;
+    assert_eq!(r.status, 204, "{}", r.text());
     assert!(
         s.state
             .store
             .user_by_username("linus")
             .await
             .unwrap()
-            .is_some()
+            .is_none()
     );
+    // The queued job went with them.
+    assert!(s.state.store.job_by_id(&job).await.unwrap().is_none());
+    assert_eq!(s.last_audit("user.delete").await.outcome, AuditOutcome::Ok);
 }

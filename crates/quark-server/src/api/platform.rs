@@ -70,8 +70,8 @@ async fn readyz(State(state): State<AppState>) -> Response {
             .into_response();
         }
     }
-    match tokio::time::timeout(limit, state.cluster.check()).await {
-        Ok(Ok(())) => "ok".into_response(),
+    match tokio::time::timeout(limit, state.cluster.health()).await {
+        Ok(Ok(_)) => "ok".into_response(),
         Ok(Err(e)) => crate::error::AppError::from(ApiError::unavailable(format!(
             "The cluster does not answer: {e}"
         )))
@@ -83,9 +83,37 @@ async fn readyz(State(state): State<AppState>) -> Response {
     }
 }
 
-async fn info(State(state): State<AppState>) -> ApiResult<Json<ServerInfo>> {
+async fn info(
+    State(state): State<AppState>,
+    mut parts: axum::http::request::Parts,
+) -> ApiResult<Json<ServerInfo>> {
     let c = &state.config;
     let setup_required = state.store.count_active_admins().await? == 0;
+    // Features are what really works now: native jobs where a node offers the runtime, public
+    // services where an integration is ready. The domains are the caller's when signed in.
+    let native_runtime = c.native_runtime_class.is_some()
+        && state
+            .store
+            .nodes()
+            .await?
+            .iter()
+            .any(|n| n.gone_at.is_none() && n.runtimes.contains(&quark_model::Runtime::Native));
+    let caller = match crate::auth::authenticate(&mut parts, &state).await {
+        Ok(auth) => Some(auth.user),
+        Err(_) => None,
+    };
+    let public_domains = match &caller {
+        Some(user) => state
+            .seams
+            .integrations()
+            .domains_for(&state, user)
+            .await?
+            .into_iter()
+            .map(|d| d.domain)
+            .collect(),
+        None => Vec::new(),
+    };
+    let public_services = !public_domains.is_empty();
     Ok(Json(ServerInfo {
         name: "quark".into(),
         version: env!("CARGO_PKG_VERSION").into(),
@@ -98,14 +126,14 @@ async fn info(State(state): State<AppState>) -> ApiResult<Json<ServerInfo>> {
         },
         gateway: GatewayInfo {
             private_url: c.gateway.private_url.clone().unwrap_or_default(),
-            // Public domains come from ready Cloudflare integrations, which stage 2 adds.
-            public_domains: Vec::new(),
+            public_domains,
         },
+        // Configured is not enough: the module that serves the feature must be mounted too.
         features: Features {
-            metrics: c.metrics.prometheus_url.is_some(),
-            grafana: c.metrics.grafana_url.is_some(),
-            public_services: false,
-            native_runtime: c.native_runtime_class.is_some(),
+            metrics: c.metrics.prometheus_url.is_some() && state.has_module("metrics"),
+            grafana: c.metrics.grafana_url.is_some() && state.has_module("metrics"),
+            public_services,
+            native_runtime,
         },
     }))
 }

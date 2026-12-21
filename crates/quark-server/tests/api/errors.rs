@@ -153,12 +153,15 @@ async fn probes() {
     let s = Server::start().await;
     assert_eq!(s.get("/healthz").send().await.text(), "ok");
     assert_eq!(s.get("/readyz").send().await.text(), "ok");
-    s.cluster.set_up(false);
+    s.cluster.fail_next(
+        quark_kube::Operation::Health,
+        quark_kube::ClusterError::Unavailable("the API server is restarting".into()),
+    );
     let r = s.get("/readyz").send().await;
     assert_eq!(r.status, 503);
     assert_eq!(r.code(), "unavailable");
     assert_eq!(r.json()["error"]["retryable"], true);
-    s.cluster.set_up(true);
+    // The failure was one call; the cluster answers again.
     assert_eq!(s.get("/readyz").send().await.status, 200);
 }
 

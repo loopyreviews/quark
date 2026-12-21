@@ -3,14 +3,19 @@
 //! One test binary with a module per area, so the crate is linked once.
 
 mod audit;
+mod compute;
 mod device;
 mod errors;
 mod events;
 mod first_run;
 mod idempotency;
 mod invites;
+mod jobs;
 mod login;
+mod pipelines;
+mod resources;
 mod scopes;
+mod services;
 mod settings;
 mod tokens;
 mod users;
@@ -36,6 +41,19 @@ use serde_json::{Value, json};
 pub const SETUP_TOKEN: &str = "setup-token-for-tests-0123456789";
 pub const PASSWORD: &str = "correct-horse-battery";
 
+/// A ready node with `cpu` millicores and `memory` MiB, as the fake cluster reports it.
+pub fn test_node(name: &str, cpu: u32, memory: u64) -> quark_kube::NodeObservation {
+    let capacity = quark_model::Resources::new(cpu, memory, 0);
+    quark_kube::NodeObservation {
+        name: name.into(),
+        ready: true,
+        capacity,
+        allocatable: capacity,
+        labels: [("kubernetes.io/hostname".to_string(), name.to_string())].into(),
+        ..Default::default()
+    }
+}
+
 pub struct Server {
     pub addr: SocketAddr,
     pub state: AppState,
@@ -59,7 +77,8 @@ impl Server {
         adjust(&mut config);
         let store = Store::open(dir.path()).await.unwrap();
         let clock = Arc::new(ManualClock::new(chrono::Utc::now()));
-        let cluster = Arc::new(FakeCluster::default());
+        let cluster = Arc::new(FakeCluster::scripted());
+        cluster.add_node(test_node("node-a", 8000, 16384));
         let (state, _) = AppState::new(Parts {
             store,
             config,
@@ -68,6 +87,9 @@ impl Server {
         })
         .await
         .unwrap();
+        // The nodes controller's first pass, so the store knows the fake's node. Other
+        // controller passes run when a test calls them, so tests decide when things happen.
+        quark_server::control::nodes::pass(&state).await.unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
         let (tx, rx) = tokio::sync::oneshot::channel::<()>();
@@ -157,6 +179,31 @@ impl Server {
             .await;
         assert_eq!(r.status, 200, "{}", r.text());
         r.json()["secret"].as_str().unwrap().to_string()
+    }
+
+    /// Every controller once: what the loops would do next.
+    pub async fn settle(&self) {
+        quark_server::control::settle(&self.state).await.unwrap();
+    }
+
+    /// Marks every pod of a workload running and ready in the fake cluster.
+    pub async fn run_pods(&self, owner: &str, id: &str) {
+        use quark_kube::Cluster;
+        for p in self.cluster.list_pods(Some(id)).await.unwrap() {
+            self.cluster
+                .set_running(&format!("quark-{owner}"), &p.name)
+                .unwrap();
+        }
+    }
+
+    /// Ends every pod of a workload with `code` in the fake cluster.
+    pub async fn finish_pods(&self, owner: &str, id: &str, code: i32) {
+        use quark_kube::Cluster;
+        for p in self.cluster.list_pods(Some(id)).await.unwrap() {
+            self.cluster
+                .finish(&format!("quark-{owner}"), &p.name, code)
+                .unwrap();
+        }
     }
 
     /// The whole audit log, newest first.
@@ -372,6 +419,22 @@ impl Stream {
                 _ => return None,
             }
         }
+    }
+
+    /// Reads until the text so far contains `needle`, or `wait` passes. Returns the text so far.
+    pub async fn read_until(&mut self, needle: &str, wait: Duration) -> String {
+        let deadline = tokio::time::Instant::now() + wait;
+        while !self.buffer.contains(needle) {
+            match tokio::time::timeout_at(deadline, self.body.frame()).await {
+                Ok(Some(Ok(f))) => {
+                    if let Ok(data) = f.into_data() {
+                        self.buffer.push_str(&String::from_utf8_lossy(&data));
+                    }
+                }
+                _ => break,
+            }
+        }
+        self.buffer.clone()
     }
 
     /// Whether the stream ends within `wait`.

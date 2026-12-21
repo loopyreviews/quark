@@ -47,10 +47,18 @@ pub mod devices;
 pub mod housekeeping;
 pub mod idempotency;
 pub mod invites;
+pub mod jobs;
 pub mod kv;
+pub mod ledger;
+pub mod nodes;
+pub mod pods;
+pub mod services;
 pub mod sessions;
 pub mod tokens;
 pub mod users;
+#[cfg(test)]
+mod workload_tests;
+pub mod workloads;
 
 pub use audit::{AuditFilter, NewAuditEvent};
 pub use devices::{DeviceRow, DeviceStatus, NewDeviceCode};
@@ -58,9 +66,15 @@ pub use error::{Result, StoreError};
 pub use housekeeping::{Housekeeping, Retention};
 pub use idempotency::Claim;
 pub use invites::{InviteRow, NewInvite};
+pub use jobs::{Back, Cancel, Ending, JobChanges, JobFilter, JobRow, NewJob, Requeue, Wait};
+pub use ledger::{IntervalRow, NewInterval};
+pub use nodes::{NodeReport, NodeRow, NodeSettings};
+pub use pods::{NewPod, PodKind, PodRow};
+pub use services::{Desired, NewService, ServiceFilter, ServiceRow, SpecChange};
 pub use sessions::{NewSession, SessionRow};
 pub use tokens::{NewToken, TokenRow};
 pub use users::{NewUser, UnfinishedWork, UserChanges, UserRow};
+pub use workloads::{RouteRow, SecretRow, VolumeRow};
 
 /// The database file's name inside the data directory.
 pub const DB_FILE: &str = "quark.db";
@@ -149,6 +163,10 @@ impl Store {
         let read = SqlitePoolOptions::new()
             .max_connections(READERS)
             .acquire_timeout(ACQUIRE_TIMEOUT)
+            // No reaper: SQLite connections need no recycling, and a reaper's timer would make a
+            // paused test clock jump whenever the runtime waits on the database.
+            .idle_timeout(None)
+            .max_lifetime(None)
             .connect_with(base.read_only(true))
             .await
             .map_err(open_err)?;

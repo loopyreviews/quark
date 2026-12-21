@@ -1,0 +1,115 @@
+//! Optional modules: the registry, the gateway, metrics, dashboards, controls and integrations.
+//!
+//! Each module lives in its own file here and is listed once in [`all`]. A module brings its own
+//! API routes ([`Module::api`], mounted under `/api/v1`), routes outside the API
+//! ([`Module::root`], such as `/v2/` for the registry), background tasks ([`Module::start`]),
+//! registrations on the seams ([`Module::register`]) and its own state (in [`Extensions`], keyed
+//! by its own types). Nothing else in the server needs to change to add one, so two modules
+//! written side by side never edit the same lines.
+
+use std::any::{Any, TypeId};
+use std::collections::HashMap;
+use std::sync::{Arc, RwLock};
+
+use axum::Router;
+use tokio::task::JoinHandle;
+
+use crate::config::Config;
+use crate::seams::Seams;
+use crate::state::AppState;
+
+pub mod controls;
+pub mod dashboards;
+pub mod gateway;
+pub mod integrations;
+pub mod metrics;
+pub mod registry;
+
+/// One optional part of the server.
+pub trait Module: Send + Sync {
+    /// The module's slot, also its name in logs: `registry`, `gateway`, `metrics`, `dashboards`, `controls` or
+    /// `integrations`. `/info` reports metrics and Grafana only while `metrics` is mounted.
+    fn name(&self) -> &'static str;
+
+    /// Registers on the seams and sets up the module's own state. Runs once, while the server's
+    /// state is built and before any request.
+    fn register(&self, _seams: &Seams, _extensions: &Extensions) {}
+
+    /// Routes under `/api/v1`. They are merged with the core's, so paths must not clash.
+    fn api(&self) -> Router<AppState> {
+        Router::new()
+    }
+
+    /// Routes outside `/api/v1`, merged at the root.
+    fn root(&self) -> Router<AppState> {
+        Router::new()
+    }
+
+    /// Starts background tasks. Each must end when the server shuts down
+    /// ([`AppState::shutdown_signal`]).
+    fn start(&self, _state: &AppState) -> Vec<JoinHandle<()>> {
+        Vec::new()
+    }
+}
+
+/// Every module this build has, in a fixed order. Each line is one module's; a slot that has
+/// nothing to offer for this configuration returns `None`.
+pub fn all(config: &Config) -> Vec<Arc<dyn Module>> {
+    [
+        registry::module(config),
+        gateway::module(config),
+        metrics::module(config),
+        dashboards::module(config),
+        controls::module(config),
+        integrations::module(config),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+/// State modules keep for themselves, one value per type. Insert during
+/// [`Module::register`]; read anywhere with `state.extensions.get::<T>()`.
+#[derive(Default)]
+pub struct Extensions {
+    map: RwLock<HashMap<TypeId, Arc<dyn Any + Send + Sync>>>,
+}
+
+impl Extensions {
+    /// Stores `value`, replacing an earlier value of the same type.
+    pub fn insert<T: Any + Send + Sync>(&self, value: T) {
+        self.map
+            .write()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(TypeId::of::<T>(), Arc::new(value));
+    }
+
+    /// The value of type `T`, if a module stored one.
+    pub fn get<T: Any + Send + Sync>(&self) -> Option<Arc<T>> {
+        let value = self
+            .map
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&TypeId::of::<T>())
+            .cloned()?;
+        value.downcast::<T>().ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[derive(Debug, PartialEq)]
+    struct Counter(u32);
+
+    #[test]
+    fn extensions_are_keyed_by_type() {
+        let e = Extensions::default();
+        assert!(e.get::<Counter>().is_none());
+        e.insert(Counter(1));
+        e.insert(Counter(2));
+        assert_eq!(*e.get::<Counter>().unwrap(), Counter(2));
+        assert!(e.get::<String>().is_none());
+    }
+}

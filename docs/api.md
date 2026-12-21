@@ -155,6 +155,11 @@ A job moves `queued` → `starting` → `running` → `succeeded` | `failed` | `
 The queue orders by priority, then by submission time. With `queue.backfill` on, a smaller job may
 start ahead of a larger one that is waiting for room, as long as it cannot delay it.
 
+The workers of a job with `workers` above 1 start together and find each other by name: worker
+`i` is `w<i>.<job id>.quark-<owner>.svc.cluster.local` (resolvers that use the pod's DNS search
+path also find the short form `w<i>.<job id>`). Each worker gets `QUARK_WORKER_INDEX` and `QUARK_WORKERS`; a
+rendezvous on worker 0, port 29500, is the usual arrangement.
+
 ## Services
 
 | Route | Auth | Body | Returns |
