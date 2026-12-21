@@ -89,6 +89,9 @@ pub async fn refresh(state: &AppState) -> anyhow::Result<()> {
         return Ok(());
     };
     let overrides = ex.upstream_override();
+    // Routes made by any path get their port here at the latest, and the gateway's map of
+    // ports follows the routes.
+    super::ports::assign(state).await?;
     let rows = state.store.routes().await?;
     let mut map = HashMap::with_capacity(rows.len());
     for r in rows {

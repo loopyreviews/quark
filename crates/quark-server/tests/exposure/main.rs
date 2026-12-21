@@ -12,6 +12,7 @@ mod gateway;
 mod integrations;
 mod metrics;
 mod own_address;
+mod ports;
 mod same_site;
 
 use std::collections::HashMap;
@@ -169,6 +170,13 @@ impl Edge {
     /// A request to the private gateway for `host`.
     pub fn private(&self, method: Method, host: &str, path: &str) -> Req<'_> {
         Req::new(self, self.private, method, path).header("host", host)
+    }
+
+    /// A request to the gateway's listener on `port` of the port range, addressed as people
+    /// do: the dashboard's host with the port.
+    pub fn on_port(&self, method: Method, port: u16, path: &str) -> Req<'_> {
+        let addr = SocketAddr::from(([127, 0, 0, 1], port));
+        Req::new(self, addr, method, path).header("host", &format!("{BASE_HOST}:{port}"))
     }
 
     /// A request to the public gateway for `host`.

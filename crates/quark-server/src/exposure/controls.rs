@@ -7,6 +7,7 @@
 //! `ttl` is removed when it runs out. Controls can also be part of a manifest.
 
 use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -484,18 +485,42 @@ impl ManifestPart for ControlsPart {
             let routes = plan(state, cx.owner, &spec, &id).await?;
             insert(tx, cx.owner, &id, &spec, cx.pipeline, cx.now).await?;
             insert_routes(tx, &routes).await?;
+            // In port mode the routes get their ports in this transaction, so the answer can
+            // already say where the page is.
+            let ports: HashMap<String, u16> = match super::ports::range(state) {
+                Some(r) => {
+                    tx.assign_gateway_ports(r.first, r.last, cx.now).await?;
+                    tx.gateway_ports()
+                        .await?
+                        .into_iter()
+                        .map(|(p, h)| (h, p))
+                        .collect()
+                }
+                None => HashMap::new(),
+            };
+            let by_host =
+                state.config.gateway.private_url.is_some() || super::ports::range(state).is_none();
             let mut routes = routes;
             routes.sort_by_key(|r| (r.public, r.hostname.clone()));
+            let mut urls = Vec::new();
+            for r in &routes {
+                if r.public || by_host {
+                    urls.push(quark_model::ServiceUrl {
+                        url: url_of(state, r),
+                        public: r.public,
+                    });
+                }
+                if let Some(p) = ports.get(&r.hostname) {
+                    urls.push(quark_model::ServiceUrl {
+                        url: super::ports::url(state, *p),
+                        public: false,
+                    });
+                }
+            }
             applied.controls.push(Control {
                 id,
                 owner: cx.owner.username.clone(),
-                urls: routes
-                    .iter()
-                    .map(|r| quark_model::ServiceUrl {
-                        url: url_of(state, r),
-                        public: r.public,
-                    })
-                    .collect(),
+                urls,
                 expires_at: expiry(&spec, cx.now),
                 created_at: cx.now,
                 spec,

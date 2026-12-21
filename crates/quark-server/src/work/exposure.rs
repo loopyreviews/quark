@@ -88,9 +88,19 @@ pub async fn plan_routes_for(
     let now = state.now();
     let label = ids::service_host_label(name, &owner.username);
     let mut routes = Vec::new();
-    if let Some(url) = private_url(state, &label)
-        && let Some(hostname) = host_of(&url)
-    {
+    // In port mode without a private address pattern the hostname only names the route; people
+    // reach it through its port.
+    let private_host = private_url(state, &label)
+        .and_then(|url| host_of(&url))
+        .or_else(|| {
+            let base = state.config.base_url.host_str()?;
+            state
+                .config
+                .gateway
+                .ports
+                .map(|_| format!("{label}.{base}"))
+        });
+    if let Some(hostname) = private_host {
         routes.push(RouteRow {
             hostname,
             kind: kind.into(),
@@ -193,17 +203,54 @@ pub async fn insert_routes(tx: &mut Tx, routes: &[RouteRow]) -> Result<(), AppEr
     Ok(())
 }
 
-/// The URLs of a service, private first.
+/// The URLs of a service or control, private first. In port mode a private route also has its
+/// port's address, and only that one without a private address pattern.
 pub async fn urls_of(state: &AppState, service_id: &str) -> anyhow::Result<Vec<ServiceUrl>> {
     let mut routes = state.store.routes_of(service_id).await?;
     routes.sort_by_key(|r| (r.public, r.hostname.clone()));
-    Ok(routes
+    let private: Vec<String> = routes
         .iter()
-        .map(|r| ServiceUrl {
-            url: url_of(state, r),
-            public: r.public,
-        })
-        .collect())
+        .filter(|r| !r.public)
+        .map(|r| r.hostname.clone())
+        .collect();
+    let ports = crate::exposure::ports::ports_of(state, &private).await?;
+    let by_host = state.config.gateway.private_url.is_some();
+    let mut urls = Vec::new();
+    for r in &routes {
+        if r.public || by_host || state.config.gateway.ports.is_none() {
+            urls.push(ServiceUrl {
+                url: url_of(state, r),
+                public: r.public,
+            });
+        }
+        if let Some(port) = ports.get(&r.hostname) {
+            urls.push(ServiceUrl {
+                url: crate::exposure::ports::url(state, *port),
+                public: false,
+            });
+        }
+    }
+    Ok(urls)
+}
+
+/// Why a service has no address of its own in port mode, when every port is taken.
+pub async fn no_port_message(state: &AppState, service_id: &str) -> anyhow::Result<Option<String>> {
+    let Some(range) = state.config.gateway.ports else {
+        return Ok(None);
+    };
+    let private: Vec<String> = state
+        .store
+        .routes_of(service_id)
+        .await?
+        .into_iter()
+        .filter(|r| !r.public)
+        .map(|r| r.hostname)
+        .collect();
+    let ports = crate::exposure::ports::ports_of(state, &private).await?;
+    Ok(private
+        .iter()
+        .any(|h| !ports.contains_key(h))
+        .then(|| crate::exposure::ports::no_port_message(range)))
 }
 
 /// Every route with its owner's username, for seam (f).

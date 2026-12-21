@@ -38,6 +38,7 @@ pub mod connector;
 pub mod controls;
 pub mod health;
 pub mod integrations;
+pub mod ports;
 pub mod probe;
 pub mod serve;
 pub mod table;
@@ -119,6 +120,10 @@ pub struct Exposure {
     pub connectors_now: Notify,
     /// The application, for answering Quark's own address in process.
     pub(crate) router: OnceLock<Router>,
+    /// Which route holds which port of `QUARK_GATEWAY_PORTS`.
+    pub ports: Arc<ports::PortMap>,
+    /// The listeners of the port range taken in `prepare`, served in `start`.
+    port_listeners: Mutex<Vec<std::net::TcpListener>>,
 }
 
 impl Exposure {
@@ -139,6 +144,8 @@ impl Exposure {
             reconcile_now: Notify::new(),
             connectors_now: Notify::new(),
             router: OnceLock::new(),
+            ports: Arc::new(ports::PortMap::new(config)),
+            port_listeners: Mutex::new(Vec::new()),
         }
     }
 
@@ -277,8 +284,21 @@ impl Module for GatewayModule {
             state.config.public_gateway_listen,
         )?;
         let addrs = (private.local_addr()?, public.local_addr()?);
+        // Every port of the range, before start-up finishes, so a taken one stops the server
+        // with a message naming the variable rather than leaving one route unreachable.
+        let mut by_port = Vec::new();
+        if let Some(range) = state.config.gateway.ports {
+            let ip = state.config.gateway_listen.ip();
+            for port in range.first..=range.last {
+                by_port.push(bind(
+                    "QUARK_GATEWAY_PORTS",
+                    std::net::SocketAddr::new(ip, port),
+                )?);
+            }
+        }
         *ex.addrs.lock().unwrap_or_else(|e| e.into_inner()) = Some(addrs);
         *ex.listeners.lock().unwrap_or_else(|e| e.into_inner()) = Some((private, public));
+        *ex.port_listeners.lock().unwrap_or_else(|e| e.into_inner()) = by_port;
         Ok(())
     }
 
@@ -296,6 +316,14 @@ impl Module for GatewayModule {
             match serve::serve_std(state, private, public) {
                 Ok(t) => tasks.extend(t),
                 Err(e) => tracing::error!("the gateway cannot serve: {e:#}"),
+            }
+        }
+        let by_port =
+            std::mem::take(&mut *ex.port_listeners.lock().unwrap_or_else(|e| e.into_inner()));
+        if !by_port.is_empty() {
+            match serve::serve_ports(state, by_port) {
+                Ok(t) => tasks.extend(t),
+                Err(e) => tracing::error!("the gateway cannot serve its port range: {e:#}"),
             }
         }
         // The gateway's own text is the one source of its request series on /metrics. Without

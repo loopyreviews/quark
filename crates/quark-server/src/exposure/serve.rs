@@ -166,6 +166,9 @@ pub fn gateway(state: &AppState) -> anyhow::Result<Gateway> {
     cfg.session_ttl = timings.session_ttl;
     cfg.access_cache_ttl = timings.access_cache_ttl;
     cfg.trusted_peers = Some(ex.peers.clone());
+    if c.gateway.ports.is_some() {
+        cfg.port_routes = Some(ex.ports.clone());
+    }
     cfg.own_site = Some(Arc::new(Site {
         state: state.clone(),
         own: ex.own_site.clone(),
@@ -238,6 +241,35 @@ pub fn serve_on(
         tasks.push(tokio::spawn(async move {
             if let Err(e) = gw.serve(listener, kind, stopped(st)).await {
                 tracing::error!(error = %e, "the {name} gateway stopped");
+            }
+        }));
+    }
+    Ok(tasks)
+}
+
+/// Serves every port of the port range, each for the route that holds it, until the server
+/// stops.
+pub fn serve_ports(
+    state: &AppState,
+    listeners: Vec<std::net::TcpListener>,
+) -> anyhow::Result<Vec<JoinHandle<()>>> {
+    let gw = gateway(state)?;
+    if let (Some(first), Some(last)) = (listeners.first(), listeners.last()) {
+        tracing::info!(
+            first = %first.local_addr()?,
+            last = %last.local_addr()?,
+            "the gateway is listening on its port range"
+        );
+    }
+    let mut tasks = Vec::with_capacity(listeners.len());
+    for listener in listeners {
+        let port = listener.local_addr()?.port();
+        let listener = tokio::net::TcpListener::from_std(listener)?;
+        let gw = gw.clone();
+        let st = state.clone();
+        tasks.push(tokio::spawn(async move {
+            if let Err(e) = gw.serve(listener, Listener::port(port), stopped(st)).await {
+                tracing::error!(error = %e, port, "the gateway stopped listening on a port");
             }
         }));
     }

@@ -102,6 +102,9 @@ pub struct Args {
     /// Comma-separated CIDRs whose forwarding headers the public gateway believes.
     #[arg(long, env = "QUARK_TRUSTED_PROXIES", default_value = "")]
     pub trusted_proxies: String,
+    /// A port range like 31000-31099: each private route also holds a port of it.
+    #[arg(long, env = "QUARK_GATEWAY_PORTS", default_value = "")]
+    pub gateway_ports: String,
 
     #[arg(long, env = "QUARK_PROMETHEUS_URL")]
     pub prometheus_url: Option<String>,
@@ -194,6 +197,68 @@ pub struct GatewayConfig {
     /// Peers whose `X-Forwarded-*` and `CF-Connecting-IP` headers the public gateway believes,
     /// besides the connectors Quark runs itself.
     pub trusted_proxies: Vec<Cidr>,
+    /// The port range of port mode, both ends included. Each private route also holds one port
+    /// of it, and the private gateway listens on all of them.
+    pub ports: Option<PortRange>,
+}
+
+/// The most ports port mode may listen on.
+pub const MAX_GATEWAY_PORTS: u32 = 1000;
+
+/// A range of ports, both ends included.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PortRange {
+    pub first: u16,
+    pub last: u16,
+}
+
+impl PortRange {
+    /// Whether `port` is in the range.
+    pub fn contains(&self, port: u16) -> bool {
+        (self.first..=self.last).contains(&port)
+    }
+
+    /// How many ports it has.
+    pub fn len(&self) -> u32 {
+        u32::from(self.last) - u32::from(self.first) + 1
+    }
+
+    /// Never true: a range has at least one port.
+    pub fn is_empty(&self) -> bool {
+        false
+    }
+}
+
+impl std::fmt::Display for PortRange {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}-{}", self.first, self.last)
+    }
+}
+
+impl std::str::FromStr for PortRange {
+    type Err = String;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let shape = || format!("\"{s}\" is not a port range; write it like 31000-31099.");
+        let (a, b) = s.trim().split_once('-').ok_or_else(shape)?;
+        let (first, last): (u16, u16) = (
+            a.trim().parse().map_err(|_| shape())?,
+            b.trim().parse().map_err(|_| shape())?,
+        );
+        if first == 0 || first > last {
+            return Err(format!(
+                "{s} is not a port range: the first port must be at least 1 and not above the last."
+            ));
+        }
+        let range = PortRange { first, last };
+        if range.len() > MAX_GATEWAY_PORTS {
+            return Err(format!(
+                "{s} has {} ports; the gateway listens on at most {MAX_GATEWAY_PORTS}.",
+                range.len()
+            ));
+        }
+        Ok(range)
+    }
 }
 
 /// An address range like `10.0.0.0/8` or `fd00::/8`.
@@ -430,11 +495,39 @@ impl Config {
             })
             .collect::<Result<Vec<_>, _>>()?;
 
+        let listen = addr("QUARK_LISTEN", &a.listen)?;
+        let gateway_listen = addr("QUARK_GATEWAY_LISTEN", &a.gateway_listen)?;
+        let public_gateway_listen = addr("QUARK_PUBLIC_GATEWAY_LISTEN", &a.public_gateway_listen)?;
+        let ports = match nonempty(Some(a.gateway_ports)) {
+            None => None,
+            Some(r) => {
+                let range = r
+                    .parse::<PortRange>()
+                    .map_err(|m| bad("QUARK_GATEWAY_PORTS", m))?;
+                for (name, a) in [
+                    ("QUARK_LISTEN", listen),
+                    ("QUARK_GATEWAY_LISTEN", gateway_listen),
+                    ("QUARK_PUBLIC_GATEWAY_LISTEN", public_gateway_listen),
+                ] {
+                    if range.contains(a.port()) {
+                        return Err(bad(
+                            "QUARK_GATEWAY_PORTS",
+                            format!(
+                                "{range} includes port {}, which {name} uses; choose a range without it.",
+                                a.port()
+                            ),
+                        ));
+                    }
+                }
+                Some(range)
+            }
+        };
+
         Ok(Config {
             data_dir: a.data_dir,
-            listen: addr("QUARK_LISTEN", &a.listen)?,
-            gateway_listen: addr("QUARK_GATEWAY_LISTEN", &a.gateway_listen)?,
-            public_gateway_listen: addr("QUARK_PUBLIC_GATEWAY_LISTEN", &a.public_gateway_listen)?,
+            listen,
+            gateway_listen,
+            public_gateway_listen,
             base_url,
             master_key,
             setup_token,
@@ -456,6 +549,7 @@ impl Config {
                 cloudflared_image,
                 cloudflared_protocol,
                 trusted_proxies,
+                ports,
             },
             metrics: MetricsConfig {
                 prometheus_url: nonempty(a.prometheus_url)
@@ -826,6 +920,33 @@ mod tests {
             variable_of(&["--trusted-proxies", "proxy.example.com"]),
             "QUARK_TRUSTED_PROXIES"
         );
+        for bad in [
+            "31000",
+            "31099-31000",
+            "0-10",
+            "x-y",
+            "30000-31500",
+            "8000-8100",
+        ] {
+            assert_eq!(
+                variable_of(&["--gateway-ports", bad]),
+                "QUARK_GATEWAY_PORTS",
+                "{bad}"
+            );
+        }
+    }
+
+    #[test]
+    fn gateway_ports_are_a_range() {
+        let c = parse(&["--gateway-ports", " 31000-31099 "]).unwrap();
+        let r = c.gateway.ports.unwrap();
+        assert_eq!((r.first, r.last, r.len()), (31000, 31099, 100));
+        assert!(r.contains(31000) && r.contains(31099) && !r.contains(31100));
+        assert_eq!(r.to_string(), "31000-31099");
+        assert_eq!(parse(&[]).unwrap().gateway.ports, None);
+        // A range may not take the server's own ports.
+        let e = parse(&["--gateway-ports", "8080-8090"]).unwrap_err();
+        assert!(e.to_string().contains("QUARK_LISTEN"), "{e}");
     }
 
     #[test]
