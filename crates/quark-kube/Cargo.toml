@@ -9,6 +9,7 @@ repository.workspace = true
 [dependencies]
 quark-model.workspace = true
 async-stream = "=0.3.6"
+http.workspace = true
 async-trait.workspace = true
 base64.workspace = true
 bytes.workspace = true
@@ -27,4 +28,3 @@ uuid.workspace = true
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }
 tower.workspace = true
-http.workspace = true
