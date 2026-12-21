@@ -88,6 +88,15 @@ returned by the API.
 port on the nodes. Public access goes out through a Cloudflare tunnel that Quark creates and
 steers through the Cloudflare API; the tunnel's connector is one pod that dials out.
 
+**The server carries its own documentation.** The server embeds `web/dist` whole: the dashboard,
+and at `/docs` the documentation site, which `npm run build` generates from the Markdown in
+`docs/` (see [`web/docs-site`](../web/docs-site/README.md)). `/docs` is answered before the
+dashboard's fallback and is never the app. Pages are `/docs/<slug>`; a trailing slash or
+`index.html` redirects there with 308. A request that prefers `text/markdown` gets the page's
+Markdown copy. `/docs/_assets/` is content-hashed and cached for good; any other path is the
+docs' own 404. Pages are public and carry the dashboard's content security policy, since they
+share its origin.
+
 ## Tenants and the edge
 
 Every service and control gets its own hostname, `<name>-<owner>.<domain>`, on the gateway, and

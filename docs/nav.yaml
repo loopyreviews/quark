@@ -1,0 +1,137 @@
+# The docs site's pages, in sidebar order. Only the files listed here are pages; the site at /docs
+# is built from them by web/docs-site (see web/docs-site/README.md for the conventions).
+#
+#   file         the Markdown file, from the repository root
+#   slug         "" for /docs, otherwise /docs/<slug>
+#   label        the sidebar's name for the page, when it differs from the page's first heading
+#   icon         a Tabler outline icon (web/node_modules/@tabler/icons/icons/outline/<icon>.svg)
+#   description  one sentence: the page's meta description, its search entry, llms.txt and cards
+
+repository: https://github.com/loopyreviews/quark
+
+groups:
+  - title: Get started
+    pages:
+      - file: docs/README.md
+        slug: ""
+        label: Introduction
+        icon: home
+        description: What Quark is, and where to start.
+      - file: docs/guide/getting-started.md
+        slug: quickstart
+        icon: rocket
+        description: Install the command, sign in and run a first job.
+      - file: docs/guide/dashboard.md
+        slug: dashboard
+        label: Dashboard
+        icon: layout-dashboard
+        description: The dashboard's pages, its command palette and keys, and your account and tokens.
+
+  - title: Work
+    pages:
+      - file: docs/guide/jobs.md
+        slug: jobs
+        label: Jobs
+        icon: list-details
+        description: Size, submit and watch work that runs to completion.
+      - file: docs/guide/queue.md
+        slug: queue
+        label: Queue and priorities
+        icon: stack-2
+        description: The order jobs start in, priorities, dependencies, holds, and why a job waits.
+      - file: docs/guide/pipelines.md
+        slug: pipelines
+        icon: git-merge
+        description: Several jobs, services, dashboards and controls applied from one manifest.
+      - file: docs/guide/images.md
+        slug: images
+        icon: box
+        description: Build images for the cluster and push them to Quark's registry.
+      - file: docs/guide/volumes-and-secrets.md
+        slug: volumes-and-secrets
+        icon: database
+        description: Keep data between jobs on volumes, and tokens and passwords in secrets.
+
+  - title: Services
+    pages:
+      - file: docs/guide/services.md
+        slug: services
+        label: Services
+        icon: world
+        description: Run something that answers HTTP, give it a URL and decide who can open it.
+      - file: docs/guide/controls.md
+        slug: controls
+        icon: adjustments
+        description: Pages with buttons that start, stop and restart chosen jobs and services.
+      - file: docs/guide/domains.md
+        slug: domains
+        icon: world-www
+        description: Private and public addresses, and the domains services are published under.
+
+  - title: Observability
+    pages:
+      - file: docs/guide/metrics.md
+        slug: metrics
+        label: Metrics
+        icon: chart-dots
+        description: Serve or push Prometheus metrics from your work and query them.
+      - file: docs/guide/dashboards.md
+        slug: dashboards
+        icon: chart-line
+        description: Charts about a job, a service or a pipeline, drawn from short specs.
+
+  - title: Compute units
+    pages:
+      - file: docs/guide/compute-units.md
+        slug: compute-units
+        label: Units and limits
+        icon: gauge
+        description: What work costs in compute units, how it is reserved, and your weekly and monthly limits.
+
+  - title: Agents
+    pages:
+      - file: docs/guide/cli.md
+        slug: cli
+        icon: terminal-2
+        description: The quark command, for people, scripts and coding agents.
+      - file: skills/README.md
+        slug: skills
+        icon: sparkles
+        description: The skills that teach Claude Code, Codex and Muse to use Quark.
+
+  - title: Administration
+    pages:
+      - file: docs/guide/administration.md
+        slug: administration
+        label: People and limits
+        icon: users
+        description: First setup, people and roles, limits, settings, nodes and public access.
+
+  - title: Self-hosting
+    pages:
+      - file: docs/deploy.md
+        slug: deploy
+        label: Deploy
+        icon: server
+        description: Install, upgrade, back up and restore a Quark server with the Helm chart.
+      - file: docs/configuration.md
+        slug: configuration
+        icon: settings
+        description: Every setting of the server.
+
+  - title: Reference
+    pages:
+      - file: docs/api.md
+        slug: api
+        label: API
+        icon: api
+        description: Every route of the API, and the types it takes and returns.
+      - file: docs/cli.md
+        slug: cli-reference
+        label: CLI reference
+        icon: file-code
+        description: Every command of the quark CLI, from its own help.
+      - file: docs/architecture.md
+        slug: architecture
+        icon: sitemap
+        description: How the pieces fit together, the decisions behind them, and the controllers.

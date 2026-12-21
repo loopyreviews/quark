@@ -138,7 +138,7 @@ function seedWorld(world: World, s: Part2State) {
       ...structuredClone(grace),
       id: "u-hedy",
       username: "hedy",
-      display_name: "Hedy Lamarr-Okafor",
+      display_name: "Hedda Okafor",
       email: "hedy@example.com",
       status: "disabled",
       overrides: undefined,

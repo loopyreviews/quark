@@ -1,4 +1,4 @@
-# Metrics and dashboards
+# Metrics
 
 Quark collects Prometheus metrics from your jobs and services and draws dashboards from short
 chart specs. Every series is labelled with the workload it came from, and you only ever see
@@ -93,49 +93,12 @@ quark metrics query 'last_over_time(eval_accuracy{quark_pipeline="$pipeline"}[2h
 
 Pushed values are read every 15 seconds, so a job that runs for less leaves one reading.
 
-## Dashboards
+## Draw them
 
-A dashboard is a list of charts about a target: a job, a service or a pipeline. In a chart's
-query, `$job` and `$service` stand for the target's id and `$pipeline` for its name.
-
-```yaml
-name: train
-title: Training run
-target: {job: j-4kz7n2qf8m}
-charts:
-  - {title: Loss, query: 'train_loss{quark_id="$job"}'}
-  - {title: Accuracy, query: 'train_accuracy{quark_id="$job"}', kind: stat, unit: percentunit, width: 6}
-  - {title: Learning rate, query: 'train_learning_rate{quark_id="$job"}', width: 6}
-  - {title: Memory, query: 'pod_memory_working_set_bytes{quark_id="$job"}', unit: bytes, legend: '{{pod}}'}
-  - {title: Compute units used, query: 'quark_workload_cu_used{quark_id="$job"}', kind: stat, width: 6}
-```
-
-```sh
-quark dashboard create -f dashboard.yaml
-quark dashboard create --name train --job train     # the default charts for a job
-quark dashboard url train                           # the link to share
-```
-
-Chart kinds are `timeseries` (the default), `stat`, `gauge`, `bar` and `table`; widths are
-columns out of 24. In a pipeline the dashboard goes in the manifest and names its job by name
-([pipelines](pipelines.md)). To change one, `quark dashboard get train -o yaml > train.yaml`,
-edit it, and `quark dashboard update train -f train.yaml`.
-
-The page of a job's or a pipeline's dashboard opens on that work's own run: **Run**, beside the
-ranges from 1h to 30d, is from its first start to its last end, and the page refreshes by
-itself while the work runs. A `stat`, `gauge`, `bar` or `table` shows the latest values in the
-range on screen. On Run that is the last value of every series in the run, so a stage that is
-over keeps its final numbers beside the ones still running. On a range that ends now it is
-what reports now, or what last reported in the range when nothing does. A line is drawn where
-its series has readings and left open where it has none. The Grafana view follows the page:
-the same range, refresh and theme, and its panels of latest values show every series' last
-value in the range.
-
-A dashboard that a pipeline's manifest made follows its stage. When the stage is run again (a
-retry, or start on a control page), the dashboard's job is the new one. A dashboard made by
-hand for a job stays on that job.
+Put the queries on a [dashboard](dashboards.md): a page of charts about a job, a service or a
+pipeline, with a link to share.
 
 ## Read next
 
-- `quark dashboard create --help`, `quark metrics query --help`
-- `quark explain dashboards`
+- [Dashboards](dashboards.md)
+- `quark metrics query --help`, `quark explain dashboards`
