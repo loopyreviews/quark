@@ -8,3 +8,20 @@ repository.workspace = true
 
 [dependencies]
 quark-model.workspace = true
+promql-parser = "=0.11.2"
+lrpar = "=0.14.2"
+prometheus = { version = "=0.14.0", default-features = false }
+reqwest = { workspace = true, features = ["form"] }
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+thiserror.workspace = true
+regex.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+rustls.workspace = true
+tempfile.workspace = true
+tokio.workspace = true
+url.workspace = true
+uuid.workspace = true
