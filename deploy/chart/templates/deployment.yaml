@@ -1,0 +1,184 @@
+{{- $api := include "quark.port" .Values.config.QUARK_LISTEN }}
+{{- $gateway := include "quark.port" .Values.config.QUARK_GATEWAY_LISTEN }}
+{{- $public := include "quark.port" .Values.config.QUARK_PUBLIC_GATEWAY_LISTEN }}
+{{- $ports := list $api $gateway $public }}
+{{- if or (ne (len (uniq $ports)) 3) (and .Values.prometheus.enabled (has "9090" $ports)) (and .Values.grafana.enabled (has "3000" $ports)) }}
+{{- fail "Choose distinct server ports that do not overlap enabled sidecars." }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: quark
+spec:
+  replicas: {{ ternary 0 1 .Values.maintenance }}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "quark.selector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "quark.selector" . | nindent 8 }}
+      {{- if .Values.prometheus.enabled }}
+      annotations:
+        checksum/prometheus: {{ include (print $.Template.BasePath "/prometheus.yaml") . | sha256sum }}
+      {{- end }}
+    spec:
+      serviceAccountName: quark
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: server
+          image: {{ printf "%s:%s" .Values.image.repository .Values.image.tag | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- include "quark.security" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          ports:
+            - {name: api, containerPort: {{ $api }}}
+            - {name: gateway, containerPort: {{ $gateway }}}
+            - {name: public, containerPort: {{ $public }}}
+          env:
+            {{- include "quark.env" . | nindent 12 }}
+          startupProbe:
+            httpGet: {path: /healthz, port: {{ $api }}}
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: {path: /healthz, port: {{ $api }}}
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet: {path: /readyz, port: {{ $api }}}
+            periodSeconds: 5
+            timeoutSeconds: 3
+          volumeMounts:
+            - name: data
+              mountPath: {{ .Values.config.QUARK_DATA_DIR | quote }}
+              subPath: server
+            - {name: server-tmp, mountPath: /tmp}
+            {{- if eq .Values.config.QUARK_CLUSTER "in-cluster" }}
+            - {name: api-access, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
+            {{- end }}
+            {{- if .Values.kubeconfigSecret }}
+            - {name: kubeconfig, mountPath: /etc/quark/kube, readOnly: true}
+            {{- end }}
+        {{- with .Values.prometheus }}
+        {{- if .enabled }}
+        - name: prometheus
+          image: {{ .image | quote }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          securityContext:
+            {{- include "quark.security" $ | nindent 12 }}
+          resources:
+            {{- toYaml .resources | nindent 12 }}
+          args:
+            - --web.listen-address=127.0.0.1:9090
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            - --storage.tsdb.retention.time={{ .retentionTime }}
+            - --storage.tsdb.retention.size={{ .retentionSize }}
+          readinessProbe:
+            exec:
+              command: ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+            timeoutSeconds: 3
+          volumeMounts:
+            - name: {{ ternary "prometheus" "data" .separateClaim }}
+              mountPath: /prometheus
+              subPath: prometheus
+            - {name: prom-config, mountPath: /etc/prometheus, readOnly: true}
+            - {name: prom-token, mountPath: /etc/quark/token, readOnly: true}
+            - {name: api-access, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}
+            - {name: prometheus-tmp, mountPath: /tmp}
+        {{- end }}
+        {{- end }}
+        {{- with .Values.grafana }}
+        {{- if .enabled }}
+        - name: grafana
+          image: {{ .image | quote }}
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          securityContext:
+            {{- include "quark.security" $ | nindent 12 }}
+          resources:
+            {{- toYaml .resources | nindent 12 }}
+          env:
+            {{- include "quark.grafanaEnv" $ | nindent 12 }}
+          readinessProbe:
+            exec:
+              command: ["wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/grafana/api/health"]
+            timeoutSeconds: 3
+          volumeMounts:
+            - name: {{ ternary "grafana" "data" .separateClaim }}
+              mountPath: /var/lib/grafana
+              subPath: grafana
+            - {name: grafana-tmp, mountPath: /tmp}
+        {{- end }}
+        {{- end }}
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: quark-data
+        - name: server-tmp
+          emptyDir: {}
+        {{- range $name, $sidecar := dict "prometheus" .Values.prometheus "grafana" .Values.grafana }}
+        {{- if $sidecar.enabled }}
+        - name: {{ $name }}-tmp
+          emptyDir: {}
+        {{- if $sidecar.separateClaim }}
+        - name: {{ $name }}
+          persistentVolumeClaim:
+            claimName: quark-{{ $name }}
+        {{- end }}
+        {{- end }}
+        {{- end }}
+        {{- if .Values.kubeconfigSecret }}
+        - name: kubeconfig
+          secret:
+            secretName: {{ .Values.kubeconfigSecret | quote }}
+        {{- end }}
+        {{- if .Values.prometheus.enabled }}
+        - name: prom-config
+          configMap:
+            name: quark-prometheus
+        - name: prom-token
+          secret:
+            secretName: {{ include "quark.secret" . }}
+            items:
+              - {key: metrics-token, path: metrics-token}
+        {{- end }}
+        {{- if or .Values.prometheus.enabled (eq .Values.config.QUARK_CLUSTER "in-cluster") }}
+        # Grafana needs no Kubernetes credentials.
+        - name: api-access
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  expirationSeconds: 3600
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - {key: ca.crt, path: ca.crt}
+              - downwardAPI:
+                  items:
+                    - path: namespace
+                      fieldRef:
+                        fieldPath: metadata.namespace
+        {{- end }}

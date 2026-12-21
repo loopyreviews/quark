@@ -1,0 +1,15 @@
+nodeSelector:
+  kubernetes.io/hostname: ada
+nodePort:
+  enabled: true
+  api: 30080
+  gateway: 30081
+persistence:
+  size: 40Gi
+  storageClass: local-path
+config:
+  QUARK_BASE_URL: http://quark.example.com:30080
+  QUARK_REGISTRY_PUSH_HOST: quark.example.com:30080
+  QUARK_REGISTRY_PULL_HOST: localhost:30080
+  QUARK_REGISTRY_INSECURE: true
+  QUARK_GATEWAY_PRIVATE_URL: "http://{label}.apps.example.com:30081"

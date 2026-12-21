@@ -1,0 +1,127 @@
+global:
+  scrape_interval: 30s
+  scrape_timeout: 10s
+scrape_configs:
+- authorization:
+    credentials_file: /etc/quark/token/metrics-token
+  job_name: quark
+  static_configs:
+  - targets:
+    - 127.0.0.1:QUARK_API_PORT
+- body_size_limit: 8MB
+  follow_redirects: false
+  honor_labels: false
+  honor_timestamps: false
+  http_sd_configs:
+  - authorization:
+      credentials_file: /etc/quark/token/metrics-token
+    refresh_interval: 15s
+    url: http://127.0.0.1:QUARK_API_PORT/internal/prometheus/sd
+  job_name: workloads
+  label_limit: 64
+  label_name_length_limit: 256
+  label_value_length_limit: 4096
+  metric_relabel_configs:
+  - source_labels:
+    - quark_owner
+    target_label: __tmp_owner
+  - source_labels:
+    - quark_id
+    target_label: __tmp_id
+  - source_labels:
+    - quark_kind
+    target_label: __tmp_kind
+  - source_labels:
+    - quark_name
+    target_label: __tmp_name
+  - source_labels:
+    - quark_pipeline
+    target_label: __tmp_pipeline
+  - action: labeldrop
+    regex: quark_.*|(exported_)+(quark_.*|job|instance)
+  - source_labels:
+    - __tmp_owner
+    target_label: quark_owner
+  - source_labels:
+    - __tmp_id
+    target_label: quark_id
+  - source_labels:
+    - __tmp_kind
+    target_label: quark_kind
+  - source_labels:
+    - __tmp_name
+    target_label: quark_name
+  - source_labels:
+    - __tmp_pipeline
+    target_label: quark_pipeline
+  - action: labeldrop
+    regex: __tmp_.*
+  - regex: '-'
+    replacement: ''
+    source_labels:
+    - quark_pipeline
+    target_label: quark_pipeline
+  relabel_configs:
+  - regex: ''
+    replacement: '-'
+    source_labels:
+    - quark_pipeline
+    target_label: quark_pipeline
+  sample_limit: 20000
+- authorization:
+    credentials_file: /etc/quark/token/metrics-token
+  honor_labels: true
+  job_name: pushed
+  metrics_path: /internal/metrics/pushed
+  static_configs:
+  - targets:
+    - 127.0.0.1:QUARK_API_PORT
+- authorization:
+    credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+  job_name: nodes
+  kubernetes_sd_configs:
+  - api_server: https://kubernetes.default.svc
+    authorization:
+      credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+    role: node
+    tls_config:
+      ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
+  metric_relabel_configs:
+  - action: labeldrop
+    regex: quark_.*
+  - action: keep
+    regex: quark-[a-z][a-z0-9-]*;[js]-[a-z0-9]{10}-[0-9]+-[0-9]+
+    source_labels:
+    - namespace
+    - pod
+  - regex: quark-(.+)
+    source_labels:
+    - namespace
+    target_label: quark_owner
+  - regex: ([js]-[a-z0-9]{10})-.*
+    source_labels:
+    - pod
+    target_label: quark_id
+  - regex: j-.*
+    replacement: job
+    source_labels:
+    - pod
+    target_label: quark_kind
+  - regex: s-.*
+    replacement: service
+    source_labels:
+    - pod
+    target_label: quark_kind
+  relabel_configs:
+  - source_labels:
+    - __meta_kubernetes_node_name
+    target_label: instance
+  - replacement: kubernetes.default.svc:443
+    target_label: __address__
+  - replacement: /api/v1/nodes/$1/proxy/metrics/resource
+    source_labels:
+    - __meta_kubernetes_node_name
+    target_label: __metrics_path__
+  scheme: https
+  tls_config:
+    ca_file: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
