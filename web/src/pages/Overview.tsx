@@ -12,6 +12,7 @@ import { useMe } from "../session.tsx";
 import { useTitle } from "../shell/frame.tsx";
 import { BarChart } from "../ui/charts.tsx";
 import { Button, StatePill } from "../ui/controls.tsx";
+import { isActive } from "./services/parts.tsx";
 import { Meter } from "../ui/Meter.tsx";
 import { Card, EmptyState, ErrorState, Page, PageHeader, Row, Rows, RowsSkeleton, Section, Stat, Stats, StatsSkeleton } from "../ui/page.tsx";
 import { useNow } from "../ui/RelativeTime.tsx";
@@ -91,6 +92,8 @@ export function Overview() {
   const services = useResource((signal) => listServices({ signal }), [], { live: { topics: ["service"], owner: user } });
   const capacity = useResource((signal) => getCapacity({ signal }), [], { live: { topics: ["node", "job", "service", "queue"] } });
   const usage = me.usage;
+  // The overview is what runs now: a service that was stopped or ran out of time is not counted.
+  const live = services.data?.items.filter(isActive);
   const running = jobs.data?.items.filter((j) => j.state !== "queued").length ?? 0;
   const queued = jobs.data?.items.filter((j) => j.state === "queued").length ?? 0;
 
@@ -119,7 +122,7 @@ export function Overview() {
             <Stat label="Rate" value={rate(usage.rate)} />
             <Stat label="Running" value={running} />
             <Stat label="Queued" value={queued} />
-            <Stat label="Services" value={services.data?.items.length ?? "–"} />
+            <Stat label="Services" value={live?.length ?? "–"} />
           </Stats>
         )}
       </Card>
@@ -203,11 +206,11 @@ export function Overview() {
         </Section>
       </div>
 
-      {services.data && services.data.items.length ? (
+      {live?.length ? (
         <Section title="Your services">
           <Card clip>
             <Rows label="Services">
-              {services.data.items.slice(0, 6).map((s) => {
+              {live.slice(0, 6).map((s) => {
                 const st = SERVICE_STATE[s.state];
                 return (
                   <Row
