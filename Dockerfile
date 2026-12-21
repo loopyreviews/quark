@@ -12,7 +12,8 @@ FROM rust:1-slim-bookworm AS manifests
 WORKDIR /src
 RUN --mount=type=bind,target=/source \
     cd /source && cp --parents Cargo.toml Cargo.lock crates/*/Cargo.toml /src && \
-    for file in crates/*/src/main.rs crates/*/src/lib.rs; do \
+    for file in crates/*/src/main.rs crates/*/src/lib.rs crates/*/build.rs; do \
+        [ -f "$file" ] || continue; \
         mkdir -p "/src/$(dirname "$file")" && echo 'fn main() {}' > "/src/$file"; \
     done
 
