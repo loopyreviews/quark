@@ -1,5 +1,7 @@
 //! Actions on jobs and services, shared by the API and seam (d): one code path whoever asks.
 
+use std::collections::{HashMap, HashSet};
+
 use chrono::{DateTime, Utc};
 use quark_model::{AfterPolicy, ApiError, AuditOutcome, Job, JobState, Service, job::reason};
 use quark_store::{Cancel, Desired, JobRow, PodKind, ServiceRow, Tx, UserRow};
@@ -75,9 +77,8 @@ pub async fn cancel_job(state: &AppState, actor: &Actor, job: &JobRow) -> Result
 /// what failed and then what waited for it would otherwise fail the second on the first's old
 /// failure.
 ///
-/// A stage that did not succeed took down the stages that waited for it. Running it again runs
-/// those again after it, and what waited for them in turn: stopping a training job and starting
-/// it again leaves a pipeline that goes on to evaluate, as it would have.
+/// Running a stage again also retries the stages that failed waiting for any run of it, and
+/// what waited for them in turn. A later success does not unblock a job tied to an older failure.
 pub async fn retry_job(
     state: &AppState,
     who: &Submitter<'_>,
@@ -150,32 +151,45 @@ fn did_not_succeed(job: &JobRow) -> bool {
     }
 }
 
-/// The jobs of `job`'s pipeline that cannot succeed because it did not: the ones that hold a
-/// stage now and failed waiting for it, or still wait for it and will fail at the queue's next
-/// pass, and the ones that waited for those. In the order they wait for each other.
+/// Current jobs that failed waiting for this stage or will fail at the queue's next pass,
+/// in the order they wait for each other. Each `after` names a particular run of a stage.
+/// Only a failed or cancelled run, or a job already found to be waiting in vain, takes down
+/// what waits for it. A job waiting for a viable run can stay where it is.
 async fn waited_in_vain(state: &AppState, job: &JobRow) -> Result<Vec<JobRow>, AppError> {
     let Some(pipeline) = &job.spec.pipeline else {
         return Ok(Vec::new());
     };
-    if !did_not_succeed(job) {
-        return Ok(Vec::new());
-    }
     let current = state
         .store
         .current_pipeline_jobs(&job.user_id, pipeline)
         .await?;
-    let mut lost = vec![job.id.clone()];
+    let unsuccessful: HashMap<_, _> = state
+        .store
+        .pipeline_jobs(&job.user_id, pipeline)
+        .await?
+        .into_iter()
+        .filter(did_not_succeed)
+        .map(|j| (j.id, j.spec.name))
+        .collect();
+    let mut lost = HashSet::from([&job.spec.name]);
+    let mut retrying = HashSet::new();
     let mut out: Vec<JobRow> = Vec::new();
     loop {
         let before = out.len();
         for d in &current {
-            let waits = d.spec.after_policy == AfterPolicy::Succeeded
-                && d.spec.after.iter().any(|a| lost.contains(a));
             // One on hold is its owner's to release: the queue leaves it be, and so does this.
             let down = (d.state == JobState::Queued && !d.held)
                 || (d.state == JobState::Failed && d.reason == reason::DEPENDENCY_FAILED);
-            if waits && down && !lost.contains(&d.id) {
-                lost.push(d.id.clone());
+            if !down || d.spec.after_policy != AfterPolicy::Succeeded || lost.contains(&d.spec.name)
+            {
+                continue;
+            }
+            if d.spec.after.iter().any(|id| {
+                retrying.contains(id)
+                    || unsuccessful.get(id).is_some_and(|name| lost.contains(name))
+            }) {
+                lost.insert(&d.spec.name);
+                retrying.insert(&d.id);
                 out.push(d.clone());
             }
         }

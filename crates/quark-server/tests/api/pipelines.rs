@@ -523,19 +523,14 @@ async fn a_stage_stopped_and_started_again_brings_back_what_waited() {
     }
 }
 
-/// A stage that waits for two others is run again only when neither is down, and says so.
-#[tokio::test]
-async fn a_stage_that_waits_for_two_runs_again_when_both_can() {
-    let s = Server::start().await;
-    let ada = s.setup().await;
-    let grace = s.user(&ada, "grace", "member").await;
+async fn apply_join(s: &Server, grace: &Session) -> (String, String, String) {
     let job_spec = |name: &str, after: Value| {
         json!({"name": name, "image": "registry.example.com/team/work:1",
                "resources": {"cpu": "1", "memory": "1Gi"}, "after": after})
     };
     let r = s
         .post("/api/v1/apply")
-        .session(&grace)
+        .session(grace)
         .json(json!({"pipeline": "exp", "jobs": [
             job_spec("left", json!([])),
             job_spec("right", json!([])),
@@ -544,9 +539,18 @@ async fn a_stage_that_waits_for_two_runs_again_when_both_can() {
         .send()
         .await;
     assert_eq!(r.status, 201, "{}", r.text());
-    let (_, at_first) = read(&s, &grace, "exp").await;
+    let (_, at_first) = read(s, grace, "exp").await;
     let id = |name: &str| holder(&at_first, name);
-    let (left, right, join) = (id("left"), id("right"), id("join"));
+    (id("left"), id("right"), id("join"))
+}
+
+/// A stage that waits for two others is run again only when neither is down, and says so.
+#[tokio::test]
+async fn a_stage_that_waits_for_two_runs_again_when_both_can() {
+    let s = Server::start().await;
+    let ada = s.setup().await;
+    let grace = s.user(&ada, "grace", "member").await;
+    let (left, right, join) = apply_join(&s, &grace).await;
     finish(&s, &left, 1).await;
     finish(&s, &right, 1).await;
     s.settle().await;
@@ -586,6 +590,171 @@ async fn a_stage_that_waits_for_two_runs_again_when_both_can() {
     }
     let (state, jobs) = read(&s, &grace, "exp").await;
     assert_eq!(state, "succeeded", "{jobs:?}");
+}
+
+#[tokio::test]
+async fn a_join_skipped_on_both_sides_recovers_from_an_older_failure() {
+    let s = Server::start().await;
+    let ada = s.setup().await;
+    let grace = s.user(&ada, "grace", "member").await;
+    let (left, right, join) = apply_join(&s, &grace).await;
+    finish(&s, &left, 1).await;
+    finish(&s, &right, 1).await;
+    s.settle().await;
+    assert_eq!(job(&s, &grace, &join).await["reason"], "dependency_failed");
+
+    // Each retry leaves join behind because the other side is still down.
+    let left2 = id_of(&retry(&s, &grace, &left).await);
+    finish(&s, &left2, 1).await;
+    let right2 = id_of(&retry(&s, &grace, &right).await);
+    assert_eq!(holder(&read(&s, &grace, "exp").await.1, "join"), join);
+
+    let left3 = id_of(&retry(&s, &grace, &left2).await);
+    let (_, jobs) = read(&s, &grace, "exp").await;
+    let join2 = holder(&jobs, "join");
+    assert_ne!(join2, join);
+    assert_eq!(
+        job(&s, &grace, &join2).await["spec"]["after"],
+        json!([left3, right2])
+    );
+}
+
+async fn set_held(s: &Server, who: &Session, id: &str, held: bool) {
+    let r = s
+        .req(Method::PATCH, &format!("/api/v1/jobs/{id}"))
+        .session(who)
+        .json(json!({"held": held}))
+        .send()
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(r.json()["held"] == true, held);
+}
+
+/// Run prep and train again while score stays on hold, still waiting for the first train.
+async fn chain_with_score_on_hold(s: &Server, grace: &Session) -> (String, String, String) {
+    let r = s
+        .post("/api/v1/apply")
+        .session(grace)
+        .json(chain("exp"))
+        .send()
+        .await;
+    assert_eq!(r.status, 201, "{}", r.text());
+    let (_, first) = read(s, grace, "exp").await;
+    let (prep, train, score) = (
+        holder(&first, "prep"),
+        holder(&first, "train"),
+        holder(&first, "score"),
+    );
+    set_held(s, grace, &score, true).await;
+    finish(s, &prep, 1).await;
+    s.settle().await;
+    assert_eq!(job(s, grace, &train).await["reason"], "dependency_failed");
+    let prep2 = id_of(&retry(s, grace, &prep).await);
+    let (_, jobs) = read(s, grace, "exp").await;
+    let train2 = holder(&jobs, "train");
+    assert_ne!(train2, train);
+    assert_eq!(holder(&jobs, "score"), score);
+    assert_eq!(job(s, grace, &score).await["spec"]["after"], json!([train]));
+    (prep2, train2, score)
+}
+
+#[tokio::test]
+async fn a_chain_recovers_when_score_waited_for_train_two_retries_ago() {
+    let s = Server::start().await;
+    let ada = s.setup().await;
+    let grace = s.user(&ada, "grace", "member").await;
+    let (prep2, train2, score) = chain_with_score_on_hold(&s, &grace).await;
+    finish(&s, &prep2, 1).await;
+    s.settle().await;
+    let prep3 = id_of(&retry(&s, &grace, &prep2).await);
+    let (_, jobs) = read(&s, &grace, "exp").await;
+    let train3 = holder(&jobs, "train");
+    assert_ne!(train3, train2);
+    finish(&s, &prep3, 1).await;
+    set_held(&s, &grace, &score, false).await;
+    s.settle().await;
+    assert_eq!(job(&s, &grace, &score).await["reason"], "dependency_failed");
+
+    let prep4 = id_of(&retry(&s, &grace, &prep3).await);
+    let (_, jobs) = read(&s, &grace, "exp").await;
+    let (train4, score2) = (holder(&jobs, "train"), holder(&jobs, "score"));
+    assert_ne!(train4, train3);
+    assert_ne!(score2, score);
+    assert_eq!(
+        job(&s, &grace, &train4).await["spec"]["after"],
+        json!([prep4])
+    );
+    assert_eq!(
+        job(&s, &grace, &score2).await["spec"]["after"],
+        json!([train4])
+    );
+}
+
+#[tokio::test]
+async fn retrying_twice_recovers_a_queued_dependent_only_once() {
+    let s = Server::start().await;
+    let ada = s.setup().await;
+    let grace = s.user(&ada, "grace", "member").await;
+    let (prep2, train2, score) = chain_with_score_on_hold(&s, &grace).await;
+    finish(&s, &prep2, 0).await;
+    finish(&s, &train2, 1).await;
+    set_held(&s, &grace, &score, false).await;
+
+    // Before the queue sees the old failure, score is queued but cannot succeed.
+    let train3 = id_of(&retry(&s, &grace, &train2).await);
+    let (_, jobs) = read(&s, &grace, "exp").await;
+    let score2 = holder(&jobs, "score");
+    assert_ne!(score2, score);
+    let queued = job(&s, &grace, &score2).await;
+    assert_eq!(queued["state"], "queued");
+    assert_eq!(queued["spec"]["after"], json!([train3]));
+
+    // Its new dependency is still viable, even when another job takes that stage.
+    let train4 = id_of(&retry(&s, &grace, &train3).await);
+    let (_, jobs) = read(&s, &grace, "exp").await;
+    assert_eq!(holder(&jobs, "train"), train4);
+    assert_eq!(holder(&jobs, "score"), score2);
+}
+
+#[tokio::test]
+async fn a_held_dependent_waits_until_released_even_across_retries() {
+    let s = Server::start().await;
+    let ada = s.setup().await;
+    let grace = s.user(&ada, "grace", "member").await;
+    let (prep2, train2, score) = chain_with_score_on_hold(&s, &grace).await;
+    finish(&s, &prep2, 0).await;
+    finish(&s, &train2, 1).await;
+    let train3 = id_of(&retry(&s, &grace, &train2).await);
+    finish(&s, &train3, 0).await;
+    let (_, jobs) = read(&s, &grace, "exp").await;
+    assert_eq!(holder(&jobs, "score"), score);
+    assert_eq!(job(&s, &grace, &score).await["held"], true);
+
+    // After release it still waits for the failed first train. A new job waiting for the
+    // successful third train has no such problem.
+    set_held(&s, &grace, &score, false).await;
+    s.settle().await;
+    assert_eq!(job(&s, &grace, &score).await["reason"], "dependency_failed");
+    assert_eq!(job(&s, &grace, &train3).await["state"], "succeeded");
+    let mut report = stages("exp", "report")["jobs"][1].clone();
+    report["pipeline"] = json!("exp");
+    report["after"] = json!([train3]);
+    let r = s
+        .post("/api/v1/jobs")
+        .session(&grace)
+        .json(report)
+        .send()
+        .await;
+    assert_eq!(r.status, 201, "{}", r.text());
+    let train4 = id_of(&retry(&s, &grace, &train3).await);
+    let (_, jobs) = read(&s, &grace, "exp").await;
+    assert_eq!(holder(&jobs, "report"), id_of(&r.json()));
+    let score2 = holder(&jobs, "score");
+    assert_ne!(score2, score);
+    assert_eq!(
+        job(&s, &grace, &score2).await["spec"]["after"],
+        json!([train4])
+    );
 }
 
 #[tokio::test]
