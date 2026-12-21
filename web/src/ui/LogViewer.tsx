@@ -28,7 +28,8 @@ interface Parsed {
 }
 
 const TIME = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d))\s/;
-const WORKER = /^(\[w\d+\])\s/;
+// A job's worker (`[w1]`) or a service's replica (`[r0]`).
+const WORKER = /^(\[[wr]\d+\])\s/;
 
 /**
  * Splits the server's prefixes off a line. The server writes the worker first and the time after

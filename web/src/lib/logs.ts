@@ -2,7 +2,7 @@
 // open until the job ends); a finished job's log is read once. Lines arriving in a burst are
 // batched into one render per frame, and a very long log keeps its newest lines.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { isAbort, streamLines } from "../api/client.ts";
+import { isAbort, streamLines, type RequestOptions } from "../api/client.ts";
 import { jobLogsRequest } from "../api/endpoints.ts";
 
 export const MAX_LINES = 50_000;
@@ -29,6 +29,14 @@ export function appendCapped(prev: string[], batch: string[], max = MAX_LINES, k
 }
 
 export function useLogStream(jobId: string, opts: { follow: boolean; attempt?: number; worker?: number; timestamps?: boolean }): LogStream {
+  return useTextStream(jobLogsRequest(jobId, { follow: opts.follow || undefined, attempt: opts.attempt, worker: opts.worker, timestamps: opts.timestamps || undefined }));
+}
+
+/**
+ * Streams any plain-text log route (a job's or a service's), the request given as its path and
+ * query. A new request (a different path or query) starts the stream again from the top.
+ */
+export function useTextStream(request: { path: string; query: RequestOptions["query"] }): LogStream {
   const [lines, setLines] = useState<string[]>([]);
   const [status, setStatus] = useState<LogStatus>("loading");
   const [error, setError] = useState<unknown>(null);
@@ -36,6 +44,7 @@ export function useLogStream(jobId: string, opts: { follow: boolean; attempt?: n
   const [attemptKey, setAttemptKey] = useState(0);
   const buffer = useRef<string[]>([]);
   const frame = useRef<number | null>(null);
+  const key = JSON.stringify(request);
 
   const flush = useCallback(() => {
     frame.current = null;
@@ -60,7 +69,7 @@ export function useLogStream(jobId: string, opts: { follow: boolean; attempt?: n
     setStatus("loading");
     setError(null);
     buffer.current = [];
-    const { path, query } = jobLogsRequest(jobId, { follow: opts.follow || undefined, attempt: opts.attempt, worker: opts.worker, timestamps: opts.timestamps || undefined });
+    const { path, query } = JSON.parse(key) as { path: string; query: RequestOptions["query"] };
     streamLines(path, {
       query,
       signal: ctl.signal,
@@ -95,7 +104,7 @@ export function useLogStream(jobId: string, opts: { follow: boolean; attempt?: n
         frame.current = null;
       }
     };
-  }, [jobId, opts.follow, opts.attempt, opts.worker, opts.timestamps, attemptKey, flush]);
+  }, [key, attemptKey, flush]);
 
   return { lines, status, error, trimmed, retry: () => setAttemptKey((k) => k + 1) };
 }

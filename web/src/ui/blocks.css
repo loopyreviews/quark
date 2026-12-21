@@ -1,0 +1,498 @@
+/* Pieces added for the resource pages: a part of the server that is switched off, a list of
+   cards that makes one clear choice, code annotated line by line, a chain of jobs in dependency
+   order, and a value that must be copied on its own line. Tokens only; both themes come from them. */
+
+/* ------------------------------------------------------------------ A part that is off */
+
+/* Not an error: no red, no retry. The plug is drawn in the soft ink, the words in the server's. */
+.part-off {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 44px 16px;
+  text-align: center;
+}
+.part-off-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  margin-bottom: 6px;
+  border-radius: 50%;
+  background: var(--tint);
+  color: var(--ink-soft);
+}
+.part-off-title {
+  font-size: 15px;
+  line-height: 20px;
+}
+.part-off-line {
+  max-width: 440px;
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 18px;
+}
+.part-off.is-compact {
+  padding: 26px 16px;
+}
+
+/* ------------------------------------------------------------------ One clear choice */
+
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.choices.is-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+.choice {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  border-radius: var(--radius-row);
+  box-shadow: inset 0 0 0 1px var(--line);
+  background: var(--card);
+  transition: box-shadow var(--dur-hover) ease;
+}
+.choice:hover:not(.is-disabled) {
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.choice.is-on {
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+.choice-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  width: 100%;
+  padding: 11px 12px;
+  border-radius: var(--radius-row);
+  text-align: left;
+}
+.choice-head:disabled {
+  cursor: not-allowed;
+}
+.choice.is-disabled .choice-head > :not(.choice-why) {
+  opacity: 0.5;
+}
+.choice-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  margin-top: 1px;
+  color: var(--ink-soft);
+}
+.choice.is-on .choice-icon {
+  color: var(--ink);
+}
+.choice-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.choice-title {
+  font-size: 13.5px;
+  line-height: 18px;
+}
+.choice-desc {
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 16px;
+}
+.choice-why {
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 16px;
+}
+.choice-radio {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 17px;
+  height: 17px;
+  margin-top: 1px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 50%;
+  transition:
+    border-color var(--dur-micro) ease,
+    background-color var(--dur-micro) ease;
+}
+.choice.is-on .choice-radio {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--on-ink);
+}
+.choice-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 12px 12px 40px;
+  animation: settle var(--dur-slide) var(--ease-out);
+}
+@media (max-width: 560px) {
+  .choice-body {
+    padding-left: 12px;
+  }
+}
+
+/* ------------------------------------------------------------------ Annotated code */
+
+.annotated {
+  min-width: 0;
+  overflow: auto;
+  border-radius: 10px;
+  background: var(--night-pane);
+  color: var(--night-ink);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 20px;
+}
+.annotated-inner {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  min-width: max-content;
+  padding: 8px 0;
+}
+.annotated-num {
+  padding: 0 12px 0 14px;
+  color: var(--night-faint);
+  text-align: right;
+  user-select: none;
+}
+.annotated-num.is-err {
+  color: var(--err-dot);
+}
+.annotated-num.is-warn {
+  color: var(--wait-dot);
+}
+.annotated-line {
+  padding-right: 16px;
+  white-space: pre;
+}
+.annotated-line.is-err {
+  background: color-mix(in srgb, var(--err-dot) 14%, transparent);
+}
+.annotated-line.is-warn {
+  background: color-mix(in srgb, var(--wait-dot) 12%, transparent);
+}
+.annotated-note {
+  grid-column: 2;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 2px 16px 6px 0;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  line-height: 18px;
+  white-space: normal;
+}
+.annotated-note.is-err {
+  color: var(--err-dot);
+}
+.annotated-note.is-warn {
+  color: var(--wait-dot);
+}
+.annotated-note .icon {
+  margin-top: 2px;
+}
+
+/* ------------------------------------------------------------------ A chain of jobs */
+
+.chain {
+  display: flex;
+  flex-direction: column;
+  padding: 8px 12px;
+}
+.chain-stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: 10px;
+}
+.chain-rail {
+  position: relative;
+  display: flex;
+  justify-content: center;
+}
+.chain-rail::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  background: var(--line-strong);
+}
+.chain-stage:first-child .chain-rail::before {
+  top: 23px;
+}
+.chain-stage:last-child .chain-rail::before {
+  bottom: calc(100% - 23px);
+}
+.chain-stage:only-child .chain-rail::before {
+  display: none;
+}
+.chain-dot {
+  position: relative;
+  margin-top: 19px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--dot, var(--ink-faint));
+  box-shadow: 0 0 0 3px var(--card);
+}
+.chain-items {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 2px 0;
+}
+
+/* ------------------------------------------------------------------ A value on its own line */
+
+/* A URL, a digest or a command that must be copied whole: its own full-width line, so a phone
+   shows it entire, with its actions at the end. */
+.value-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px 4px 4px 12px;
+  border-radius: var(--radius-row);
+  background: var(--tint);
+}
+.value-line-text {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+.value-line-icon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--ink-soft);
+}
+.value-line-actions {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+}
+.value-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* ------------------------------------------------------------------ A note above a list */
+
+/* A sentence about the page as a whole, such as being at a limit. Quiet: a tinted line with a
+   status-coloured icon, never a banner. */
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 9px 12px;
+  border-radius: var(--radius-row);
+  background: var(--tint);
+  font-size: 13px;
+  line-height: 18px;
+}
+.notice-icon {
+  display: inline-flex;
+  flex: none;
+  margin-top: 2px;
+  color: var(--ink-soft);
+}
+.notice.is-wait .notice-icon {
+  color: var(--wait);
+}
+.notice-body {
+  min-width: 0;
+  flex: 1;
+}
+.notice-action {
+  flex: none;
+  margin: -3px -4px -3px 0;
+}
+
+/* ------------------------------------------------------------------ People picked for access */
+
+.person-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.person-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 2px 0 5px;
+  border-radius: 999px;
+  background: var(--tint);
+  font-size: 13px;
+}
+.person-chip .icon-btn {
+  width: 22px;
+  height: 22px;
+}
+
+/* ------------------------------------------------------------------ A link inside a sentence */
+
+.link {
+  text-decoration: underline;
+  text-decoration-color: var(--ink-faint);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  transition: text-decoration-color var(--dur-hover) ease;
+}
+.link:hover {
+  text-decoration-color: currentColor;
+}
+
+/* ------------------------------------------------------------------ A row's leading icon */
+
+/* For rows of things that have no avatar or state: a key, a disk, a plug. */
+.row-icon {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: var(--tint);
+  color: var(--ink-soft);
+}
+
+/* ------------------------------------------------------------------ Planned items and their cost */
+
+.plan-items {
+  display: flex;
+  flex-direction: column;
+  margin: 0 -4px;
+}
+.plan-items li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 10px;
+  padding: 6px 4px;
+  border-top: 1px solid var(--line);
+}
+.plan-items li:first-child {
+  border-top: 0;
+}
+.plan-item-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plan-items li.is-bad .plan-item-name {
+  color: var(--err);
+}
+.plan-item-cost {
+  font-size: 13px;
+  text-align: right;
+}
+.plan-item-line {
+  grid-column: 1 / -1;
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* ------------------------------------------------------------------ A form's last line */
+
+/* An option that changes what the main action does, on the left; the actions on the right. */
+.form-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+.form-foot-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+.form-foot-actions {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.error-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* ------------------------------------------------------------------ Groups of check rows */
+
+.check-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.check-group > .stat-label {
+  margin-bottom: 4px;
+}
+.check-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+.check-line > .check {
+  flex: 1;
+  min-width: 0;
+}
+
+/* ------------------------------------------------------------------ Permissions a token needs */
+
+.permission-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: var(--radius-row);
+  background: var(--tint);
+}
+.permission-list ul {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.permission-list li {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-size: 13px;
+  line-height: 18px;
+}
+.permission-list li > .icon {
+  flex: none;
+  margin-top: 3px;
+  color: var(--ink-soft);
+}
+.permission-list b {
+  font-weight: 500;
+}

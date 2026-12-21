@@ -17,7 +17,7 @@ export type EstimateState =
  * Estimates `spec` after it has stayed the same for `delay` ms. A null spec (the form has an
  * error) clears nothing: the last answer stays, marked stale by the caller.
  */
-export function useEstimate(spec: JobSpec | null, fetcher: (spec: JobSpec, signal: AbortSignal) => Promise<Estimate>, delay = ESTIMATE_DELAY): EstimateState {
+export function useEstimate<S = JobSpec>(spec: S | null, fetcher: (spec: S, signal: AbortSignal) => Promise<Estimate>, delay = ESTIMATE_DELAY): EstimateState {
   const [state, setState] = useState<EstimateState>({ status: "idle" });
   const last = useRef<Estimate | null>(null);
   const key = spec ? JSON.stringify(spec) : null;
@@ -31,7 +31,7 @@ export function useEstimate(spec: JobSpec | null, fetcher: (spec: JobSpec, signa
     const ctl = new AbortController();
     const timer = window.setTimeout(() => {
       setState({ status: "loading", last: last.current });
-      fetch.current(JSON.parse(key) as JobSpec, ctl.signal).then(
+      fetch.current(JSON.parse(key) as S, ctl.signal).then(
         (estimate) => {
           if (!ctl.signal.aborted) {
             last.current = estimate;

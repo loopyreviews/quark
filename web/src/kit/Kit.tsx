@@ -19,6 +19,7 @@ import { Meter } from "../ui/Meter.tsx";
 import { Menu, MenuHeading, MenuOption, MenuRow, MenuSeparator, Modal, Submenu, Tooltip, useMenu, useToast } from "../ui/overlay.tsx";
 import { Card, EmptyState, ErrorLine, ErrorState, Kv, Page, PageHeader, Row, Rows, RowsSkeleton, Section, SettingRow, Settings, Stat, Stats, StatsSkeleton } from "../ui/page.tsx";
 import { Elapsed, RelativeTime } from "../ui/RelativeTime.tsx";
+import { ResourceBlocks } from "./ResourceKit.tsx";
 
 function Block({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -683,6 +684,7 @@ export default function Kit() {
       <Section title="Empty, error and loading">
         <States />
       </Section>
+      <ResourceBlocks />
       <Meters />
       <Charts />
       <Logs />

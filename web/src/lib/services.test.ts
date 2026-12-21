@@ -1,0 +1,44 @@
+import { describe, expect, it } from "vitest";
+import { accessLine, exposeFor, exposureOf, hostnameError, privateUrl, publicUrl } from "./services.ts";
+
+const info = { gateway: { private_url: "https://{label}.internal.example.com", public_domains: ["example.com", "lab.example.org"] } };
+
+describe("service URLs", () => {
+  it("fills the private pattern with <service>-<owner>", () => {
+    expect(privateUrl(info, "notebook", "ada")).toBe("https://notebook-ada.internal.example.com");
+  });
+  it("has no private URL without a pattern, or for a caller who is not signed in", () => {
+    expect(privateUrl({ gateway: { private_url: "", public_domains: [] } }, "a", "b")).toBeNull();
+    expect(privateUrl({ gateway: { private_url: "https://gw.example.com", public_domains: [] } }, "a", "b")).toBeNull();
+  });
+  it("publishes under the first domain unless a hostname is chosen", () => {
+    expect(publicUrl(info, "demo", "ada")).toBe("https://demo-ada.example.com");
+    expect(publicUrl(info, "demo", "ada", " Demo.Lab.Example.org ")).toBe("https://demo.lab.example.org");
+    expect(publicUrl({ gateway: { private_url: "", public_domains: [] } }, "demo", "ada")).toBeNull();
+  });
+  it("checks a hostname is under a domain", () => {
+    expect(hostnameError("", info.gateway.public_domains)).toBeNull();
+    expect(hostnameError("demo.example.com", info.gateway.public_domains)).toBeNull();
+    expect(hostnameError("example.com", info.gateway.public_domains)).toBeNull();
+    expect(hostnameError("demo.example.net", info.gateway.public_domains)).toBe("It must be under example.com or lab.example.org.");
+    expect(hostnameError("notexample.com", info.gateway.public_domains)).not.toBeNull();
+    expect(hostnameError("bad host", info.gateway.public_domains)).toMatch(/hostname like/);
+  });
+});
+
+describe("exposure", () => {
+  it("round-trips each choice", () => {
+    for (const k of ["private", "quark", "password", "open"] as const) {
+      expect(exposureOf(exposeFor(k, { secret: "pw" }))).toBe(k);
+    }
+  });
+  it("sends people only when there are some", () => {
+    expect(exposeFor("quark", {})).toEqual({ public: true, access: { mode: "quark" } });
+    expect(exposeFor("quark", { users: ["grace"], hostname: "Demo.example.com" })).toEqual({ public: true, hostname: "demo.example.com", access: { mode: "quark", users: ["grace"] } });
+  });
+  it("names the secret, never a value", () => {
+    expect(accessLine({ public: true, access: { mode: "password", secret: "labeling-password" } }, "ada")).toContain("labeling-password");
+    expect(accessLine({ public: true, access: { mode: "quark", users: ["grace"] } }, "ada")).toBe("Public behind Quark sign-in, for ada, grace.");
+    expect(accessLine(undefined, "ada")).toMatch(/^Private/);
+  });
+});
