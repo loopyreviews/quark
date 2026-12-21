@@ -33,7 +33,7 @@ jobs:                            # each a job spec: quark explain job-spec
     volumes: [{name: moons, path: /data}]
 services: []                     # each a service spec: quark explain service-spec
 dashboards: []                   # {name, title, target, charts}: quark-metrics
-controls: []                     # {name, jobs, services, actions, expose, ttl}: quark-services
+controls: []                     # {name, title, jobs, services, actions, expose, ttl}: quark-services
 ```
 
 Stages hand data to each other through a volume: the first mount creates it, later ones
@@ -67,8 +67,9 @@ usually far lower: say both numbers.
 When the person asks for "the best compute units" or "the distribution", answer with numbers:
 
 1. **Measure how the program scales**: time a short run locally with 1, 2, 4 and 8 processes.
-   Cost per run is time × cores; the best shape is the knee, where one more core stops buying
-   proportionally less time. The example measured 1 → 4 processes at 3.5× the speed for 13%
+   Cost per run is time × cores. The best shape is the knee: the last doubling of cores that
+   still nearly halves the time. Where that is depends on the machine and is a judgement call;
+   say how you chose. The example measured 1 → 4 processes at 3.5× the speed for 13%
    more core-seconds, and 8 at 5.4× for 50% more: 4 cores. With the example, use a scratch
    `DATA_DIR`, run `prepare` once, and delete `$DATA_DIR/checkpoints` before each timed run
    (otherwise it resumes, or exits 2 because `STEPS` changed); set `PROCS` and a small `STEPS`.
@@ -80,7 +81,8 @@ When the person asks for "the best compute units" or "the distribution", answer 
    waits in the queue may finish later. If the server cannot estimate, work the rate out
    yourself from `quark settings get --json` `.cu`: in mode `max` a worker's rate per hour is
    the largest of cores × `cpu_core`, GiB × `memory_gib` and GPUs × `gpu`, and its worst case is
-   rate × `max_runtime` in hours. Say the figures are yours, not Quark's.
+   rate × `max_runtime` in hours. If the dry run is missing too, build the whole plan that way
+   (per stage, retries included). Say the figures are yours, not Quark's.
 3. **Report the distribution**: the per-stage table from the dry-run plan (stage, shape, rate,
    worst case), the total worst case, the expected real spend from your timing, and what remains
    in the person's week and month.
@@ -129,7 +131,7 @@ the dashboard, and say what it costs; drop it and the `restart` action otherwise
    per build: `quark image push ada/moons:1 --from moons.tar`. If the architecture cannot be
    read, build for both `linux/arm64` and `linux/amd64`.
 4. **Create the control page's password** without it ever appearing in a command or your
-   output (`quark-services`):
+   output (`quark-services`). Any file only the person can read will do:
 
    ```sh
    mkdir -p ~/.config/quark && (umask 077; openssl rand -base64 18 > ~/.config/quark/moons-control.password)

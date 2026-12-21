@@ -25,7 +25,9 @@ docker buildx build --platform linux/arm64,linux/amd64 -t train:1 \
     --output type=oci,dest=train.tar .                                        # any, or both
 ```
 
-`podman save --format oci-archive` and OCI layout directories work too.
+`podman save --format oci-archive` and OCI layout directories work too. If buildx refuses a
+multi-platform OCI export with the default builder, make one that can:
+`docker buildx create --name multi --driver docker-container --use`, then build again.
 
 `quark image push` reads the nodes first to refuse an image none can run. If the nodes cannot be
 read (`quark node list` fails), build for both architectures and push with `--force`, which skips

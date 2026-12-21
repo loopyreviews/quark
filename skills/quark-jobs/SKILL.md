@@ -71,6 +71,10 @@ quark job submit -f train.yaml --dry-run --json        # the estimate, nothing c
 
 Exit 0 means accepted. Keep `.id` from the JSON and use it from then on.
 
+`--arg X` (repeat it) passes arguments to the image's own entrypoint; a command after `--`
+replaces the entrypoint. For an image whose entrypoint is the program, like the pipelines
+example's `python /app/train.py`, use `--arg train` (in a file, `args: [train]`), not `-- train`.
+
 - **Priority.** `low` for sweeps and background work, `normal` by default, `high` when the
   person asks for it or is waiting on the result, `urgent` only when they ask and their policy
   allows (`max_priority`). A job above the policy is refused with exit 3.

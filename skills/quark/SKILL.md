@@ -26,8 +26,9 @@ quark whoami --json    # .user.username, .user.policy (limits), .usage.week / .m
 - Remember the username: images are `<username>/<name>:<tag>` and names in skills use `ada`.
 - Read what the server offers before planning: `.server.features.metrics` (false: no metrics
   and no dashboards), `.server.features.public_services`, and `.server.gateway.private_url`
-  (empty: services and control pages get no URL to send). Tell the person up front what this
-  server cannot do instead of discovering it halfway.
+  (empty: services and control pages get no URL to send). Then `quark queue --json`: exit 6
+  with "There is no route" means this server cannot run workloads at all. Tell the person up
+  front what this server cannot do instead of discovering it halfway.
 
 ## Every task follows the same loop
 

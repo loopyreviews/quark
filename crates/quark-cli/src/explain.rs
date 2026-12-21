@@ -135,9 +135,10 @@ JSON), or both: flags override the file. Maps (env, labels) merge; lists replace
   runtime                    --runtime       container (default) or native.
   node / pool                --node, --pool  Pin to a node or a pool.
   working_dir                --working-dir
-  volumes                    --volume NAME:/path[:SIZE]
+  volumes                    --volume NAME:/path[:SIZE][:ro]
                                              A named volume of yours; created on first use and
                                              kept after the job, so pipeline stages can share it.
+                                             In a file: {name, path, size, read_only}.
   labels                     --label K=V
   metrics                    --metrics-port, --metrics-path, --metrics-interval
                                              A Prometheus endpoint Quark scrapes.
