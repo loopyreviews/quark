@@ -86,6 +86,7 @@ const SLOT_PATHS: &[(&str, &str, &str)] = &[
     ("/api/v1/dashboards", "dashboards", "dashboards"),
     ("/api/v1/integrations", "integrations", "integrations"),
     ("/api/v1/controls", "controls", "control pages"),
+    ("/gateway", "gateway", "the gateway"),
     ("/metrics", "metrics", "metrics"),
     ("/internal", "metrics", "metrics"),
     ("/grafana", "metrics", "Grafana"),
