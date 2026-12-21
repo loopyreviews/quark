@@ -22,6 +22,21 @@ fn path(name: &str) -> String {
 /// duplicate names and dependency cycles. Fields are prefixed with their place in the manifest.
 pub fn check_manifest(m: &Manifest) -> Vec<Violation> {
     let mut out = m.validate();
+    // In a manifest, `after` names a job of the same manifest or an existing job by id.
+    let names: std::collections::BTreeSet<&str> = m.jobs.iter().map(|j| j.name.as_str()).collect();
+    for (i, j) in m.jobs.iter().enumerate() {
+        for (k, a) in j.after.iter().enumerate() {
+            if !names.contains(a.as_str())
+                && !quark_model::ids::is_id(quark_model::ids::IdKind::Job, a)
+            {
+                out.push(Violation::new(
+                    format!("jobs[{i}].after[{k}]"),
+                    "unknown_job",
+                    format!("\"{a}\" is neither a job in this manifest nor a job id (j-...)."),
+                ));
+            }
+        }
+    }
     for (i, j) in m.jobs.iter().enumerate() {
         out.extend(
             j.validate()

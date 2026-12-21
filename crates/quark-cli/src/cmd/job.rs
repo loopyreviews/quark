@@ -67,6 +67,14 @@ pub fn run(ctx: &Ctx, cmd: JobSub) -> Result<i32> {
         JobSub::Retry(a) => {
             let c = ctx.authed()?;
             let id = resolve_job(&c, &a.job)?;
+            if a.dry_run {
+                // A retry submits the same spec again, so its estimate is the spec's estimate.
+                let job: Job = parse(&c.get(&job_path(&id))?)?;
+                let body = serde_json::to_value(&job.spec)
+                    .map_err(|e| CliError::local(format!("Could not encode the spec: {e}.")))?;
+                let v = c.send(Call::post("/jobs").query("dry_run", "true").json(body))?;
+                return report_estimate(ctx, &v);
+            }
             let key = idempotency_key(a.write.idempotency_key.as_deref())?;
             let v = c.send(
                 Call::post(format!("{}/retry", job_path(&id)))
@@ -244,8 +252,11 @@ pub fn estimate(ctx: &Ctx, a: EstimateArgs) -> Result<i32> {
         let v = c.send(Call::post("/estimate").json(to_value(&s)?))?;
         return report_estimate(ctx, &v);
     }
-    // Build every shape first, so a typo in the last one fails before any request.
-    let mut shapes = Vec::new();
+    // Build every shape first, so a typo in the last one fails before any request. The shape as
+    // given comes first, with no changes, so every other row has something to compare with.
+    let mut first = spec::job_from_value(base.clone())?;
+    first.after = resolve_jobs(&c, &first.after)?;
+    let mut shapes = vec![(Map::new(), first)];
     for shape in &a.compare {
         let mut m = base.clone();
         let applied = spec::apply_shape(&mut m, shape)?;

@@ -69,10 +69,12 @@ pub fn run(ctx: &Ctx, cmd: ServiceSub) -> Result<i32> {
         ServiceSub::Update(a) => update(ctx, a),
         ServiceSub::Scale(a) => {
             let c = ctx.authed()?;
-            let v = c.send(
-                Call::new(Method::PATCH, path(&a.service)).json(json!({"replicas": a.replicas})),
-            )?;
-            show(ctx, &v, render::service)
+            let current: Service = parse(&c.get(&path(&a.service))?)?;
+            let patch = ServicePatch {
+                replicas: Some(a.replicas),
+                ..Default::default()
+            };
+            send_patch(ctx, &c, &current, patch, a.dry_run)
         }
         ServiceSub::Stop(a) => action(ctx, &a.service, "stop"),
         ServiceSub::Start(a) => action(ctx, &a.service, "start"),

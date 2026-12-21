@@ -265,17 +265,13 @@ impl Client {
         } else {
             format!("/{path}")
         };
-        let absolute = [
-            "/api/",
-            "/v2/",
-            "/healthz",
-            "/readyz",
-            "/grafana/",
-            "/internal/",
-            "/metrics",
-        ]
-        .iter()
-        .any(|p| path.starts_with(p) || path == p.trim_end_matches('/'));
+        // Routes outside the API: the registry, health checks, Grafana, and the server's own
+        // Prometheus endpoint (exactly /metrics: /metrics/query is an API route).
+        let absolute = ["/api/", "/v2/", "/healthz", "/readyz", "/grafana/"]
+            .iter()
+            .any(|p| path.starts_with(p) || path == p.trim_end_matches('/'))
+            || path == "/metrics"
+            || path.starts_with("/metrics?");
         if absolute {
             format!("{}{path}", self.base)
         } else {
@@ -652,6 +648,8 @@ mod tests {
         assert_eq!(c.url("/jobs"), "http://h:1/api/v1/jobs");
         assert_eq!(c.url("jobs"), "http://h:1/api/v1/jobs");
         assert_eq!(c.url("/healthz"), "http://h:1/healthz");
+        assert_eq!(c.url("/metrics"), "http://h:1/metrics");
+        assert_eq!(c.url("/metrics/query"), "http://h:1/api/v1/metrics/query");
         assert_eq!(c.url("/v2/"), "http://h:1/v2/");
         assert_eq!(c.url("/api/v1/info"), "http://h:1/api/v1/info");
     }

@@ -26,6 +26,7 @@ mod cmd;
 pub mod config;
 pub mod error;
 pub mod explain;
+mod help;
 pub mod input;
 pub mod output;
 pub mod push;
@@ -33,7 +34,6 @@ pub mod render;
 pub mod skills;
 pub mod spec;
 
-use clap::Parser;
 use clap::error::ErrorKind;
 
 use crate::cli::{Cli, Global};
@@ -106,7 +106,11 @@ fn wants_json(args: &[OsString]) -> bool {
 
 /// Runs the command line and returns the exit status.
 pub fn main_with_args(args: Vec<OsString>) -> i32 {
-    let cli = match Cli::try_parse_from(&args) {
+    // Parse with the full command tree, help table included, so --help shows all of it.
+    let cli = match cli::command()
+        .try_get_matches_from(&args)
+        .and_then(|m| <Cli as clap::FromArgMatches>::from_arg_matches(&m))
+    {
         Ok(cli) => cli,
         Err(e) => return parse_error(e, &args),
     };

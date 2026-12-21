@@ -118,7 +118,7 @@ JSON), or both: flags override the file. Maps (env, labels) merge; lists replace
   command                    -- CMD ARGS...  Replaces the image's entrypoint.
   args                       --arg           Replaces the image's default arguments.
   env                        --env K=V       Also --env-file FILE (KEY=VALUE lines).
-  secrets                    --secret NAME[=ENV]
+  secrets                    --secret NAME[:ENV]
                                              One of your secrets as an environment variable.
   resources.cpu   required   --cpu           Per worker: 4, 0.5 or 500m.
   resources.memory required  --memory        Per worker: 16Gi, 512Mi.
@@ -170,7 +170,7 @@ A service is long-running HTTP behind Quark's gateway. Flags, a file (-f), or bo
   image       required  --image
   port        required  --port       The port the container serves HTTP on.
   command / args        -- CMD..., --arg
-  env, secrets          --env, --env-file, --secret NAME[=ENV]
+  env, secrets          --env, --env-file, --secret NAME[:ENV]
   resources   required  --cpu, --memory, --gpu   Per replica.
   replicas              --replicas   Default 1.
   persistent            --persistent Keep until deleted (needs the persistent_services
@@ -293,7 +293,7 @@ EXIT CODES AND ERRORS
   0    It worked. For submit, the job was accepted; that is not the job succeeding.
   1    The thing asked about failed: a waited-on job ended badly, a check failed.
   2    The command line or a spec is wrong (invalid_request, validation_failed,
-       unschedulable, ambiguous_name). Fix the input; retrying will not help.
+       unschedulable). Fix the input; retrying will not help.
   3    Not allowed by role or policy (forbidden, policy_denied). Ask an admin; do not look
        for a way round.
   4    The server could not be reached or failed (unavailable, internal, outcome_unknown).
@@ -351,8 +351,8 @@ document as YAML and -o name prints ids. Notes and progress go to stderr.
 Lists: off a terminal, list commands page through everything; --limit N caps them and
 --cursor continues from a next_cursor.
 
-Names: jobs may be named by id or name. A name several jobs share is refused with their ids
-(exit 2, code ambiguous_name); use an id.
+Names: jobs may be named by id or name. A name several jobs share is refused (exit 2, code
+invalid_request) with one violation per job, code ambiguous_name, giving its id; use an id.
 
 Writes: every creating command sends an Idempotency-Key and reuses it on its own retries, so a
 retry never creates twice. Pass --idempotency-key to make a whole command safe to repeat.
@@ -419,7 +419,7 @@ Workloads expose Prometheus metrics with metrics.port/path in their spec (--metr
 Quark scrapes them and labels each series with the workload. Queries are confined to what you
 may see.
 
-  quark metrics query 'rate(steps_total[5m])' --job train --since 1h
+  quark metrics query 'rate(steps_total[5m])' --since 1h
   quark dashboard create --name train --job train \\
       --chart 'title=Loss;query=loss{job=\"train\"};kind=line'
   quark dashboard url train --embed
@@ -449,8 +449,9 @@ A sweep that runs after a shared preparation step: write a manifest (quark expla
 then quark apply -f sweep.yaml --dry-run, and quark apply -f sweep.yaml --wait.
 
 A temporary demo with a password:
-  printf '%s' \"$PASSWORD\" | quark service create --name demo --image ada/demo:1 --port 8080 \\
-      --cpu 1 --memory 1Gi --ttl 2h --public --access password --password-stdin --wait
+  printf '%s' \"$PASSWORD\" | quark secret set demo-password
+  quark service create --name demo --image ada/demo:1 --port 8080 --cpu 1 --memory 1Gi \\
+      --ttl 2h --public --access password --password-secret demo-password --wait
   quark service url demo
 
 In scripts and agents: use --json, check the exit code (quark explain exit-codes), pass

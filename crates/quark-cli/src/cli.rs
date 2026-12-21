@@ -696,6 +696,9 @@ pub struct JobCancelArgs {
 #[command(after_help = "Examples:\n  quark job retry j-4kz7n2qf8m\n  quark job retry train --wait")]
 pub struct JobRetryArgs {
     pub job: String,
+    /// Estimate the new attempt without submitting it.
+    #[arg(long, conflicts_with = "wait")]
+    pub dry_run: bool,
     /// Wait for the new job to finish; exit 1 if it fails.
     #[arg(long)]
     pub wait: bool,
@@ -1028,6 +1031,9 @@ pub struct ServiceUpdateArgs {
 pub struct ServiceScaleArgs {
     pub service: String,
     pub replicas: u32,
+    /// Show the change and its estimate without making it.
+    #[arg(long)]
+    pub dry_run: bool,
 }
 
 /// Push a temporary service's expiry this far from now.
@@ -2186,7 +2192,7 @@ pub fn check_job_states(states: &[String]) -> Result<(), String> {
 /// The clap command, for help rendering, completions and tests.
 pub fn command() -> clap::Command {
     use clap::CommandFactory;
-    Cli::command()
+    crate::help::apply(Cli::command())
 }
 
 /// The exit-code table printed in help and by `quark explain exit-codes`.
