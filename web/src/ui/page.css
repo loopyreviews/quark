@@ -516,6 +516,7 @@ button.row:hover,
 }
 .stat-value .soft {
   font-size: 14px;
+  line-height: 1;
   letter-spacing: -0.005em;
 }
 @media (max-width: 760px) {

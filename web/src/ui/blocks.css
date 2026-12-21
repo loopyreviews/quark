@@ -566,9 +566,12 @@
 
 /* A stat's unit ("CU"), set smaller and soft but kept on the value's line, also on a phone, where
    a stat's aside (.soft) moves under the value. */
+/* Smaller than the figure beside it, so it takes its own line height: with the figure's, its
+   box hangs below the line and the tile grows 3px past its skeleton. */
 .stat-unit {
   color: var(--ink-soft);
   font-size: 14px;
+  line-height: 1;
   letter-spacing: -0.005em;
 }
 
