@@ -40,17 +40,59 @@
   border-radius: 8px;
   color: var(--ink);
 }
-.lockup,
-.mark {
+/* Brand artwork is sized by height alone; each SVG keeps its own proportions (brand/README.md). */
+.brand-art {
   display: inline-block;
   flex-shrink: 0;
-  color: inherit;
 }
-.lockup svg,
-.mark svg {
+.brand-art svg {
   display: block;
   width: auto;
   height: 100%;
+}
+/* The star is always white. A bare star or lockup belongs on night, never on a light ground. */
+.mark,
+.logo-night {
+  color: #fff;
+}
+
+/* On a light ground: the icon (the star on its night tile, as tall as the word's ink and centred
+   on it, as the star is in the lockup) and the wordmark in ink beside it. On night: the lockup. */
+.logo {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.logo-light {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--logo-h) * 0.2);
+  height: 100%;
+}
+.logo-icon,
+.logo-word,
+.logo-night {
+  height: 100%;
+}
+.logo-word {
+  color: var(--ink);
+}
+.logo-night {
+  display: none;
+}
+:root[data-theme="dark"] .logo-light {
+  display: none;
+}
+:root[data-theme="dark"] .logo-night {
+  display: inline-block;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .logo-light {
+    display: none;
+  }
+  :root:not([data-theme="light"]) .logo-night {
+    display: inline-block;
+  }
 }
 
 /* The palette trigger reads as a search field: the page's way to go anywhere. */

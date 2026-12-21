@@ -40,10 +40,12 @@ production.
 | `mock/` | The development mock API. Never part of a production build. |
 | `scripts/` | Icon generation and the screenshot tour. |
 
-The artwork comes from [`brand/`](../brand) at the repository root and is not copied here. The logo
-and mark are imported as raw SVG and inlined so they follow the theme's ink colour; the favicon,
-touch icon and link-preview image are served from `brand/` in development and copied into
-`dist/brand/` by the build.
+The artwork comes from [`brand/`](../brand) at the repository root and is not copied here;
+`src/shell/Brand.tsx` inlines it, following `brand/README.md`. The star is always white: `Logo`
+is the white lockup on the dark theme's night ground and, on a light ground, the icon (the star
+on its night tile) with the wordmark in ink. `Mark` is the bare star for night surfaces, at any
+size, using the small cut below 24 px. The favicon, touch icon and link-preview image are served
+from `brand/` in development and copied into `dist/brand/` by the build.
 
 ## Conventions
 

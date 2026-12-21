@@ -6,7 +6,7 @@ import { useTheme } from "../lib/theme.ts";
 import { linkClick, paths } from "../router.ts";
 import { Button, IconButton } from "../ui/controls.tsx";
 import { Bone, RowsSkeleton, StatsSkeleton } from "../ui/page.tsx";
-import { Lockup } from "./Brand.tsx";
+import { Logo } from "./Brand.tsx";
 import { navGroups } from "./Shell.tsx";
 
 /** Sets the tab's title to "Page · Quark" while the page is shown. */
@@ -24,7 +24,7 @@ export function Standalone({ children }: { children: ReactNode }) {
       <div className="standalone-corner">
         <IconButton icon={theme === "dark" ? "sun" : "moon"} label={theme === "dark" ? "Light mode" : "Dark mode"} onClick={toggle} />
       </div>
-      <Lockup height={32} />
+      <Logo height={32} />
       {children}
     </main>
   );
@@ -70,7 +70,7 @@ export function LoadingShell() {
       <header className="topbar">
         <div className="topbar-left">
           <span className="brand">
-            <Lockup height={24} />
+            <Logo height={24} />
           </span>
         </div>
         <div className="topbar-right">

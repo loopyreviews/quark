@@ -10,7 +10,7 @@ import { CommandPalette, type Command } from "../ui/CommandPalette.tsx";
 import { Avatar, IconButton, Kbd, Spinner } from "../ui/controls.tsx";
 import { Icon, type IconName } from "../ui/icons/Icon.tsx";
 import { Menu, MenuOption, MenuRow, MenuSeparator } from "../ui/overlay.tsx";
-import { Lockup } from "./Brand.tsx";
+import { Logo } from "./Brand.tsx";
 import { useShortcuts } from "./keys.ts";
 
 export type NavKey = "overview" | "jobs" | "queue" | "account" | "kit" | LaterSection;
@@ -294,7 +294,7 @@ export function Shell({ active, children }: { active: NavKey; children: ReactNod
       <header className="topbar">
         <div className="topbar-left">
           <a className="brand" href={paths.overview()} aria-label="Quark overview" onClick={(e) => go(e, paths.overview())}>
-            <Lockup height={24} />
+            <Logo height={24} />
           </a>
         </div>
         <div className="topbar-right">
