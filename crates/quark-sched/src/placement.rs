@@ -89,6 +89,7 @@ pub fn capacity(snapshot: &Snapshot) -> Capacity {
 /// Identical workers make placement exact: a node has an integral number of
 /// slots, and filling any slot cannot reduce the slot count on another node.
 pub(crate) struct Shape {
+    pub kind: Kind,
     pub unit: Resources,
     pub count: u32,
     pub idle: Room,
@@ -98,6 +99,7 @@ impl Shape {
     pub fn job(job: &Job, snapshot: &Snapshot) -> Self {
         let s = &job.spec;
         Self {
+            kind: Kind::Job,
             unit: s.resources,
             count: s.workers,
             idle: eligible(
@@ -108,6 +110,7 @@ impl Shape {
 
     pub fn service(spec: &ServiceSpec, owner: &str, count: u32, snapshot: &Snapshot) -> Self {
         Self {
+            kind: Kind::Service,
             unit: spec.resources,
             count,
             idle: eligible(

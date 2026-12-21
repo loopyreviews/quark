@@ -447,6 +447,17 @@ fn dry_run_estimates_and_exits_by_verdict() {
         "the estimate is still printed"
     );
 
+    fake.ok("POST", "/jobs", estimate(false, vec![json!({"field": "resources.gpu", "code": "unschedulable", "message": "No node has GPUs to hand out."})]));
+    let no_gpu = q.run(&args);
+    assert_eq!(no_gpu.code, exit::USAGE);
+    assert!(
+        no_gpu.error()["hint"]
+            .as_str()
+            .unwrap()
+            .contains("quark node list"),
+        "asking for less would not help"
+    );
+
     fake.ok("POST", "/jobs", estimate(true, vec![json!({"field": "priority", "code": "max_priority", "message": "Your highest priority is high."})]));
     let denied = q.run(&args);
     assert_eq!(denied.code, exit::FORBIDDEN);
