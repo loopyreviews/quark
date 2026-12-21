@@ -45,3 +45,4 @@ uuid.workspace = true
 axum.workspace = true
 libc = "0.2"
 tokio.workspace = true
+futures.workspace = true

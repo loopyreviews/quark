@@ -1,0 +1,1776 @@
+//! The `quark` binary against a fake API: the requests it sends, what it prints for people and
+//! for programs, how it fails, retries, waits and pages.
+
+mod support;
+
+use std::time::{Duration, Instant};
+
+use quark_model::{ErrorCode, exit};
+use serde_json::{Value, json};
+use support::{Fake, Quark, Reply, estimate, info, job, me, page};
+
+const JOB: &str = "j-4kz7n2qf8m";
+const OTHER: &str = "j-7hd2k9xw3p";
+
+// ---------------------------------------------------------------------------------------------
+// Requests, headers, output formats
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn lists_page_through_everything_off_a_terminal() {
+    let fake = Fake::start();
+    fake.on(
+        "GET",
+        "/jobs",
+        vec![
+            Reply::ok(page(
+                vec![
+                    job(JOB, "train", "running"),
+                    job(OTHER, "prep", "succeeded"),
+                ],
+                Some("c1"),
+            )),
+            Reply::ok(page(vec![job("j-2mf8q1zr6t", "eval", "queued")], None)),
+        ],
+    );
+    let r = Quark::new(&fake).run(&["job", "list"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let v = r.json();
+    assert_eq!(v["items"].as_array().unwrap().len(), 3);
+    assert!(v.get("next_cursor").is_none());
+    let seen = fake.requests("GET", "/jobs");
+    assert_eq!(seen.len(), 2);
+    assert_eq!(seen[0].param("cursor"), None);
+    assert_eq!(seen[1].param("cursor").as_deref(), Some("c1"));
+    // Every request carries the token and says which version sent it.
+    assert_eq!(
+        seen[0].header("authorization"),
+        Some("Bearer qk_test_token")
+    );
+    assert!(
+        seen[0]
+            .header("user-agent")
+            .unwrap()
+            .starts_with(&format!("quark/{}", env!("CARGO_PKG_VERSION")))
+    );
+    assert_eq!(
+        seen[0].header("x-quark-agent"),
+        None,
+        "no agent in a clean environment"
+    );
+}
+
+#[test]
+fn limit_caps_a_list_and_returns_the_cursor() {
+    let fake = Fake::start();
+    fake.ok(
+        "GET",
+        "/jobs",
+        page(
+            vec![job(JOB, "train", "running"), job(OTHER, "prep", "queued")],
+            Some("c2"),
+        ),
+    );
+    let r = Quark::new(&fake).run(&["jobs", "--limit", "2", "--state", "active"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let v = r.json();
+    assert_eq!(v["items"].as_array().unwrap().len(), 2);
+    assert_eq!(v["next_cursor"], "c2");
+    let seen = fake.requests("GET", "/jobs");
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].param("limit").as_deref(), Some("2"));
+    assert_eq!(seen[0].param("state").as_deref(), Some("active"));
+}
+
+#[test]
+fn tables_yaml_and_names() {
+    let fake = Fake::start();
+    fake.ok(
+        "GET",
+        "/jobs",
+        page(
+            vec![job(JOB, "train", "running"), job(OTHER, "prep", "failed")],
+            None,
+        ),
+    );
+    let q = Quark::new(&fake);
+
+    let t = q.run(&["job", "list", "-o", "table"]);
+    assert_eq!(t.code, 0, "{}", t.stderr);
+    let first = t.stdout.lines().next().unwrap();
+    assert!(
+        first.starts_with("ID") && first.contains("STATE"),
+        "{}",
+        t.stdout
+    );
+    assert!(t.stdout.contains(JOB) && t.stdout.contains("train") && t.stdout.contains("failed"));
+    assert!(
+        !t.stdout.contains('\x1b'),
+        "no colour when stdout is not a terminal"
+    );
+
+    let y = q.run(&["job", "list", "-o", "yaml"]);
+    assert!(
+        y.stdout.contains("items:") && y.stdout.contains(&format!("id: {JOB}")),
+        "{}",
+        y.stdout
+    );
+
+    let n = q.run(&["job", "list", "-o", "name"]);
+    assert_eq!(n.stdout, format!("{JOB}\n{OTHER}\n"));
+}
+
+#[test]
+fn json_flag_wins_over_output() {
+    let fake = Fake::start();
+    fake.ok("GET", "/queue", json!([]));
+    let r = Quark::new(&fake).run(&["queue", "-o", "table", "--json"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(r.json(), json!([]));
+}
+
+#[test]
+fn agent_header_is_detected_and_can_be_named() {
+    let fake = Fake::start();
+    fake.ok("GET", "/queue", json!([]));
+    let mut q = Quark::new(&fake);
+    q.set("CLAUDECODE", "1");
+    assert_eq!(q.run(&["queue"]).code, 0);
+    q.unset("CLAUDECODE").set("CODEX_SANDBOX", "seatbelt");
+    assert_eq!(q.run(&["queue"]).code, 0);
+    q.set("QUARK_AGENT", "muse");
+    assert_eq!(q.run(&["queue"]).code, 0);
+    assert_eq!(q.run(&["queue", "--agent", "my-bot"]).code, 0);
+    let agents: Vec<Option<String>> = fake
+        .requests("GET", "/queue")
+        .iter()
+        .map(|s| s.header("x-quark-agent").map(str::to_string))
+        .collect();
+    assert_eq!(
+        agents,
+        vec![
+            Some("claude".into()),
+            Some("codex".into()),
+            Some("muse".into()),
+            Some("my-bot".into())
+        ]
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Submitting: specs, idempotency, retries, dry runs
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn submit_sends_the_spec_with_an_idempotency_key() {
+    let fake = Fake::start();
+    fake.ok("POST", "/jobs", job(JOB, "train", "queued"));
+    let r = Quark::new(&fake).run(&[
+        "job",
+        "submit",
+        "--name",
+        "train",
+        "--image",
+        "ada/train:1",
+        "--cpu",
+        "4",
+        "--memory",
+        "16Gi",
+        "--gpu",
+        "1",
+        "--priority",
+        "high",
+        "--max-runtime",
+        "2h",
+        "--env",
+        "EPOCHS=10",
+        "--secret",
+        "hf-token:HF_TOKEN",
+        "--volume",
+        "data:/data:50Gi",
+        "--label",
+        "team=vision",
+        "--",
+        "python",
+        "train.py",
+        "--epochs",
+        "10",
+    ]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(r.json()["id"], JOB);
+    let seen = fake.requests("POST", "/jobs");
+    assert_eq!(seen.len(), 1);
+    let key = seen[0].header("idempotency-key").unwrap();
+    assert!(key.starts_with("quark-") && key.len() > 20, "{key}");
+    assert_eq!(seen[0].param("dry_run"), None);
+    let spec = seen[0].json();
+    assert_eq!(spec["name"], "train");
+    assert_eq!(spec["image"], "ada/train:1");
+    assert_eq!(
+        spec["command"],
+        json!(["python", "train.py", "--epochs", "10"])
+    );
+    assert_eq!(spec["resources"]["memory"], "16Gi");
+    assert_eq!(spec["resources"]["gpu"], 1);
+    assert_eq!(spec["priority"], "high");
+    assert_eq!(spec["max_runtime"], 7200);
+    assert_eq!(spec["env"]["EPOCHS"], "10");
+    assert_eq!(
+        spec["secrets"],
+        json!([{"name": "hf-token", "env": "HF_TOKEN"}])
+    );
+    assert_eq!(spec["volumes"][0]["path"], "/data");
+    assert_eq!(spec["labels"]["team"], "vision");
+}
+
+#[test]
+fn a_spec_file_and_flags_merge() {
+    let fake = Fake::start();
+    fake.ok("POST", "/jobs", job(JOB, "train", "queued"));
+    let q = Quark::new(&fake);
+    let file = support::write(
+        q.home.path(),
+        "train.yaml",
+        "name: train\nimage: ada/train:1\nresources: {cpu: \"2\", memory: 8Gi}\nenv: {A: \"1\"}\npriority: low\n",
+    );
+    let r = q.run(&[
+        "job",
+        "submit",
+        "-f",
+        file.to_str().unwrap(),
+        "--cpu",
+        "4",
+        "--env",
+        "B=2",
+    ]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let spec = fake.requests("POST", "/jobs")[0].json();
+    assert_eq!(spec["resources"]["cpu"], "4");
+    assert_eq!(spec["resources"]["memory"], "8Gi");
+    assert_eq!(spec["env"], json!({"A": "1", "B": "2"}));
+    assert_eq!(spec["priority"], "low");
+}
+
+#[test]
+fn an_invalid_spec_is_refused_before_anything_is_sent() {
+    let fake = Fake::start();
+    let q = Quark::new(&fake);
+    let r = q.run(&["job", "submit", "--name", "train", "--image", "ada/train:1"]);
+    assert_eq!(r.code, exit::USAGE);
+    let e = r.error();
+    assert!(
+        e["code"] == "validation_failed" || e["code"] == "invalid_request",
+        "{e}"
+    );
+    assert!(e.to_string().contains("cpu"), "{e}");
+    assert!(fake.seen().is_empty());
+
+    let bad = support::write(
+        q.home.path(),
+        "bad.yaml",
+        "name: train\nimage: x\nresources: {cpu: \"1\", memory: 1Gi}\nnope: 1\n",
+    );
+    let r = q.run(&["job", "submit", "-f", bad.to_str().unwrap()]);
+    assert_eq!(r.code, exit::USAGE, "{}", r.stderr);
+    assert!(r.stderr.contains("nope"), "{}", r.stderr);
+}
+
+#[test]
+fn retries_reuse_the_key_and_honour_retry_after() {
+    let fake = Fake::start();
+    fake.on(
+        "POST",
+        "/jobs",
+        vec![
+            Reply::error(503, "unavailable", "The store is busy.").header("Retry-After", "1"),
+            Reply::error(429, "rate_limited", "Slow down."),
+            Reply::ok(job(JOB, "train", "queued")),
+        ],
+    );
+    let start = Instant::now();
+    let r = Quark::new(&fake).run(&[
+        "job",
+        "submit",
+        "--name",
+        "train",
+        "--image",
+        "ada/train:1",
+        "--cpu",
+        "1",
+        "--memory",
+        "1Gi",
+    ]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        start.elapsed() >= Duration::from_millis(950),
+        "Retry-After was not honoured"
+    );
+    let keys: Vec<String> = fake
+        .requests("POST", "/jobs")
+        .iter()
+        .map(|s| s.header("idempotency-key").unwrap().to_string())
+        .collect();
+    assert_eq!(keys.len(), 3);
+    assert!(keys.iter().all(|k| *k == keys[0]), "{keys:?}");
+}
+
+#[test]
+fn an_explicit_idempotency_key_is_sent_as_given() {
+    let fake = Fake::start();
+    fake.ok("POST", "/jobs", job(JOB, "train", "queued"));
+    let q = Quark::new(&fake);
+    let args = [
+        "job",
+        "submit",
+        "--name",
+        "train",
+        "--image",
+        "ada/train:1",
+        "--cpu",
+        "1",
+        "--memory",
+        "1Gi",
+        "--idempotency-key",
+        "nightly-2026-01-05",
+    ];
+    assert_eq!(q.run(&args).code, 0);
+    assert_eq!(
+        fake.requests("POST", "/jobs")[0].header("idempotency-key"),
+        Some("nightly-2026-01-05")
+    );
+    let bad = q.run(&[
+        "job",
+        "submit",
+        "--name",
+        "t",
+        "--image",
+        "i",
+        "--cpu",
+        "1",
+        "--memory",
+        "1Gi",
+        "--idempotency-key",
+        "",
+    ]);
+    assert_eq!(bad.code, exit::USAGE);
+}
+
+#[test]
+fn retries_give_up_after_the_limit() {
+    let fake = Fake::start();
+    fake.on(
+        "GET",
+        "/queue",
+        vec![Reply::error(503, "unavailable", "Down for maintenance.")],
+    );
+    let mut q = Quark::new(&fake);
+    q.set("QUARK_RETRIES", "2");
+    let r = q.run(&["queue"]);
+    assert_eq!(r.code, exit::UNAVAILABLE);
+    assert_eq!(r.error()["code"], "unavailable");
+    assert_eq!(fake.requests("GET", "/queue").len(), 3);
+}
+
+#[test]
+fn a_write_without_an_answer_is_outcome_unknown() {
+    let fake = Fake::start();
+    fake.on(
+        "POST",
+        "/jobs",
+        vec![Reply::ok(job(JOB, "train", "queued")).delay(Duration::from_secs(3))],
+    );
+    let mut q = Quark::new(&fake);
+    q.set("QUARK_REQUEST_TIMEOUT", "1")
+        .set("QUARK_RETRIES", "1");
+    let r = q.run(&[
+        "job",
+        "submit",
+        "--name",
+        "train",
+        "--image",
+        "ada/train:1",
+        "--cpu",
+        "1",
+        "--memory",
+        "1Gi",
+    ]);
+    assert_eq!(r.code, exit::UNAVAILABLE, "{}", r.stderr);
+    let e = r.error();
+    assert_eq!(e["code"], "outcome_unknown", "{e}");
+    assert!(e["hint"].as_str().unwrap().contains("idempotency"), "{e}");
+    let keys: Vec<String> = fake
+        .requests("POST", "/jobs")
+        .iter()
+        .map(|s| s.header("idempotency-key").unwrap().to_string())
+        .collect();
+    assert_eq!(keys.len(), 2, "the keyed write is retried once");
+    assert_eq!(keys[0], keys[1]);
+}
+
+#[test]
+fn dry_run_estimates_and_exits_by_verdict() {
+    let fake = Fake::start();
+    let q = Quark::new(&fake);
+    let args = [
+        "job",
+        "submit",
+        "--name",
+        "train",
+        "--image",
+        "ada/train:1",
+        "--cpu",
+        "4",
+        "--memory",
+        "16Gi",
+        "--dry-run",
+    ];
+
+    fake.ok("POST", "/jobs", estimate(true, vec![]));
+    let ok = q.run(&args);
+    assert_eq!(ok.code, 0, "{}", ok.stderr);
+    assert_eq!(ok.json()["rate"], 8.0);
+    let seen = fake.requests("POST", "/jobs");
+    assert_eq!(seen[0].param("dry_run").as_deref(), Some("true"));
+    assert_eq!(
+        seen[0].header("idempotency-key"),
+        None,
+        "a dry run creates nothing"
+    );
+
+    fake.ok("POST", "/jobs", estimate(false, vec![]));
+    let never = q.run(&args);
+    assert_eq!(never.code, exit::USAGE);
+    assert_eq!(never.error()["code"], "unschedulable");
+    assert_eq!(
+        never.json()["schedulable"],
+        false,
+        "the estimate is still printed"
+    );
+
+    fake.ok("POST", "/jobs", estimate(true, vec![json!({"field": "priority", "code": "max_priority", "message": "Your highest priority is high."})]));
+    let denied = q.run(&args);
+    assert_eq!(denied.code, exit::FORBIDDEN);
+    let e = denied.error();
+    assert_eq!(e["code"], "policy_denied");
+    assert_eq!(e["violations"][0]["field"], "priority");
+}
+
+#[test]
+fn estimate_compare_sends_one_estimate_per_shape() {
+    let fake = Fake::start();
+    fake.ok("POST", "/estimate", estimate(true, vec![]));
+    let r = Quark::new(&fake).run(&[
+        "estimate",
+        "--name",
+        "train",
+        "--image",
+        "ada/train:1",
+        "--cpu",
+        "4",
+        "--memory",
+        "16Gi",
+        "--max-runtime",
+        "2h",
+        "--compare",
+        "workers=2",
+        "--compare",
+        "cpu=8,memory=32Gi",
+    ]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let seen = fake.requests("POST", "/estimate");
+    assert_eq!(seen.len(), 3, "the base shape and two others");
+    let mut shapes: Vec<(Value, Value, Value)> = seen
+        .iter()
+        .map(|s| {
+            let v = s.json();
+            (
+                v["resources"]["cpu"].clone(),
+                v["resources"]["memory"].clone(),
+                v["workers"].clone(),
+            )
+        })
+        .collect();
+    shapes.sort_by_key(|s| s.0.to_string() + &s.2.to_string());
+    assert!(
+        shapes.iter().any(|s| s.0 == "8" && s.1 == "32Gi"),
+        "{shapes:?}"
+    );
+    assert!(shapes.iter().any(|s| s.2 == 2), "{shapes:?}");
+    let out = r.json();
+    assert_eq!(
+        out.as_array()
+            .map(Vec::len)
+            .or_else(|| out["items"].as_array().map(Vec::len)),
+        Some(3),
+        "{out}"
+    );
+
+    let bad = Quark::new(&fake).run(&[
+        "estimate",
+        "--name",
+        "t",
+        "--image",
+        "i",
+        "--cpu",
+        "1",
+        "--memory",
+        "1Gi",
+        "--compare",
+        "colour=blue",
+    ]);
+    assert_eq!(bad.code, exit::USAGE, "{}", bad.stderr);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Errors
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn every_error_code_has_its_exit_code() {
+    let fake = Fake::start();
+    let mut q = Quark::new(&fake);
+    q.set("QUARK_RETRIES", "0");
+    for code in ErrorCode::ALL {
+        fake.on(
+            "GET",
+            "/queue",
+            vec![
+                Reply::error(code.http_status(), code.as_str(), "It went wrong.")
+                    .header("x-request-id", "req-1"),
+            ],
+        );
+        let r = q.run(&["queue"]);
+        assert_eq!(r.code, code.exit_code(), "{}: {}", code.as_str(), r.stderr);
+        let e = r.error();
+        assert_eq!(e["code"], code.as_str());
+        assert_eq!(e["message"], "It went wrong.");
+        assert_eq!(e["request_id"], "req-1");
+        assert!(r.stdout.is_empty(), "nothing on stdout when it failed");
+    }
+}
+
+#[test]
+fn errors_for_people_are_sentences() {
+    let fake = Fake::start();
+    fake.on("GET", "/queue", vec![Reply::json(403, json!({"error": {"code": "forbidden", "message": "Admins only.", "hint": "Ask an admin.", "retryable": false}}))]);
+    let r = Quark::new(&fake).run(&["queue", "-o", "table"]);
+    assert_eq!(r.code, exit::FORBIDDEN);
+    assert!(
+        r.stderr.contains("Admins only.") && r.stderr.contains("Ask an admin."),
+        "{}",
+        r.stderr
+    );
+    assert!(!r.stderr.contains("{\"error\""), "{}", r.stderr);
+}
+
+#[test]
+fn a_server_that_is_not_quark_is_explained() {
+    let fake = Fake::start();
+    fake.on(
+        "GET",
+        "/queue",
+        vec![Reply::text(502, "<html>Bad Gateway</html>")],
+    );
+    let mut q = Quark::new(&fake);
+    q.set("QUARK_RETRIES", "0");
+    let r = q.run(&["queue"]);
+    assert_eq!(r.code, exit::UNAVAILABLE);
+    assert_eq!(r.error()["code"], "unavailable");
+    assert!(r.error()["message"].as_str().unwrap().contains("502"));
+
+    let none = Quark::bare().run(&["queue"]);
+    assert_eq!(none.code, exit::UNAUTHENTICATED);
+    assert!(
+        none.error()["hint"]
+            .as_str()
+            .unwrap()
+            .contains("quark auth login")
+    );
+
+    let mut down = Quark::bare();
+    down.set("QUARK_SERVER", "http://127.0.0.1:9")
+        .set("QUARK_TOKEN", "x")
+        .set("QUARK_RETRIES", "0");
+    let r = down.run(&["queue"]);
+    assert_eq!(r.code, exit::UNAVAILABLE);
+    assert!(r.error()["retryable"].as_bool().unwrap());
+}
+
+#[test]
+fn usage_errors_are_json_for_programs() {
+    let r = Quark::bare().run(&["job", "submit", "--cpu"]);
+    assert_eq!(r.code, exit::USAGE);
+    let e = r.error();
+    assert_eq!(e["code"], "invalid_request");
+    assert!(e["hint"].as_str().unwrap().contains("--help"), "{e}");
+
+    let r = Quark::bare().run(&["jbo", "list"]);
+    assert_eq!(r.code, exit::USAGE);
+
+    let help = Quark::bare().run(&["job", "submit", "--help"]);
+    assert_eq!(help.code, 0);
+    assert!(help.stdout.contains("Examples:"));
+    let version = Quark::bare().run(&["--version"]);
+    assert_eq!(version.code, 0);
+    assert!(version.stdout.contains(env!("CARGO_PKG_VERSION")));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Names
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn a_name_resolves_to_its_one_job() {
+    let fake = Fake::start();
+    fake.ok(
+        "GET",
+        "/jobs",
+        page(vec![job(JOB, "train", "running")], None),
+    );
+    fake.ok("GET", &format!("/jobs/{JOB}"), job(JOB, "train", "running"));
+    let r = Quark::new(&fake).run(&["job", "get", "train"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(
+        fake.requests("GET", "/jobs")[0].param("name").as_deref(),
+        Some("train")
+    );
+    assert_eq!(r.json()["id"], JOB);
+}
+
+#[test]
+fn a_shared_name_is_refused_with_the_ids() {
+    let fake = Fake::start();
+    fake.ok(
+        "GET",
+        "/jobs",
+        page(
+            vec![job(JOB, "train", "running"), job(OTHER, "train", "failed")],
+            None,
+        ),
+    );
+    let r = Quark::new(&fake).run(&["job", "cancel", "train", "--yes"]);
+    assert_eq!(r.code, exit::USAGE);
+    let e = r.error();
+    let v = e["violations"].as_array().unwrap();
+    assert_eq!(v.len(), 2);
+    assert!(v.iter().all(|x| x["code"] == "ambiguous_name"));
+    assert!(e.to_string().contains(JOB) && e.to_string().contains(OTHER));
+    assert!(
+        fake.requests("POST", &format!("/jobs/{JOB}/cancel"))
+            .is_empty(),
+        "nothing was cancelled"
+    );
+}
+
+#[test]
+fn an_unknown_name_is_not_found() {
+    let fake = Fake::start();
+    fake.ok(
+        "GET",
+        "/jobs",
+        page(vec![job(JOB, "training", "running")], None),
+    );
+    let r = Quark::new(&fake).run(&["job", "get", "train"]);
+    assert_eq!(r.code, exit::NOT_FOUND);
+    assert_eq!(r.error()["code"], "not_found");
+}
+
+// ---------------------------------------------------------------------------------------------
+// Confirmations, secrets
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn destructive_commands_need_yes_without_a_terminal() {
+    let fake = Fake::start();
+    fake.ok(
+        "POST",
+        &format!("/jobs/{JOB}/cancel"),
+        job(JOB, "train", "cancelled"),
+    );
+    let q = Quark::new(&fake);
+    let r = q.run(&["job", "cancel", JOB]);
+    assert_eq!(r.code, exit::USAGE);
+    assert!(r.error()["message"].as_str().unwrap().contains("--yes"));
+    assert!(fake.seen().is_empty());
+    let r = q.run(&["job", "cancel", JOB, "-y"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(
+        fake.requests("POST", &format!("/jobs/{JOB}/cancel")).len(),
+        1
+    );
+}
+
+#[test]
+fn secrets_come_from_stdin_files_or_the_environment() {
+    let fake = Fake::start();
+    fake.ok(
+        "PUT",
+        "/secrets/hf-token",
+        json!({"name": "hf-token", "size_bytes": 6, "updated_at": "2026-01-05T09:00:00Z"}),
+    );
+    let mut q = Quark::new(&fake);
+
+    let r = q.run_with_stdin(&["secret", "set", "hf-token"], "s3cr3t\n");
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let seen = fake.requests("PUT", "/secrets/hf-token");
+    assert_eq!(
+        seen[0].json(),
+        json!({"value": "s3cr3t"}),
+        "one trailing newline is dropped"
+    );
+
+    let r = q.run_with_stdin(&["secret", "set", "hf-token", "--keep-newline"], "line\n");
+    assert_eq!(r.code, 0);
+    assert_eq!(
+        fake.requests("PUT", "/secrets/hf-token")[1].json()["value"],
+        "line\n"
+    );
+
+    let file = support::write(q.home.path(), "key.pem", "-----BEGIN KEY-----\n");
+    assert_eq!(
+        q.run(&[
+            "secret",
+            "set",
+            "hf-token",
+            "--from-file",
+            file.to_str().unwrap()
+        ])
+        .code,
+        0
+    );
+    assert_eq!(
+        fake.requests("PUT", "/secrets/hf-token")[2].json()["value"],
+        "-----BEGIN KEY-----"
+    );
+
+    q.set("MY_TOKEN", "from-env");
+    assert_eq!(
+        q.run(&["secret", "set", "hf-token", "--from-env", "MY_TOKEN"])
+            .code,
+        0
+    );
+    assert_eq!(
+        fake.requests("PUT", "/secrets/hf-token")[3].json()["value"],
+        "from-env"
+    );
+
+    let empty = q.run_with_stdin(&["secret", "set", "hf-token"], "");
+    assert_eq!(empty.code, exit::USAGE);
+    let missing = q.run(&["secret", "set", "hf-token", "--from-env", "NOT_SET"]);
+    assert_eq!(missing.code, exit::USAGE);
+    let bad_name = q.run_with_stdin(&["secret", "set", "Not A Name"], "x");
+    assert_eq!(bad_name.code, exit::USAGE);
+    assert_eq!(fake.requests("PUT", "/secrets/hf-token").len(), 4);
+
+    // There is no flag that takes a value on the command line.
+    let r = q.run(&["secret", "set", "hf-token", "--value", "oops"]);
+    assert_eq!(r.code, exit::USAGE);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Waiting and logs
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn wait_ends_with_the_job() {
+    let fake = Fake::start();
+    let q = Quark::new(&fake);
+    let path = format!("/jobs/{JOB}");
+
+    fake.on(
+        "GET",
+        &path,
+        vec![
+            Reply::ok(job(JOB, "train", "queued")),
+            Reply::ok(job(JOB, "train", "running")),
+            Reply::ok(job(JOB, "train", "succeeded")),
+        ],
+    );
+    let r = q.run(&["job", "wait", JOB, "--interval", "1s"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(r.json()["state"], "succeeded");
+    assert!(
+        r.stderr.contains("running"),
+        "state changes are reported on stderr: {}",
+        r.stderr
+    );
+
+    fake.on(
+        "GET",
+        &path,
+        vec![
+            Reply::ok(job(JOB, "train", "queued")),
+            Reply::ok(job(JOB, "train", "running")),
+        ],
+    );
+    let r = q.run(&["job", "wait", JOB, "--until", "running", "--interval", "1s"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+
+    fake.on("GET", &path, vec![Reply::ok(job(JOB, "train", "failed"))]);
+    let r = q.run(&["job", "wait", JOB]);
+    assert_eq!(r.code, exit::FAILED);
+    assert_eq!(
+        r.json()["state"],
+        "failed",
+        "the job is printed whatever happened"
+    );
+    assert_eq!(r.error()["code"], "workload_failed");
+    assert!(
+        r.error()["hint"].as_str().unwrap().contains("logs"),
+        "{}",
+        r.stderr
+    );
+}
+
+#[test]
+fn wait_times_out_without_cancelling() {
+    let fake = Fake::start();
+    let path = format!("/jobs/{JOB}");
+    fake.on("GET", &path, vec![Reply::ok(job(JOB, "train", "running"))]);
+    let start = Instant::now();
+    let r = Quark::new(&fake).run(&["job", "wait", JOB, "--timeout", "2s", "--interval", "1s"]);
+    assert_eq!(r.code, exit::TIMEOUT, "{}", r.stderr);
+    assert!(start.elapsed() < Duration::from_secs(6));
+    assert_eq!(r.error()["code"], "timeout");
+    assert_eq!(r.json()["state"], "running", "the last state is printed");
+    assert!(
+        fake.seen().iter().all(|s| s.method == "GET"),
+        "a timeout changes nothing"
+    );
+}
+
+#[test]
+fn wait_rides_out_a_flaky_server() {
+    let fake = Fake::start();
+    fake.on(
+        "GET",
+        &format!("/jobs/{JOB}"),
+        vec![
+            Reply::error(503, "unavailable", "Restarting."),
+            Reply::ok(job(JOB, "train", "succeeded")),
+        ],
+    );
+    let mut q = Quark::new(&fake);
+    q.set("QUARK_RETRIES", "0");
+    let r = q.run(&["job", "wait", JOB, "--interval", "1s"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+}
+
+#[test]
+fn logs_are_text_even_with_json() {
+    let fake = Fake::start();
+    fake.on(
+        "GET",
+        &format!("/jobs/{JOB}/logs"),
+        vec![Reply::text(200, "epoch 1\nepoch 2\n")],
+    );
+    let r = Quark::new(&fake).run(&["job", "logs", JOB, "--tail", "2", "--json"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(r.stdout, "epoch 1\nepoch 2\n");
+    let seen = &fake.requests("GET", &format!("/jobs/{JOB}/logs"))[0];
+    assert_eq!(seen.param("tail").as_deref(), Some("2"));
+}
+
+#[test]
+fn followed_logs_stream_as_they_come() {
+    let fake = Fake::start();
+    fake.on(
+        "GET",
+        &format!("/jobs/{JOB}/logs"),
+        vec![Reply::stream(
+            200,
+            vec![
+                (Duration::ZERO, "one\n"),
+                (Duration::from_millis(300), "two\n"),
+            ],
+        )],
+    );
+    fake.ok(
+        "GET",
+        &format!("/jobs/{JOB}"),
+        job(JOB, "train", "succeeded"),
+    );
+    let r = Quark::new(&fake).run(&["job", "logs", JOB, "--follow"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.starts_with("one\ntwo\n"), "{}", r.stdout);
+    assert_eq!(
+        fake.requests("GET", &format!("/jobs/{JOB}/logs"))[0]
+            .param("follow")
+            .as_deref(),
+        Some("true")
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Contexts, sign-in
+// ---------------------------------------------------------------------------------------------
+
+fn config(q: &Quark) -> Value {
+    serde_json::from_slice(&std::fs::read(q.config_dir().join("config.json")).unwrap()).unwrap()
+}
+
+#[test]
+fn login_with_a_token_from_stdin_saves_a_private_context() {
+    let fake = Fake::start();
+    fake.ok("GET", "/auth/me", me("ada", &["read", "write", "registry"]));
+    fake.ok("GET", "/queue", json!([]));
+    let q = Quark::bare();
+    let r = q.run_with_stdin(
+        &[
+            "auth",
+            "login",
+            "--server",
+            &format!("{}/", fake.url()),
+            "--token-stdin",
+        ],
+        "qk_from_stdin\n",
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(r.json()["user"]["username"], "ada");
+    assert_eq!(
+        fake.requests("GET", "/auth/me")[0].header("authorization"),
+        Some("Bearer qk_from_stdin")
+    );
+
+    let c = config(&q);
+    assert_eq!(c["current"], "default");
+    assert_eq!(
+        c["contexts"]["default"]["server"],
+        fake.url(),
+        "the trailing slash is dropped"
+    );
+    assert_eq!(c["contexts"]["default"]["token"], "qk_from_stdin");
+    assert_eq!(c["contexts"]["default"]["username"], "ada");
+    assert_eq!(c["contexts"]["default"]["token_id"], "t-4kz7n2qf8m");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(q.config_dir().join("config.json"))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
+    }
+
+    // Later commands use the context.
+    assert_eq!(q.run(&["queue"]).code, 0);
+    assert_eq!(
+        fake.requests("GET", "/queue")[0].header("authorization"),
+        Some("Bearer qk_from_stdin")
+    );
+    let token = q.run(&["auth", "token"]);
+    assert_eq!(token.stdout, "qk_from_stdin\n");
+
+    // A refused token is not saved.
+    let fake2 = Fake::start();
+    fake2.on(
+        "GET",
+        "/auth/me",
+        vec![Reply::error(401, "unauthenticated", "Unknown token.")],
+    );
+    let r = q.run_with_stdin(
+        &[
+            "auth",
+            "login",
+            "--server",
+            &fake2.url(),
+            "--name",
+            "other",
+            "--token-stdin",
+        ],
+        "qk_bad",
+    );
+    assert_eq!(r.code, exit::UNAUTHENTICATED);
+    assert!(config(&q)["contexts"].get("other").is_none());
+}
+
+#[test]
+fn a_contexts_token_never_goes_to_another_server() {
+    let home_fake = Fake::start();
+    home_fake.ok("GET", "/auth/me", me("ada", &["read"]));
+    let q = Quark::bare();
+    assert_eq!(
+        q.run_with_stdin(
+            &[
+                "auth",
+                "login",
+                "--server",
+                &home_fake.url(),
+                "--token-stdin"
+            ],
+            "qk_home"
+        )
+        .code,
+        0
+    );
+
+    let elsewhere = Fake::start();
+    elsewhere.ok("GET", "/queue", json!([]));
+    let mut q2 = Quark::bare();
+    q2.home = q.home; // the same configuration
+    q2.set("QUARK_CONFIG_DIR", &q2.config_dir().to_string_lossy());
+    q2.set("QUARK_SERVER", &elsewhere.url());
+    let r = q2.run(&["queue"]);
+    assert_eq!(r.code, exit::UNAUTHENTICATED, "{}", r.stderr);
+    assert!(
+        elsewhere.seen().is_empty(),
+        "nothing was sent without a token"
+    );
+
+    q2.set("QUARK_TOKEN", "qk_env");
+    assert_eq!(q2.run(&["queue"]).code, 0);
+    assert_eq!(
+        elsewhere.requests("GET", "/queue")[0].header("authorization"),
+        Some("Bearer qk_env")
+    );
+}
+
+#[test]
+fn contexts_can_be_added_used_and_removed() {
+    let a = Fake::start();
+    a.ok("GET", "/queue", json!(["a"]));
+    let b = Fake::start();
+    b.ok("GET", "/auth/me", me("grace", &["read"]));
+    b.ok("GET", "/queue", json!(["b"]));
+    let mut q = Quark::bare();
+    q.set("QUARK_TOKEN", "qk_env_for_a");
+
+    assert_eq!(
+        q.run(&["context", "add", "a", "--server", &a.url()]).code,
+        0
+    );
+    q.unset("QUARK_TOKEN");
+    assert_eq!(
+        q.run_with_stdin(
+            &["context", "add", "b", "--server", &b.url(), "--token-stdin"],
+            "qk_b"
+        )
+        .code,
+        0
+    );
+    let list = q.run(&["context", "list"]);
+    let items = list.json()["items"].clone();
+    assert_eq!(items.as_array().unwrap().len(), 2);
+    assert_eq!(
+        list.json()["current"],
+        "a",
+        "adding does not switch unless --use"
+    );
+    assert!(!list.stdout.contains("qk_b"), "tokens are never listed");
+
+    assert_eq!(q.run(&["queue", "--context", "b"]).json(), json!(["b"]));
+    assert_eq!(q.run(&["context", "use", "b"]).code, 0);
+    assert_eq!(q.run(&["queue"]).json(), json!(["b"]));
+    q.set("QUARK_CONTEXT", "b");
+    assert_eq!(q.run(&["queue"]).json(), json!(["b"]));
+    q.unset("QUARK_CONTEXT");
+
+    assert_eq!(q.run(&["context", "use", "nope"]).code, exit::NOT_FOUND);
+    assert_eq!(q.run(&["queue", "--context", "nope"]).code, exit::NOT_FOUND);
+    assert_eq!(
+        q.run(&["context", "add", "bad", "--server", "not a url"])
+            .code,
+        exit::USAGE
+    );
+    assert_eq!(q.run(&["context", "remove", "b"]).code, 0);
+    assert!(config(&q)["contexts"].get("b").is_none());
+}
+
+#[test]
+fn device_flow_signs_in_once_the_code_is_confirmed() {
+    let fake = Fake::start();
+    fake.ok(
+        "POST",
+        "/auth/device",
+        json!({"device_code": "dev-secret", "user_code": "WXYZ-2345", "verification_url": format!("{}/device?code=WXYZ-2345", fake.url()), "expires_in": 60, "interval": 1}),
+    );
+    let approved = json!({"status": "approved", "username": "ada", "token": {
+        "id": "t-4kz7n2qf8m", "name": "quark on test", "prefix": "qk_dev", "scopes": ["read", "write", "registry"],
+        "created_at": "2026-01-05T09:00:00Z", "secret": "qk_device_token"}});
+    fake.on(
+        "POST",
+        "/auth/device/token",
+        vec![
+            Reply::ok(json!({"status": "pending"})),
+            Reply::error(429, "rate_limited", "Slow down."),
+            Reply::ok(approved),
+        ],
+    );
+    fake.ok("GET", "/auth/me", me("ada", &["read", "write", "registry"]));
+    let mut q = Quark::bare();
+    q.set("QUARK_RETRIES", "0");
+    let r = q.run(&["auth", "login", "--server", &fake.url(), "--name", "lab"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let device_line: Value =
+        serde_json::from_str(r.stderr.lines().find(|l| l.contains("\"device\"")).unwrap()).unwrap();
+    assert_eq!(device_line["device"]["user_code"], "WXYZ-2345");
+    assert!(
+        !r.stderr.contains("dev-secret") && !r.stdout.contains("dev-secret"),
+        "the device code is never shown"
+    );
+    let start = &fake.requests("POST", "/auth/device")[0];
+    assert_eq!(start.json()["scopes"], json!(["read", "write", "registry"]));
+    assert!(
+        start.json()["client_name"]
+            .as_str()
+            .unwrap()
+            .starts_with("quark on ")
+    );
+    let polls = fake.requests("POST", "/auth/device/token");
+    assert_eq!(polls.len(), 3);
+    assert!(
+        polls
+            .iter()
+            .all(|p| p.json()["device_code"] == "dev-secret")
+    );
+    let c = config(&q);
+    assert_eq!(c["contexts"]["lab"]["token"], "qk_device_token");
+    assert_eq!(c["current"], "lab");
+}
+
+#[test]
+fn device_flow_denied_or_expired() {
+    let fake = Fake::start();
+    fake.ok("POST", "/auth/device", json!({"device_code": "d", "user_code": "AAAA-BBBB", "verification_url": "https://quark.example.com/device", "expires_in": 60, "interval": 1}));
+    fake.ok("POST", "/auth/device/token", json!({"status": "denied"}));
+    let q = Quark::bare();
+    let r = q.run(&["auth", "login", "--server", &fake.url()]);
+    assert_eq!(r.code, exit::FORBIDDEN);
+    fake.ok("POST", "/auth/device/token", json!({"status": "expired"}));
+    let r = q.run(&["auth", "login", "--server", &fake.url()]);
+    assert_eq!(r.code, exit::UNAUTHENTICATED);
+    assert!(
+        !q.config_dir().join("config.json").exists(),
+        "nothing was saved"
+    );
+}
+
+#[test]
+fn password_login_turns_the_session_into_a_token() {
+    let fake = Fake::start();
+    fake.on(
+        "POST",
+        "/auth/login",
+        vec![
+            Reply::ok(me("ada", &[]))
+                .header("set-cookie", "quark_session=sess123; HttpOnly; Path=/")
+                .header("set-cookie", "quark_csrf=csrf456; Path=/"),
+        ],
+    );
+    fake.ok("POST", "/tokens", json!({"id": "t-4kz7n2qf8m", "name": "quark on test", "prefix": "qk_pw", "scopes": ["read", "write", "registry"], "created_at": "2026-01-05T09:00:00Z", "secret": "qk_minted"}));
+    fake.ok("GET", "/auth/me", me("ada", &["read", "write", "registry"]));
+    let q = Quark::bare();
+    let r = q.run_with_stdin(
+        &[
+            "auth",
+            "login",
+            "--server",
+            &fake.url(),
+            "--username",
+            "ada",
+            "--password-stdin",
+        ],
+        "correct horse battery\n",
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let login = &fake.requests("POST", "/auth/login")[0];
+    assert_eq!(
+        login.json(),
+        json!({"login": "ada", "password": "correct horse battery"})
+    );
+    let mint = &fake.requests("POST", "/tokens")[0];
+    assert!(
+        mint.header("cookie")
+            .unwrap()
+            .contains("quark_session=sess123")
+    );
+    assert_eq!(mint.header("x-quark-csrf"), Some("csrf456"));
+    assert_eq!(mint.header("authorization"), None);
+    assert_eq!(config(&q)["contexts"]["default"]["token"], "qk_minted");
+}
+
+#[test]
+fn logout_revokes_and_forgets() {
+    let fake = Fake::start();
+    fake.ok("GET", "/auth/me", me("ada", &["read"]));
+    fake.on("DELETE", "/tokens/t-4kz7n2qf8m", vec![Reply::empty(204)]);
+    let q = Quark::bare();
+    assert_eq!(
+        q.run_with_stdin(
+            &["auth", "login", "--server", &fake.url(), "--token-stdin"],
+            "qk_x"
+        )
+        .code,
+        0
+    );
+    let r = q.run(&["auth", "logout"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(r.json()["revoked"], true);
+    assert_eq!(fake.requests("DELETE", "/tokens/t-4kz7n2qf8m").len(), 1);
+    assert!(config(&q)["contexts"]["default"].get("token").is_none());
+    assert_eq!(q.run(&["auth", "token"]).code, exit::UNAUTHENTICATED);
+
+    // A token from the environment is not this command's to sign out of.
+    let r = Quark::new(&fake).run(&["auth", "logout"]);
+    assert_eq!(r.code, exit::USAGE);
+}
+
+// ---------------------------------------------------------------------------------------------
+// One request per command
+// ---------------------------------------------------------------------------------------------
+
+/// Each command sends the request its route says. JSON mode prints whatever came back, so the
+/// replies here only need the right shape where the command reads them.
+#[test]
+fn commands_send_their_requests() {
+    let fake = Fake::start();
+    let any = json!({"ok": true});
+    let cases: Vec<(Vec<&str>, &str, String, Value)> = vec![
+        (
+            vec!["job", "events", JOB],
+            "GET",
+            format!("/jobs/{JOB}/events"),
+            json!([]),
+        ),
+        (
+            vec!["job", "hold", JOB],
+            "PATCH",
+            format!("/jobs/{JOB}"),
+            job(JOB, "train", "queued"),
+        ),
+        (
+            vec!["job", "release", JOB],
+            "PATCH",
+            format!("/jobs/{JOB}"),
+            job(JOB, "train", "queued"),
+        ),
+        (
+            vec!["job", "priority", JOB, "urgent"],
+            "PATCH",
+            format!("/jobs/{JOB}"),
+            job(JOB, "train", "queued"),
+        ),
+        (
+            vec!["job", "after", JOB, OTHER],
+            "PATCH",
+            format!("/jobs/{JOB}"),
+            job(JOB, "train", "queued"),
+        ),
+        (
+            vec!["job", "retry", JOB],
+            "POST",
+            format!("/jobs/{JOB}/retry"),
+            job(OTHER, "train", "queued"),
+        ),
+        (
+            vec!["job", "delete", JOB, "--yes"],
+            "DELETE",
+            format!("/jobs/{JOB}"),
+            Value::Null,
+        ),
+        (
+            vec!["queue", "--pool", "gpu"],
+            "GET",
+            "/queue".into(),
+            json!([]),
+        ),
+        (
+            vec!["service", "list"],
+            "GET",
+            "/services".into(),
+            page(vec![], None),
+        ),
+        (
+            vec!["service", "get", "demo"],
+            "GET",
+            "/services/demo".into(),
+            any.clone(),
+        ),
+        (
+            vec!["service", "events", "demo"],
+            "GET",
+            "/services/demo/events".into(),
+            json!([]),
+        ),
+        (
+            vec!["service", "stop", "demo"],
+            "POST",
+            "/services/demo/stop".into(),
+            any.clone(),
+        ),
+        (
+            vec!["service", "start", "demo"],
+            "POST",
+            "/services/demo/start".into(),
+            any.clone(),
+        ),
+        (
+            vec!["service", "restart", "demo"],
+            "POST",
+            "/services/demo/restart".into(),
+            any.clone(),
+        ),
+        (
+            vec!["service", "extend", "demo", "4h"],
+            "PATCH",
+            "/services/demo".into(),
+            any.clone(),
+        ),
+        (
+            vec!["service", "delete", "demo", "--yes"],
+            "DELETE",
+            "/services/demo".into(),
+            Value::Null,
+        ),
+        (
+            vec!["pipeline", "list"],
+            "GET",
+            "/pipelines".into(),
+            page(vec![], None),
+        ),
+        (
+            vec!["pipeline", "get", "sweep"],
+            "GET",
+            "/pipelines/sweep".into(),
+            any.clone(),
+        ),
+        (
+            vec!["pipeline", "cancel", "sweep", "--yes"],
+            "POST",
+            "/pipelines/sweep/cancel".into(),
+            any.clone(),
+        ),
+        (
+            vec!["pipeline", "delete", "sweep", "--yes"],
+            "DELETE",
+            "/pipelines/sweep".into(),
+            Value::Null,
+        ),
+        (
+            vec!["image", "list", "--user", "ada"],
+            "GET",
+            "/images".into(),
+            page(vec![], None),
+        ),
+        (
+            vec!["image", "get", "ada/train"],
+            "GET",
+            "/images/ada/train".into(),
+            any.clone(),
+        ),
+        (
+            vec!["image", "tags", "ada/train"],
+            "GET",
+            "/images/ada/train/tags".into(),
+            json!([]),
+        ),
+        (
+            vec!["image", "delete", "ada/train:1", "--yes"],
+            "DELETE",
+            "/images/ada/train/tags/1".into(),
+            Value::Null,
+        ),
+        (
+            vec!["image", "delete", "ada/train", "--yes"],
+            "DELETE",
+            "/images/ada/train".into(),
+            Value::Null,
+        ),
+        (
+            vec!["image", "retention", "ada/train", "--clear"],
+            "PUT",
+            "/images/ada/train/retention".into(),
+            any.clone(),
+        ),
+        (
+            vec!["registry", "status"],
+            "GET",
+            "/registry".into(),
+            any.clone(),
+        ),
+        (
+            vec!["registry", "gc"],
+            "POST",
+            "/registry/gc".into(),
+            any.clone(),
+        ),
+        (vec!["secret", "list"], "GET", "/secrets".into(), json!([])),
+        (
+            vec!["secret", "delete", "hf-token", "--yes"],
+            "DELETE",
+            "/secrets/hf-token".into(),
+            Value::Null,
+        ),
+        (vec!["volume", "list"], "GET", "/volumes".into(), json!([])),
+        (
+            vec!["volume", "delete", "data", "--yes"],
+            "DELETE",
+            "/volumes/data".into(),
+            Value::Null,
+        ),
+        (
+            vec!["dashboard", "list"],
+            "GET",
+            "/dashboards".into(),
+            json!([]),
+        ),
+        (
+            vec!["dashboard", "get", "train"],
+            "GET",
+            "/dashboards/train".into(),
+            any.clone(),
+        ),
+        (
+            vec!["dashboard", "delete", "train", "--yes"],
+            "DELETE",
+            "/dashboards/train".into(),
+            Value::Null,
+        ),
+        (
+            vec!["control", "list"],
+            "GET",
+            "/controls".into(),
+            json!([]),
+        ),
+        (
+            vec!["control", "get", "demo"],
+            "GET",
+            "/controls/demo".into(),
+            any.clone(),
+        ),
+        (
+            vec!["control", "delete", "demo", "--yes"],
+            "DELETE",
+            "/controls/demo".into(),
+            Value::Null,
+        ),
+        (
+            vec!["metrics", "query", "up", "--since", "1h"],
+            "POST",
+            "/metrics/query".into(),
+            any.clone(),
+        ),
+        (
+            vec!["integration", "list"],
+            "GET",
+            "/integrations".into(),
+            json!([]),
+        ),
+        (
+            vec!["integration", "get", "int-4kz7n2qf8m"],
+            "GET",
+            "/integrations/int-4kz7n2qf8m".into(),
+            any.clone(),
+        ),
+        (
+            vec!["integration", "remove", "int-4kz7n2qf8m", "--yes"],
+            "DELETE",
+            "/integrations/int-4kz7n2qf8m".into(),
+            Value::Null,
+        ),
+        (vec!["node", "list"], "GET", "/nodes".into(), json!([])),
+        (
+            vec!["node", "get", "worker-1"],
+            "GET",
+            "/nodes/worker-1".into(),
+            any.clone(),
+        ),
+        (
+            vec!["node", "set", "worker-1", "--schedulable", "false"],
+            "PATCH",
+            "/nodes/worker-1".into(),
+            any.clone(),
+        ),
+        (vec!["capacity"], "GET", "/capacity".into(), any.clone()),
+        (vec!["usage"], "GET", "/usage".into(), any.clone()),
+        (
+            vec!["usage", "--users"],
+            "GET",
+            "/usage/users".into(),
+            json!([]),
+        ),
+        (
+            vec!["usage", "--nodes"],
+            "GET",
+            "/usage/nodes".into(),
+            json!([]),
+        ),
+        (
+            vec!["usage", "--by", "kind"],
+            "GET",
+            "/usage/series".into(),
+            any.clone(),
+        ),
+        (
+            vec!["user", "list"],
+            "GET",
+            "/users".into(),
+            page(vec![], None),
+        ),
+        (
+            vec!["user", "get", "grace"],
+            "GET",
+            "/users/grace".into(),
+            any.clone(),
+        ),
+        (
+            vec!["user", "create", "grace", "--role", "member"],
+            "POST",
+            "/users".into(),
+            any.clone(),
+        ),
+        (
+            vec!["user", "update", "grace", "--role", "admin"],
+            "PATCH",
+            "/users/grace".into(),
+            any.clone(),
+        ),
+        (
+            vec!["user", "disable", "grace", "--yes"],
+            "PATCH",
+            "/users/grace".into(),
+            any.clone(),
+        ),
+        (
+            vec!["user", "enable", "grace"],
+            "PATCH",
+            "/users/grace".into(),
+            any.clone(),
+        ),
+        (
+            vec!["user", "delete", "grace", "--yes"],
+            "DELETE",
+            "/users/grace".into(),
+            Value::Null,
+        ),
+        (
+            vec!["user", "invite", "grace"],
+            "POST",
+            "/users/grace/invite".into(),
+            any.clone(),
+        ),
+        (
+            vec!["user", "directory"],
+            "GET",
+            "/directory".into(),
+            json!([]),
+        ),
+        (
+            vec!["settings", "get"],
+            "GET",
+            "/settings".into(),
+            any.clone(),
+        ),
+        (
+            vec!["audit", "--actor", "ada"],
+            "GET",
+            "/audit".into(),
+            page(vec![], None),
+        ),
+        (
+            vec!["token", "list"],
+            "GET",
+            "/tokens".into(),
+            page(vec![], None),
+        ),
+        (
+            vec!["token", "delete", "t-4kz7n2qf8m", "--yes"],
+            "DELETE",
+            "/tokens/t-4kz7n2qf8m".into(),
+            Value::Null,
+        ),
+        (
+            vec!["whoami"],
+            "GET",
+            "/auth/me".into(),
+            me("ada", &["read"]),
+        ),
+        (
+            vec!["api", "GET", "/queue", "-q", "pool=gpu"],
+            "GET",
+            "/queue".into(),
+            json!([]),
+        ),
+    ];
+    let q = Quark::new(&fake);
+    for (args, method, path, reply) in cases {
+        let r = if reply.is_null() {
+            Reply::empty(204)
+        } else {
+            Reply::ok(reply)
+        };
+        fake.on(method, &path, vec![r]);
+        let before = fake.requests(method, &path).len();
+        let out = q.run(&args);
+        assert_eq!(out.code, 0, "quark {}: {}", args.join(" "), out.stderr);
+        assert_eq!(
+            fake.requests(method, &path).len(),
+            before + 1,
+            "quark {} did not send {method} {path}",
+            args.join(" ")
+        );
+    }
+    // Bodies of a few that carry one.
+    let patches = fake.requests("PATCH", &format!("/jobs/{JOB}"));
+    assert_eq!(patches[0].json(), json!({"held": true}));
+    assert_eq!(patches[1].json(), json!({"held": false}));
+    assert_eq!(patches[2].json(), json!({"priority": "urgent"}));
+    assert_eq!(patches[3].json(), json!({"after": [OTHER]}));
+    assert_eq!(
+        fake.requests("PATCH", "/services/demo")[0].json(),
+        json!({"extend": 14400})
+    );
+    assert_eq!(
+        fake.requests("PATCH", "/nodes/worker-1")[0].json(),
+        json!({"schedulable": false})
+    );
+    assert_eq!(
+        fake.requests("PUT", "/images/ada/train/retention")[0].json(),
+        Value::Null
+    );
+    let users = fake.requests("PATCH", "/users/grace");
+    assert_eq!(users[0].json(), json!({"role": "admin"}));
+    assert_eq!(users[1].json(), json!({"status": "disabled"}));
+    assert_eq!(users[2].json(), json!({"status": "active"}));
+    assert!(
+        fake.requests("POST", "/users")[0]
+            .header("idempotency-key")
+            .is_some()
+    );
+    assert_eq!(
+        fake.requests("GET", "/usage/series")[0]
+            .param("group")
+            .as_deref(),
+        Some("kind")
+    );
+    assert_eq!(
+        fake.requests("GET", "/queue")[1].param("pool").as_deref(),
+        Some("gpu")
+    );
+}
+
+#[test]
+fn service_create_and_apply_dry_runs() {
+    let fake = Fake::start();
+    fake.ok("POST", "/services", estimate(true, vec![]));
+    let q = Quark::new(&fake);
+    let r = q.run(&[
+        "service",
+        "create",
+        "--name",
+        "demo",
+        "--image",
+        "ada/demo:1",
+        "--port",
+        "8080",
+        "--cpu",
+        "1",
+        "--memory",
+        "1Gi",
+        "--ttl",
+        "2h",
+        "--dry-run",
+    ]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let s = &fake.requests("POST", "/services")[0];
+    assert_eq!(s.param("dry_run").as_deref(), Some("true"));
+    assert_eq!(s.json()["port"], 8080);
+    assert_eq!(s.json()["ttl"], 7200);
+
+    let manifest = support::write(
+        q.home.path(),
+        "sweep.yaml",
+        "pipeline: sweep\njobs:\n  - name: prep\n    image: ada/prep:1\n    resources: {cpu: \"1\", memory: 1Gi}\n  - name: train\n    image: ada/train:1\n    after: [prep]\n    resources: {cpu: \"4\", memory: 16Gi}\n",
+    );
+    fake.ok("POST", "/apply", json!({"jobs": [{"name": "prep", "estimate": estimate(true, vec![])}, {"name": "train", "estimate": estimate(true, vec![])}], "services": [], "max_cost": 32.0, "service_rate": 0.0, "ok": true}));
+    let r = q.run(&["apply", "-f", manifest.to_str().unwrap(), "--dry-run"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let a = &fake.requests("POST", "/apply")[0];
+    assert_eq!(a.param("dry_run").as_deref(), Some("true"));
+    assert_eq!(a.json()["jobs"][1]["after"], json!(["prep"]));
+
+    let broken = support::write(
+        q.home.path(),
+        "broken.yaml",
+        "jobs:\n  - name: x\n    image: y\n    after: [missing]\n    resources: {cpu: \"1\", memory: 1Gi}\n",
+    );
+    let r = q.run(&["apply", "-f", broken.to_str().unwrap()]);
+    assert_eq!(r.code, exit::USAGE, "{}", r.stderr);
+    assert_eq!(
+        fake.requests("POST", "/apply").len(),
+        1,
+        "a broken manifest is not sent"
+    );
+}
+
+// ---------------------------------------------------------------------------------------------
+// Local commands
+// ---------------------------------------------------------------------------------------------
+
+#[test]
+fn explain_lists_and_prints_topics() {
+    let q = Quark::bare();
+    let list = q.run(&["explain"]);
+    assert_eq!(list.code, 0);
+    let names: Vec<String> = list.json()["topics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap().to_string())
+        .collect();
+    assert!(names.contains(&"job-spec".to_string()) && names.contains(&"exit-codes".to_string()));
+    let cu = q.run(&["explain", "cu", "-o", "table"]);
+    assert!(cu.stdout.starts_with("COMPUTE UNITS"), "{}", cu.stdout);
+    assert_eq!(
+        q.run(&["explain", "exit-codes"]).json()["name"],
+        "exit-codes"
+    );
+    assert_eq!(q.run(&["explain", "nothing"]).code, exit::USAGE);
+}
+
+#[test]
+fn version_and_completion_work_offline() {
+    let q = Quark::bare();
+    let v = q.run(&["version", "--client"]);
+    assert_eq!(v.code, 0);
+    assert_eq!(v.json()["client"]["version"], env!("CARGO_PKG_VERSION"));
+    let z = q.run(&["completion", "zsh"]);
+    assert_eq!(z.code, 0);
+    assert!(z.stdout.contains("#compdef quark"));
+}
+
+#[test]
+fn doctor_reports_each_check() {
+    let fake = Fake::start();
+    fake.on("GET", "/healthz", vec![Reply::text(200, "ok")]);
+    fake.ok("GET", "/info", info());
+    fake.ok("GET", "/auth/me", me("ada", &["read", "write"]));
+    let r = Quark::new(&fake).run(&["doctor"]);
+    assert_eq!(r.code, 0, "{}\n{}", r.stdout, r.stderr);
+    let v = r.json();
+    assert_eq!(v["ok"], true);
+    let checks = v["checks"].as_array().unwrap();
+    let by = |n: &str| {
+        checks
+            .iter()
+            .filter(|c| c["name"] == n)
+            .cloned()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(by("server")[0]["status"], "ok");
+    assert_eq!(by("version")[0]["status"], "ok");
+    assert_eq!(by("auth")[0]["status"], "ok");
+    assert!(
+        by("token").iter().any(|c| c["status"] == "warn"),
+        "no registry scope is a warning"
+    );
+
+    fake.on(
+        "GET",
+        "/auth/me",
+        vec![Reply::error(401, "unauthenticated", "Expired.")],
+    );
+    let r = Quark::new(&fake).run(&["doctor"]);
+    assert_eq!(r.code, exit::UNAUTHENTICATED);
+    assert_eq!(r.json()["ok"], false);
+}
