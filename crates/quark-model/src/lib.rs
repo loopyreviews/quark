@@ -54,6 +54,7 @@ pub use settings::{
 pub use usage::{
     Capacity, NodeUsage, UsageGroup, UsageLine, UsageSeries, UsageSummary, UserUsage, WindowUsage,
 };
+pub use user::{AVATAR_MAX_BYTES, AvatarKind, avatar_url};
 pub use user::{
     AcceptInvite, ChangePassword, CreateToken, CreateUser, CreatedToken, CreatedUser, DeviceCode,
     DeviceDecision, DeviceGrant, DevicePoll, DeviceRequest, DeviceStart, Invite, Login, Me, Scope,

@@ -252,6 +252,7 @@ async fn usage_users(
             UserUsage {
                 username: u.username.clone(),
                 display_name: u.display_name.clone(),
+                avatar_url: u.avatar_url(),
                 usage: summary_of(&state, &world, u),
                 running_jobs,
                 queued_jobs,

@@ -30,6 +30,10 @@ pub fn service_bare(row: &ServiceRow) -> Service {
     Service {
         id: row.id.clone(),
         owner: row.owner.clone(),
+        owner_avatar_url: row
+            .owner_avatar
+            .as_deref()
+            .map(|v| quark_model::avatar_url(&row.owner, v)),
         spec: row.spec.clone(),
         state: row.state,
         reason: (!row.reason.is_empty()).then(|| row.reason.clone()),

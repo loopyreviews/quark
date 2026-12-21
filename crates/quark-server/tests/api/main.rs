@@ -3,6 +3,7 @@
 //! One test binary with a module per area, so the crate is linked once.
 
 mod audit;
+mod avatars;
 mod compute;
 mod device;
 mod errors;

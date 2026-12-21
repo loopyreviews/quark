@@ -292,3 +292,43 @@ async fn over_https_the_dashboard_s_session_is_bound_to_its_host() {
         .await;
     assert_eq!(r.status, 401, "{}", r.text());
 }
+
+#[tokio::test]
+async fn pictures_are_served_by_the_dashboard_alone() {
+    let e = Edge::start().await;
+    let ada = e.setup().await;
+    let mut open = web("demo");
+    open["expose"] = json!({"access": {"mode": "open"}});
+    e.running_service(&ada, "ada", open, upstream().await).await;
+    let me = e
+        .api(Method::GET, "/api/v1/auth/me")
+        .session(&ada)
+        .send()
+        .await
+        .json();
+    let id = me["user"]["id"].as_str().unwrap().to_string();
+    let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR picture";
+    e.state
+        .store
+        .set_avatar(&id, "v1", "image/png", png, e.state.now())
+        .await
+        .unwrap();
+    let path = "/api/v1/users/ada/avatar?v=v1";
+
+    // The dashboard serves it.
+    let r = e.api(Method::GET, path).session(&ada).send().await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(r.header("content-type"), Some("image/png"));
+
+    // On a service's hostname the same path is the service's own: Quark never answers it there,
+    // and the dashboard's cookies never reach the service.
+    let r = e
+        .private(Method::GET, DEMO, path)
+        .session(&ada)
+        .send()
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_ne!(r.header("content-type"), Some("image/png"));
+    assert_eq!(r.json()["path"], "/api/v1/users/ada/avatar", "{}", r.text());
+    assert!(r.json()["headers"].get("cookie").is_none(), "{}", r.text());
+}

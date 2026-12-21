@@ -24,6 +24,9 @@ pub struct User {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub email: Option<String>,
     pub display_name: String,
+    /// The profile picture: a relative URL whose bytes never change. Absent when there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar_url: Option<String>,
     pub role: Role,
     pub status: UserStatus,
     /// What they may do: the role's policy with their overrides applied.
@@ -41,7 +44,60 @@ pub struct User {
 pub struct UserRef {
     pub username: String,
     pub display_name: String,
+    /// See [`User::avatar_url`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar_url: Option<String>,
     pub role: Role,
+}
+
+/// The largest profile picture accepted, in bytes.
+pub const AVATAR_MAX_BYTES: usize = 512 * 1024;
+
+/// A kind of profile picture the API accepts. The kind is read from the file's first bytes, never
+/// taken from what a client says it sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AvatarKind {
+    Png,
+    Jpeg,
+    Webp,
+}
+
+impl AvatarKind {
+    /// The kind `bytes` start like, if any.
+    pub fn sniff(bytes: &[u8]) -> Option<AvatarKind> {
+        if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+            Some(AvatarKind::Png)
+        } else if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+            Some(AvatarKind::Jpeg)
+        } else if bytes.len() >= 12 && &bytes[..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+            Some(AvatarKind::Webp)
+        } else {
+            None
+        }
+    }
+
+    pub const fn content_type(self) -> &'static str {
+        match self {
+            AvatarKind::Png => "image/png",
+            AvatarKind::Jpeg => "image/jpeg",
+            AvatarKind::Webp => "image/webp",
+        }
+    }
+
+    pub fn from_content_type(s: &str) -> Option<AvatarKind> {
+        match s {
+            "image/png" => Some(AvatarKind::Png),
+            "image/jpeg" => Some(AvatarKind::Jpeg),
+            "image/webp" => Some(AvatarKind::Webp),
+            _ => None,
+        }
+    }
+}
+
+/// Where `username`'s picture of `version` is served. Each upload has its own version, so the
+/// bytes behind one URL never change and a browser may keep them.
+pub fn avatar_url(username: &str, version: &str) -> String {
+    format!("{}/users/{username}/avatar?v={version}", crate::API_PREFIX)
 }
 
 /// The signed-in user, with what they have used and how they are signed in.
@@ -330,6 +386,36 @@ mod tests {
             serde_json::from_str::<DeviceGrant>(r#"{"status":"expired"}"#).unwrap(),
             DeviceGrant::Expired
         );
+    }
+
+    #[test]
+    fn pictures_are_known_by_their_first_bytes() {
+        assert_eq!(
+            AvatarKind::sniff(b"\x89PNG\r\n\x1a\nrest"),
+            Some(AvatarKind::Png)
+        );
+        assert_eq!(
+            AvatarKind::sniff(&[0xFF, 0xD8, 0xFF, 0xE0]),
+            Some(AvatarKind::Jpeg)
+        );
+        assert_eq!(
+            AvatarKind::sniff(b"RIFF\x10\0\0\0WEBPVP8 "),
+            Some(AvatarKind::Webp)
+        );
+        for bad in [
+            &b"GIF89a"[..],
+            b"RIFF\x10\0\0\0AVI ",
+            b"RIFF",
+            b"<svg xmlns=",
+            b"",
+        ] {
+            assert_eq!(AvatarKind::sniff(bad), None, "{bad:?}");
+        }
+        assert_eq!(
+            AvatarKind::from_content_type(AvatarKind::Webp.content_type()),
+            Some(AvatarKind::Webp)
+        );
+        assert_eq!(avatar_url("ada", "0a1b"), "/api/v1/users/ada/avatar?v=0a1b");
     }
 
     #[test]

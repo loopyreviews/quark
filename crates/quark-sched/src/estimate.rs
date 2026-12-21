@@ -21,6 +21,7 @@ pub fn estimate(spec: &JobSpec, owner: &str, snapshot: &Snapshot) -> Estimate {
     let job = Job {
         id: "~estimate".into(),
         owner: owner.into(),
+        owner_avatar_url: None,
         spec: spec.clone(),
         state: JobState::Queued,
         reason: None,

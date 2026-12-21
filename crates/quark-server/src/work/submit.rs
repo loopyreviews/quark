@@ -1186,6 +1186,7 @@ pub async fn apply(
         snap.jobs.push(Job {
             id: d.id.clone(),
             owner: who.owner.username.clone(),
+            owner_avatar_url: who.owner.avatar_url(),
             spec: d.spec.clone(),
             state: JobState::Queued,
             reason: None,
