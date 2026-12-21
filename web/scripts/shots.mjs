@@ -115,7 +115,7 @@ async function visit(page, path, file, opts = {}) {
       await shot(page, file, opts);
       return;
     } catch (e) {
-      if (attempt > 0 || !/context was destroyed|detached/i.test(String(e?.message))) {
+      if (attempt > 0 || !/context was destroyed|detached|No element found/i.test(String(e?.message))) {
         throw e;
       }
     }
@@ -199,6 +199,7 @@ try {
         full: false,
         act: async (p) => {
           // Fill the name first, so leaving it for the picker doesn't (rightly) flag it as missing.
+          await p.waitForSelector('input[aria-label="Name"]', { timeout: 8000 });
           await p.type('input[aria-label="Name"]', "train-resnet");
           const picker = await p.$(".picker");
           await picker?.evaluate((el) => el.scrollIntoView({ block: "center" }));
