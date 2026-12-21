@@ -1,11 +1,18 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import type { Me } from "./api/types.ts";
 import { SessionProvider, useSession } from "./session.tsx";
 
 function Show() {
-  const { state } = useSession();
+  const { state, signedIn } = useSession();
   if (state.status === "ready") {
-    return <p>{`ready, ${state.me ? state.me.user.username : "nobody"}, setup ${state.info.setup_required}`}</p>;
+    return (
+      <>
+        <p>{`ready, ${state.me ? state.me.user.username : "nobody"}, setup ${state.info.setup_required}`}</p>
+        <p>{`pushes to ${state.info.registry?.push_host || "nowhere yet"}`}</p>
+        <button onClick={() => signedIn({ user: { id: "u-1", username: "ada" } } as Me)}>sign in</button>
+      </>
+    );
   }
   return <p>{state.status}</p>;
 }
@@ -24,7 +31,10 @@ function respond(routes: Record<string, [number, unknown]>) {
 const info = (setup: boolean) => ({ version: "0.1.0", setup_required: setup });
 
 describe("SessionProvider", () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
 
   it("treats a fresh install as signed out, so the app can send the visitor to setup", async () => {
     respond({
@@ -50,6 +60,25 @@ describe("SessionProvider", () => {
       </SessionProvider>,
     );
     await waitFor(() => expect(screen.getByText("ready, nobody, setup false")).toBeTruthy());
+  });
+
+  it("asks the server about itself again once somebody signs in", async () => {
+    const routes: Record<string, [number, unknown]> = {
+      "/info": [200, { ...info(false), registry: { push_host: "", pull_host: "", insecure: false } }],
+      "/auth/me": [401, { error: { code: "unauthenticated", message: "Sign in to continue.", retryable: false } }],
+    };
+    respond(routes);
+    render(
+      <SessionProvider>
+        <Show />
+      </SessionProvider>,
+    );
+    await waitFor(() => expect(screen.getByText("pushes to nowhere yet")).toBeTruthy());
+    // The same question gets a fuller answer from a signed-in caller.
+    routes["/info"] = [200, { ...info(false), registry: { push_host: "quark.example.com", pull_host: "registry.internal", insecure: false } }];
+    fireEvent.click(screen.getByText("sign in"));
+    await waitFor(() => expect(screen.getByText("pushes to quark.example.com")).toBeTruthy());
+    expect(screen.getByText("ready, ada, setup false")).toBeTruthy();
   });
 
   it("reports the server as down when it fails for any other reason", async () => {

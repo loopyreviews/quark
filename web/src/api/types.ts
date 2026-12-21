@@ -547,12 +547,14 @@ export interface Service {
 
 // ---------------------------------------------------------------------------- settings.rs
 
+/** Both hosts are empty for a caller who is not signed in. */
 export interface RegistryInfo {
   push_host: string;
   pull_host: string;
   insecure: boolean;
 }
 
+/** `private_url` is empty without a private gateway address, and for a caller who is not signed in. */
 export interface GatewayInfo {
   private_url: string;
   public_domains: string[];

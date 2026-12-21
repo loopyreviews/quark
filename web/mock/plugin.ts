@@ -405,7 +405,11 @@ export function mockApi(): Plugin {
         lines
           .map((l, k) => ({ l, i: from + k }))
           .filter(({ l }) => worker === null || l.startsWith(`[w${worker}] `) || !l.startsWith("[w"))
-          .map(({ l, i }) => stamp(i) + (worker !== null ? l.replace(/^\[w\d+\] /, "") : l));
+          // As the server writes it: the worker first, then the time.
+          .map(({ l, i }) => {
+            const w = /^\[w\d+\] /.exec(l)?.[0] ?? "";
+            return (worker !== null ? "" : w) + stamp(i) + l.slice(w.length);
+          });
       // An earlier attempt is finished: its log ends where it failed.
       const n = attempt < j.attempt ? 180 : linesSoFar(j);
       let lines = pick(logLines(j, n), 0);

@@ -1,8 +1,10 @@
 // Who is signed in, and what the server is. Loaded once at start: `GET /info` (public: the name,
 // the version, whether first-run setup is still open) and `GET /auth/me` (401 means nobody is
-// signed in). A 401 from any later request ends the session: the client fires SESSION_ENDED and
-// the app sends the person to sign in, back to where they were afterwards.
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+// signed in). `/info` tells a signed-in caller more (the registry's hosts, the gateway's address,
+// the domains they may publish on), so it is read again once somebody signs in. A 401 from any
+// later request ends the session: the client fires SESSION_ENDED and the app sends the person to
+// sign in, back to where they were afterwards.
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError, SESSION_ENDED } from "./api/client.ts";
 import { getInfo, getMe, logout } from "./api/endpoints.ts";
 import { live, useLive } from "./api/live.ts";
@@ -66,11 +68,16 @@ async function loadMe(signal?: AbortSignal): Promise<Me | null> {
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<SessionState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
+  /** Whose question the `info` in state answers: a user's id, or undefined for nobody's. */
+  const askedAs = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     const ctl = new AbortController();
     Promise.all([getInfo({ signal: ctl.signal }), loadMe(ctl.signal)]).then(
-      ([info, me]) => setState({ status: "ready", info, me }),
+      ([info, me]) => {
+        askedAs.current = me?.user.id;
+        setState({ status: "ready", info, me });
+      },
       (error) => {
         if (!ctl.signal.aborted) {
           setState({ status: "down", error });
@@ -87,6 +94,24 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const me = state.status === "ready" ? state.me : null;
+
+  // What the server says about itself depends on who asks; ask again as the person who signed in.
+  // The first answer stays if this one fails: it is still true, only shorter.
+  const user = me?.user.id;
+  useEffect(() => {
+    if (!user || askedAs.current === user) {
+      return;
+    }
+    const ctl = new AbortController();
+    getInfo({ signal: ctl.signal }).then(
+      (info) => {
+        askedAs.current = user;
+        setState((s) => (s.status === "ready" ? { ...s, info } : s));
+      },
+      () => undefined,
+    );
+    return () => ctl.abort();
+  }, [user]);
 
   // The live stream needs a session; it opens with the first page that listens and closes when
   // the session ends.
