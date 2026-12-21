@@ -22,6 +22,7 @@ use crate::work::snapshot::{self, World};
 
 /// One pass: plan, then create the pods of every job that is starting.
 pub async fn pass(state: &AppState) -> anyhow::Result<()> {
+    let _timer = crate::observability::scheduler_pass(state);
     let admitted = {
         let _admission = state.admission.lock().await;
         let world = snapshot::world(state).await?;

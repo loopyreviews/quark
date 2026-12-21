@@ -32,6 +32,7 @@ pub mod idempotency;
 mod images;
 pub mod keys;
 pub mod middleware;
+pub mod observability;
 pub mod seams;
 pub mod state;
 pub mod tasks;
@@ -59,6 +60,10 @@ pub fn app(state: AppState) -> Router {
         }
     }
     let api = api
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            observability::api_middleware,
+        ))
         .fallback(middleware::no_route)
         .method_not_allowed_fallback(middleware::wrong_method);
     Router::new()

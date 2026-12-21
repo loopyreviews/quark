@@ -43,6 +43,7 @@ mod error;
 mod macros;
 
 pub mod audit;
+pub mod dashboards;
 pub mod devices;
 pub mod housekeeping;
 pub mod idempotency;
