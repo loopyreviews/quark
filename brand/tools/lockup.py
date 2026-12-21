@@ -47,7 +47,7 @@ STAR_SHARE = 240 / 337.2
 GAP_SHARE = 52 / 240
 
 # The touch icon and the preview image: white on the product's night colour
-# (see taste/rex).
+# (the night band in web/src/ui/tokens.css).
 NIGHT = mark.NIGHT
 WHITE = mark.WHITE
 

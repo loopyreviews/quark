@@ -51,8 +51,9 @@ development and copied into `dist/brand/` by the build.
 
 ## Conventions
 
-The look comes from the Rex canvas in [`taste/rex`](../taste/rex); the behaviour comes from Qubit's
-dashboard. When the two disagree, Rex wins on values and Qubit wins on behaviour.
+The look comes from the Rex canvas, whose values are the tokens in
+[`src/ui/tokens.css`](src/ui/tokens.css); the behaviour comes from Qubit's dashboard. When the two
+disagree, Rex wins on values and Qubit wins on behaviour.
 
 - **Tokens, not values.** Colours, radii, easing and type sizes are CSS custom properties in
   `src/ui/tokens.css`, with a dark set built from Rex's night colour. A page never writes a hex

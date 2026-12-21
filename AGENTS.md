@@ -44,7 +44,6 @@ values live outside the repository and are passed in at deploy time.
 | `web/docs-site` | The generator for the docs site the server serves at `/docs`, built from `docs/`. |
 | `skills/` | Agent skills shipped with the CLI. |
 | `deploy/` | Container image and Helm chart, plus the release scripts and the Homebrew formula template for the `quark` command. |
-| `taste/` | Taste canvases the UI is built from. |
 | `docs/` | The documentation, readable on GitHub and served at `/docs`: guides, architecture, API and CLI reference. `docs/nav.yaml` lists its pages; `docs/images` holds its screenshots. |
 
 ## Working agreements
@@ -70,7 +69,7 @@ values live outside the repository and are passed in at deploy time.
   timestamps, never from sampled usage.
 - Always pass an explicit `--kubeconfig` or `--context` to `kubectl` and
   `helm`. Never rely on the machine's current context.
-- Before UI work, read the canvas in `taste/rex`: its `:root` values, header
-  rules and the pieces of the kinds the work needs. Components, motion and
-  conventions come from `web/src/ui`; extend the kit rather than styling
-  one-off elements in pages.
+- Before UI work, read the tokens in `web/src/ui/tokens.css` and the pieces of
+  the kit in `web/src/ui` that the work needs. Components, motion and
+  conventions come from the kit; extend it rather than styling one-off
+  elements in pages.

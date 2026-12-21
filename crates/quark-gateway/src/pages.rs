@@ -1,10 +1,10 @@
 //! The gateway's own pages: small, self-contained HTML documents for people, and the same
 //! answers as JSON in the API's error shape for programs.
 //!
-//! The look follows the `taste/rex` canvas: a paper-grey pane on white, green-black ink, one
-//! type weight, a lead sentence in ink running on in a softer ink, pill buttons, no borders or
-//! shadows on panes, colour only for status. Every page works without JavaScript and loads
-//! nothing from anywhere else.
+//! The look follows the dashboard's (`web/src/ui/tokens.css`): a paper-grey pane on white,
+//! green-black ink, one type weight, a lead sentence in ink running on in a softer ink, pill
+//! buttons, no borders or shadows on panes, colour only for status. Every page works without
+//! JavaScript and loads nothing from anywhere else.
 
 use http::header::{self, HeaderValue};
 use http::{Response, StatusCode};
