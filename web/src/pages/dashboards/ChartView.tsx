@@ -63,6 +63,7 @@ function Body({ chart, data, win }: { chart: Chart; data: MetricResult; win: Win
         }}
         height={200}
         empty="No data in this range."
+        zeroIsData
       />
     );
   }

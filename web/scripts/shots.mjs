@@ -8,6 +8,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import puppeteer from "puppeteer-core";
 import { createServer } from "vite";
+import { part2 } from "./shots-part2.mjs";
 
 const out = process.argv[2];
 const only = process.argv[3] ?? "";
@@ -223,6 +224,9 @@ try {
       await signIn(page, "grace");
       await visit(page, "/", `overview-grace-${tag}`, { wait: 1200 });
       await page.close();
+
+      // Nodes, usage, dashboards and the admin pages.
+      await part2({ open, signIn, visit, scenario }, theme, size, tag);
 
       // First run and an unreachable server.
       await scenario("setup");

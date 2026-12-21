@@ -28,7 +28,7 @@ const WIDTHS = [
 
 const TARGET_HINT: Record<TargetKind, string> = {
   none: "",
-  job: "A job id or name, such as train-resnet",
+  job: "A job id or name, such as nightly-eval",
   service: "A service id or name, such as model-api",
   pipeline: "A pipeline name, such as nightly",
 };
@@ -179,7 +179,7 @@ function Editor({ id, initial }: { id?: string; initial: Draft }) {
       <Card>
         <Settings>
           <SettingRow name="Name" why="Lowercase letters, numbers and hyphens.">
-            <TextField aria-label="Name" mono placeholder="resnet-training" value={draft.name} onChange={(v) => update({ name: v })} onBlur={() => blur("name")} error={error("name")} />
+            <TextField aria-label="Name" mono placeholder="training-overview" value={draft.name} onChange={(v) => update({ name: v })} onBlur={() => blur("name")} error={error("name")} />
           </SettingRow>
           <SettingRow name="Title">
             <TextField aria-label="Title" placeholder={draft.name || "ResNet training"} value={draft.title} onChange={(v) => update({ title: v })} />

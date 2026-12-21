@@ -19,6 +19,7 @@ import { Meter } from "../ui/Meter.tsx";
 import { Menu, MenuHeading, MenuOption, MenuRow, MenuSeparator, Modal, Submenu, Tooltip, useMenu, useToast } from "../ui/overlay.tsx";
 import { Card, EmptyState, ErrorLine, ErrorState, Kv, Page, PageHeader, Row, Rows, RowsSkeleton, Section, SettingRow, Settings, Stat, Stats, StatsSkeleton } from "../ui/page.tsx";
 import { Elapsed, RelativeTime } from "../ui/RelativeTime.tsx";
+import { KitPart2 } from "./KitPart2.tsx";
 
 function Block({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -690,6 +691,7 @@ export default function Kit() {
         <Code />
       </Section>
       <Times />
+      <KitPart2 />
     </Page>
   );
 }

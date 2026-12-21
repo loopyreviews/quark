@@ -93,10 +93,12 @@ export interface TimeSeriesProps {
   formatTime: (ms: number) => string;
   height?: number;
   empty?: string;
+  /** Draw series that are zero throughout, for measurements where zero is a reading (metrics), not an absence (usage). */
+  zeroIsData?: boolean;
 }
 
 /** Lines over time, one per series, with a crosshair that reads every series at once. */
-export function TimeSeries({ title, hideTitle, aside, series, start, step, format, formatTime, height = 200, empty = "Nothing was used in this range." }: TimeSeriesProps) {
+export function TimeSeries({ title, hideTitle, aside, series, start, step, format, formatTime, height = 200, empty = "Nothing was used in this range.", zeroIsData }: TimeSeriesProps) {
   const [plotRef, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
   const keys = useMemo(() => series.map((s) => s.key), [series]);
@@ -110,7 +112,7 @@ export function TimeSeries({ title, hideTitle, aside, series, start, step, forma
   const y = (v: number) => PAD.top + ih - (v / max) * ih;
   const timeAt = (i: number) => start + i * step * 1000;
   const xTicks = n > 1 ? [0, Math.round((n - 1) / 3), Math.round((2 * (n - 1)) / 3), n - 1] : [0];
-  const blank = n === 0 || peak === 0;
+  const blank = n === 0 || (peak === 0 && !(zeroIsData && series.length > 0));
 
   const onMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
