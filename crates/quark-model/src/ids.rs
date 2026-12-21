@@ -136,6 +136,7 @@ const RESERVED_USERNAMES: &[&str] = &[
     "prometheus",
     "public",
     "quark",
+    "quark-pull",
     "registry",
     "root",
     "static",
