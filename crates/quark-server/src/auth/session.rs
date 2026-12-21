@@ -76,15 +76,26 @@ impl Door {
             return *d;
         }
         let base = &state.config.base_url;
-        let asked = parts
-            .headers
-            .get(header::HOST)
-            .and_then(|v| v.to_str().ok())
-            .or_else(|| parts.uri.authority().map(|a| a.as_str()))
-            .unwrap_or("");
         Door {
-            https: base.scheme() == "https" && same_address(asked, base),
+            https: base.scheme() == "https" && same_address(asked(parts), base),
         }
+    }
+
+    /// Whether `origin`, the `Origin` header of a request through this door, names the address
+    /// the request itself asks for. Then the page that sent it came through the same door, and
+    /// is Quark's own: a page of anyone else's has another scheme, host or port to its name.
+    pub fn is_origin_of(self, parts: &Parts, origin: &HeaderValue) -> bool {
+        let Some(raw) = origin.to_str().ok() else {
+            return false;
+        };
+        let Ok(url) = url::Url::parse(raw) else {
+            return false;
+        };
+        // A browser writes an origin one way: a scheme, a host and a port that is not the
+        // scheme's own, and nothing after them.
+        url.origin().ascii_serialization() == raw
+            && url.scheme() == self.scheme()
+            && same_address(asked(parts), &url)
     }
 
     pub fn session_cookie(self) -> &'static str {
@@ -118,6 +129,16 @@ impl FromRequestParts<AppState> for Door {
     ) -> Result<Self, Self::Rejection> {
         Ok(Door::of(parts, state))
     }
+}
+
+/// The host, and the port if it names one, that a request asked for.
+fn asked(parts: &Parts) -> &str {
+    parts
+        .headers
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .or_else(|| parts.uri.authority().map(|a| a.as_str()))
+        .unwrap_or("")
 }
 
 /// Whether the `Host` a request asked for is the host and port of `base`. A host without a port
@@ -285,6 +306,96 @@ mod tests {
         let base = url::Url::parse("http://[2001:db8::1]:8080").unwrap();
         assert!(same_address("[2001:db8::1]:8080", &base));
         assert!(!same_address("[2001:db8::1]", &base));
+    }
+
+    #[test]
+    fn an_origin_is_the_door_s_own_only_at_the_address_asked_for() {
+        let asking = |host: &str| {
+            let (parts, ()) = axum::http::Request::builder()
+                .header(header::HOST, host)
+                .body(())
+                .unwrap()
+                .into_parts();
+            parts
+        };
+        let own = |door: Door, host: &str, origin: &str| {
+            door.is_origin_of(&asking(host), &HeaderValue::from_str(origin).unwrap())
+        };
+        let side = Door { https: false };
+        for (host, origin) in [
+            (
+                "node-1.example.net:30080",
+                "http://node-1.example.net:30080",
+            ),
+            (
+                "Node-1.example.net:30080",
+                "http://node-1.example.net:30080",
+            ),
+            ("192.0.2.10:30080", "http://192.0.2.10:30080"),
+            ("[2001:db8::1]:30080", "http://[2001:db8::1]:30080"),
+            ("localhost:8080", "http://localhost:8080"),
+            ("quark.example.com", "http://quark.example.com"),
+            ("quark.example.com:80", "http://quark.example.com"),
+        ] {
+            assert!(own(side, host, origin), "{host} {origin}");
+        }
+        for (host, origin) in [
+            // Another port of the same host is another page: a tenant's service in port mode.
+            (
+                "node-1.example.net:30080",
+                "http://node-1.example.net:31005",
+            ),
+            ("node-1.example.net:30080", "http://node-1.example.net"),
+            ("node-1.example.net", "http://node-1.example.net:30080"),
+            ("node-1.example.net:30080", "http://evil.example.org:30080"),
+            (
+                "node-1.example.net:30080",
+                "http://node-1.example.net.evil.example.org:30080",
+            ),
+            // This door is plain HTTP, whatever a page claims.
+            (
+                "node-1.example.net:30080",
+                "https://node-1.example.net:30080",
+            ),
+            ("quark.example.com", "https://quark.example.com"),
+            // Not what a browser writes.
+            (
+                "node-1.example.net:30080",
+                "http://node-1.example.net:30080/",
+            ),
+            (
+                "node-1.example.net:30080",
+                "http://NODE-1.example.net:30080",
+            ),
+            (
+                "node-1.example.net:30080",
+                "http://node-1.example.net:30080/grafana",
+            ),
+            (
+                "node-1.example.net:30080",
+                "http://ada@node-1.example.net:30080",
+            ),
+            ("quark.example.com", "http://quark.example.com:80"),
+            ("node-1.example.net:30080", "node-1.example.net:30080"),
+            ("node-1.example.net:30080", "null"),
+            ("node-1.example.net:30080", ""),
+            ("", "http://node-1.example.net:30080"),
+        ] {
+            assert!(!own(side, host, origin), "{host} {origin}");
+        }
+        let front = Door { https: true };
+        assert!(own(front, "quark.example.com", "https://quark.example.com"));
+        assert!(own(
+            front,
+            "quark.example.com:443",
+            "https://quark.example.com"
+        ));
+        assert!(!own(front, "quark.example.com", "http://quark.example.com"));
+        assert!(!own(
+            front,
+            "quark.example.com",
+            "https://quark.example.com:8443"
+        ));
     }
 
     #[test]

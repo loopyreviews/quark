@@ -384,6 +384,9 @@ Grafana is served under `/grafana/` behind Quark's sign-in. `Dashboard.embed_pat
 load in a same-origin frame. It is empty when Grafana is disabled. Dashboard definitions
 are available with either sidecar configured. Grafana synchronization is asynchronous.
 Only Quark sessions can open Grafana. Members have Viewer access to their own folder.
+Grafana's own pages do not send `X-Quark-CSRF`, so Quark adds it to a request whose `Origin` is
+the dashboard's own: the address `QUARK_BASE_URL` names, or the scheme, host and port the
+request itself asks for, as behind a node port. A request from any other origin is refused.
 
 ## Integrations and controls
 

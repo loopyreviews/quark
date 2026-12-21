@@ -142,7 +142,9 @@ can read and write, the cookies of the host.
   port is no sign-in there. Single sign-on comes back to the port it started from.
 - **Reading the CSRF cookie is not enough to act as the dashboard.** A page on another port can
   read `quark_csrf`, but sending it takes the `X-Quark-CSRF` header, which a browser sends to
-  another origin only after a CORS preflight that the API never grants.
+  another origin only after a CORS preflight that the API never grants. The embedded Grafana's
+  pages cannot send the header, and Quark adds it for them only when the request's `Origin` is
+  the dashboard's own scheme, host and port, which a page on another port does not have.
 - **Planting a session cookie is possible.** A page can set `quark_session` for the host itself,
   with no `Domain` needed, and `__Host-` names do not help over plain HTTP, which port mode
   usually is. It can sign the visitor in to the dashboard as someone else; it cannot take over
@@ -160,7 +162,8 @@ can read and write, the cookies of the host.
 
 Tests in `crates/quark-server/tests/exposure/ports.rs` and `crates/quark-gateway/tests/ports.rs`
 check the first two claims, and `another_origin_cannot_send_the_csrf_header` in `same_site.rs`
-the third.
+the third, with `an_origin_is_the_door_s_own_only_at_the_address_asked_for` in
+`crates/quark-server/src/auth/session.rs` for Grafana's part of it.
 
 **How the gateway decides where a request came from.** The host is the request's `Host` header
 (or the authority of an absolute URI), never `X-Forwarded-Host`. On the private listener, the

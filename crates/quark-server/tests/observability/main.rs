@@ -455,6 +455,55 @@ async fn both_proxy_boundaries() {
         r#"x{quark_owner="ada"}"#
     );
     status(u.get(path).header("Origin", "https://example.com"), 403).await;
+    // Grafana's own pages cannot add the CSRF header, so the proxy adds it for a page of
+    // Quark's own: one at the configured address, or at the address the request itself asks
+    // for, which is how the dashboard is opened behind a node port or a port forward.
+    let pass = secrets::opaque();
+    success(
+        a.post("/api/v1/users")
+            .json(&json!({"username":"linus","role":"member","password":pass})),
+    )
+    .await;
+    let signed = success(
+        t.api
+            .post("/api/v1/auth/login")
+            .json(&json!({"login":"linus","password":pass})),
+    )
+    .await;
+    let cookies: Vec<_> = signed
+        .headers()
+        .get_all(header::SET_COOKIE)
+        .iter()
+        .map(|v| v.to_str().unwrap().split(';').next().unwrap())
+        .collect();
+    let cookies = cookies.join("; ");
+    let panel = |origin: Option<&str>| {
+        let mut r = t
+            .api
+            .post("/grafana/api/ds/query")
+            .header(header::COOKIE, &cookies);
+        if let Some(origin) = origin {
+            r = r.header("Origin", origin);
+        }
+        r
+    };
+    let here = t.api.base.as_str();
+    let (host, port) = here.rsplit_once(':').unwrap();
+    let port: u16 = port.parse().unwrap();
+    status(panel(Some(here)), 200).await;
+    status(panel(Some("http://localhost:8080")), 200).await;
+    for elsewhere in [
+        "https://example.com".to_owned(),
+        format!("{host}:{}", port.wrapping_add(1).max(1024)),
+        here.replacen("http://", "https://", 1),
+        format!("{here}/"),
+        "null".to_owned(),
+    ] {
+        status(panel(Some(&elsewhere)), 403).await;
+    }
+    // Two origins are nobody's page, and no origin leaves the header for the sender to add.
+    status(panel(Some(here)).header("Origin", here), 403).await;
+    status(panel(None), 403).await;
     for upgrade in [false, true] {
         let mut req = u
             .get(path)
