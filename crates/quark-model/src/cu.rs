@@ -36,17 +36,17 @@ impl fmt::Display for Cu {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let v = self.rounded();
         if v == v.trunc() {
-            write!(f, "{v:.0}")
-        } else {
-            // 96.999 is "97.00" to two places: trim the dot with the zeros.
-            write!(
-                f,
-                "{}",
-                format!("{v:.2}")
-                    .trim_end_matches('0')
-                    .trim_end_matches('.')
-            )
+            return write!(f, "{v:.0}");
         }
+        // Two places, and four under a hundredth: a job that ran for half a minute used
+        // something, and `0` would say that it used nothing.
+        let text = if v.abs() < 0.01 {
+            format!("{v:.4}")
+        } else {
+            format!("{v:.2}")
+        };
+        // 96.999 is "97.00" to two places: trim the dot with the zeros.
+        write!(f, "{}", text.trim_end_matches('0').trim_end_matches('.'))
     }
 }
 
@@ -364,5 +364,20 @@ mod tests {
         assert_eq!(Cu(96.999).to_string(), "97");
         assert_eq!(Cu(-0.00001).to_string(), "0");
         assert_eq!(serde_json::to_string(&Cu(-0.0)).unwrap(), "0.0");
+    }
+
+    #[test]
+    fn a_small_amount_is_not_shown_as_nothing() {
+        // 33 seconds at a quarter of a unit an hour.
+        assert_eq!(Cu(0.25 * 33.0 / 3600.0).to_string(), "0.0023");
+        assert_eq!(Cu(0.005).to_string(), "0.005");
+        assert_eq!(Cu(0.0099).to_string(), "0.0099");
+        // From a hundredth up, two places as before.
+        assert_eq!(Cu(0.00996).to_string(), "0.01");
+        assert_eq!(Cu(0.01).to_string(), "0.01");
+        assert_eq!(Cu(0.0149).to_string(), "0.01");
+        // Under the four places an amount is kept to there is nothing to show.
+        assert_eq!(Cu(0.00004).to_string(), "0");
+        assert_eq!(Cu::ZERO.to_string(), "0");
     }
 }
