@@ -1,10 +1,10 @@
 use quark_model::{
-    Cpu, Cu, CuInfo, CuMode, DurationSecs, Estimate, Job, JobSpec, JobState, Memory, ServiceSpec,
-    Violation, Window, WindowKind, WindowUsage, cu::consumed, job::reason,
+    Cpu, Cu, CuInfo, CuMode, DurationSecs, Estimate, Job, JobSpec, JobState, Memory, Runtime,
+    ServiceSpec, Violation, Window, WindowKind, WindowUsage, cu::consumed, job::reason,
 };
 
 use crate::{
-    Reservation, Snapshot,
+    Kind, Reservation, Snapshot,
     accounting::Budget,
     deadline,
     placement::Shape,
@@ -190,8 +190,7 @@ fn base(
     let ([week, month], within_limits) = if let Some(account) = snapshot.owners.get(owner) {
         let budget = Budget::new(owner, account, snapshot);
         if !schedulable {
-            violations.push(Violation::new("resources",reason::UNSCHEDULABLE,
-                format!("No combination of eligible nodes can place {} copies of {}. Reduce the request or change the node constraints.",shape.count,shape.unit)));
+            violations.push(unplaceable(snapshot, shape));
         }
         (
             budget.quote(request),
@@ -231,6 +230,36 @@ fn base(
         warnings: vec![],
         suggestions: suggestions(snapshot, owner, shape),
     }
+}
+
+/// Why no node could ever hold this. A GPU count on a cluster that hands out no GPUs is said as
+/// that: asking for less of anything else would not help. Where nodes offer the native runtime, a
+/// job can still reach a node's own GPU, such as a Mac's, which no container on it can.
+fn unplaceable(snapshot: &Snapshot, shape: &Shape) -> Violation {
+    if shape.unit.gpu > 0 && snapshot.nodes.iter().all(|n| n.allocatable.gpu == 0) {
+        let native = shape.kind == Kind::Job
+            && snapshot
+                .nodes
+                .iter()
+                .any(|n| n.runtimes.contains(&Runtime::Native));
+        return Violation::new(
+            "resources.gpu",
+            reason::UNSCHEDULABLE,
+            if native {
+                "No node has GPUs to hand out. Leave the GPU count out; a job with the native runtime uses its node's own GPU."
+            } else {
+                "No node has GPUs to hand out. Leave the GPU count out."
+            },
+        );
+    }
+    Violation::new(
+        "resources",
+        reason::UNSCHEDULABLE,
+        format!(
+            "No combination of eligible nodes can place {} copies of {}. Reduce the request or change the node constraints.",
+            shape.count, shape.unit
+        ),
+    )
 }
 
 fn suggestions(snapshot: &Snapshot, owner: &str, shape: &Shape) -> Vec<String> {

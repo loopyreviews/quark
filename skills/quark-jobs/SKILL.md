@@ -26,7 +26,13 @@ quark node list --json     # per node: .free, .pool, .info.arch (when reported),
   more is paid for and idle. Programs that use threads or processes per core scale.
 - **Memory.** The data and model in memory plus a margin. A worker above its memory is killed
   with `out_of_memory`.
-- **GPU.** Only if the code uses one; a GPU is 10 CU/h on its own.
+- **GPU.** Only if the code uses one; a GPU is 10 CU/h on its own. `--gpu` works only where a
+  node's `.allocatable.gpu` is above 0. On a Mac node containers are Linux and never see the GPU
+  (no Metal, no PyTorch `mps`): use `--runtime native` without `--gpu`. That needs
+  `.user.policy.native_runtime` from `whoami` and `native` in a node's `.runtimes`; if the policy
+  says no, tell the person to ask an admin rather than trying other images. A native job has no
+  image and no volumes, runs with the node's own programs as the node's user, and shares the GPU
+  with any other native job there.
 - **max_runtime.** About 1.5 to 2 times the expected run, and at least about 10 minutes for a
   short job (a cold start pulls the image; cluster cores may be slower than yours). The job reserves `rate x max_runtime`
   of your weekly and monthly CU when it starts and gives back what it did not use; too long

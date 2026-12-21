@@ -256,6 +256,46 @@ fn estimate_predicts_deadlines_reservations_and_verified_suggestions() {
 }
 
 #[test]
+fn a_gpu_nobody_hands_out_is_named_with_what_to_do_instead() {
+    let refusal = |spec: &quark_model::JobSpec, s: &Snapshot| {
+        let e = estimate(spec, "ada", s);
+        assert!(!e.schedulable);
+        let [v] = &e.violations[..] else {
+            panic!("{:?}", e.violations)
+        };
+        assert_eq!(v.code, reason::UNSCHEDULABLE);
+        (v.field.clone(), v.message.clone())
+    };
+    let mut s = cluster(&[8, 8]);
+    let mut spec = job("train", "ada", 1, 1).spec;
+    spec.resources.gpu = 1;
+
+    let (field, message) = refusal(&spec, &s);
+    assert_eq!(field, "resources.gpu");
+    assert!(!message.contains("native"), "{message}");
+
+    s.nodes[1].runtimes.push(Runtime::Native);
+    let (field, message) = refusal(&spec, &s);
+    assert_eq!(field, "resources.gpu");
+    assert!(message.contains("native runtime"), "{message}");
+
+    // A service has no native runtime to move to.
+    let service = ServiceSpec {
+        resources: spec.resources,
+        ..service().spec
+    };
+    let e = estimate_service(&service, "ada", &s);
+    assert_eq!(e.violations[0].field, "resources.gpu");
+    assert!(!e.violations[0].message.contains("native"));
+
+    // Where some node has GPUs, the request is too big, not impossible in kind.
+    s.nodes[0].allocatable.gpu = 1;
+    assert!(estimate(&spec, "ada", &s).schedulable);
+    spec.resources.gpu = 2;
+    assert_eq!(refusal(&spec, &s).0, "resources");
+}
+
+#[test]
 fn checks_future_limits_and_simulates_ledger_rollover() {
     let mut s = cluster(&[8]);
     s.owners.get_mut("ada").unwrap().policy.cu_weekly = Some(Cu(2.));

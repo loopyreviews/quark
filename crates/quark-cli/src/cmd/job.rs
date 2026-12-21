@@ -178,13 +178,18 @@ pub fn queue(ctx: &Ctx, a: QueueArgs) -> Result<i32> {
 /// ever run it, 3 if the policy refuses it.
 fn estimate_verdict(e: &Estimate) -> Option<CliError> {
     if !e.schedulable {
+        let gpu = e.violations.iter().any(|v| v.field == "resources.gpu");
         return Some(
             CliError::api(
                 quark_model::ErrorCode::Unschedulable,
                 "No node could ever run this as specified.",
             )
             .with_violations(e.violations.clone())
-            .hint("Ask for less per worker: quark capacity shows the largest worker that fits."),
+            .hint(if gpu {
+                "quark node list shows the GPUs and the runtimes each node has."
+            } else {
+                "Ask for less per worker: quark capacity shows the largest worker that fits."
+            }),
         );
     }
     if !e.violations.is_empty() {

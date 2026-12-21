@@ -72,6 +72,30 @@ them changes as you type.
   <img alt="The second step of a new job, its resources, with the steps on the left and the estimate on the right" src="../images/screens/job-new-light.webp">
 </picture>
 
+## Use a GPU
+
+`--gpu 1` gives a container one of a node's GPUs, on nodes that have GPUs to hand out:
+`quark node list` shows them.
+
+**A Mac's GPU is not one of them.** A container on a Mac runs in a Linux virtual machine, and
+Metal does not exist there: PyTorch in a container finds no `mps` device, whatever the image.
+Run the job with the native runtime instead, and leave `--gpu` out:
+
+```sh
+quark job submit --name train-mps --runtime native --cpu 4 --memory 8Gi --max-runtime 2h -- \
+    /bin/sh -c 'python3 -m venv venv && venv/bin/pip install -q torch &&
+      venv/bin/python -c "import torch; print(torch.backends.mps.is_available())"'
+```
+
+A native job is a process on the node itself:
+
+- It needs the `native_runtime` permission, which an admin grants. It runs as the node's own
+  user, with that user's files, so it is for people the platform trusts.
+- It has no image and no volumes. It uses the programs the node has, so bring the rest along or
+  install it as the job starts.
+- The GPU is not counted. Two native jobs on one node share it, and neither is charged for it.
+  Pin them apart with `--node`.
+
 ## Watch it
 
 ```sh

@@ -102,6 +102,7 @@ quark user policy get grace
 quark user policy set grace --cu-weekly 1000 --max-gpu 2 --dry-run
 quark user policy set grace --cu-weekly 1000 --max-gpu 2
 quark user policy set grace --allow public-services
+quark user policy set grace --allow native-runtime    # runs as a node's own user; see Jobs, Use a GPU
 quark user policy set grace --inherit cu-weekly       # back to the role's default
 ```
 
