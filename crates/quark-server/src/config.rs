@@ -42,6 +42,12 @@ pub struct Args {
     /// How people reach the dashboard and API.
     #[arg(long, env = "QUARK_BASE_URL", default_value = "http://localhost:8080")]
     pub base_url: String,
+    /// Other addresses the dashboard and API answer at, separated by commas.
+    #[arg(long, env = "QUARK_ALIAS_URLS", default_value = "")]
+    pub alias_urls: String,
+    /// The address links that people are sent lead to. `QUARK_BASE_URL` when not set.
+    #[arg(long, env = "QUARK_LINK_URL", default_value = "")]
+    pub link_url: String,
     /// 32 random bytes in base64. Encrypts secrets and integration tokens at rest.
     #[arg(long, env = "QUARK_MASTER_KEY", hide_env_values = true)]
     pub master_key: Option<String>,
@@ -343,6 +349,12 @@ pub struct Config {
     pub public_gateway_listen: SocketAddr,
     /// Without a trailing slash.
     pub base_url: Url,
+    /// The other addresses the dashboard and API answer at: the same Quark under another name,
+    /// with its own sign-in, since a browser keeps a session for one host.
+    pub alias_urls: Vec<Url>,
+    /// Where links that people are sent lead, when that is one of `alias_urls` rather than
+    /// `base_url`.
+    pub link_url: Option<Url>,
     pub master_key: MasterKey,
     pub setup_token: Option<Secret>,
     pub log_format: LogFormat,
@@ -365,7 +377,9 @@ impl Config {
 
     /// Checks what was given and works out the defaults.
     pub fn from_args(a: Args) -> Result<Config, ConfigError> {
-        let base_url = base_url(&a.base_url)?;
+        let base_url = base_url("QUARK_BASE_URL", &a.base_url)?;
+        let alias_urls = alias_urls(&a.alias_urls, &base_url)?;
+        let link_url = link_url(&a.link_url, &base_url, &alias_urls)?;
         let master_key = master_key(secret(
             "QUARK_MASTER_KEY",
             a.master_key,
@@ -534,6 +548,8 @@ impl Config {
             gateway_listen,
             public_gateway_listen,
             base_url,
+            alias_urls,
+            link_url,
             master_key,
             setup_token,
             log_format,
@@ -591,9 +607,16 @@ impl Config {
         }
     }
 
-    /// `base_url` with `path` appended, for links people open.
+    /// `path` at the address links lead to, for links people open: an invite, a job's page, the
+    /// page that signs a command-line client in.
     pub fn link(&self, path: &str) -> String {
-        format!("{}{}", self.base_url.as_str().trim_end_matches('/'), path)
+        let to = self.link_url.as_ref().unwrap_or(&self.base_url);
+        format!("{}{}", to.as_str().trim_end_matches('/'), path)
+    }
+
+    /// Every address the dashboard and API answer at: `base_url`, then the aliases.
+    pub fn addresses(&self) -> impl Iterator<Item = &Url> {
+        std::iter::once(&self.base_url).chain(&self.alias_urls)
     }
 
     /// Where Grafana reaches this API for its data source. A Grafana beside the server reaches
@@ -700,22 +723,58 @@ fn http_url(variable: &'static str, s: &str) -> Result<Url, ConfigError> {
     Ok(url)
 }
 
-fn base_url(s: &str) -> Result<Url, ConfigError> {
-    let mut url = http_url("QUARK_BASE_URL", s)?;
+/// An address people open the dashboard at: the root of a host, with nothing after it.
+fn base_url(variable: &'static str, s: &str) -> Result<Url, ConfigError> {
+    let mut url = http_url(variable, s)?;
     if url.query().is_some() || url.fragment().is_some() {
         return Err(bad(
-            "QUARK_BASE_URL",
+            variable,
             "must not have a query or a fragment: give the address people open, like https://quark.example.com.",
         ));
     }
     if url.path() != "/" {
         return Err(bad(
-            "QUARK_BASE_URL",
+            variable,
             "must be the root of a host, like https://quark.example.com: Quark does not run under a sub-path.",
         ));
     }
     url.set_path("");
     Ok(url)
+}
+
+/// `QUARK_ALIAS_URLS`: addresses like `QUARK_BASE_URL`, separated by commas. Naming the base
+/// address again, or an alias twice, changes nothing and is left out.
+fn alias_urls(s: &str, base: &Url) -> Result<Vec<Url>, ConfigError> {
+    let mut out: Vec<Url> = Vec::new();
+    for part in s.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+        let url = base_url("QUARK_ALIAS_URLS", part)?;
+        if url != *base && !out.contains(&url) {
+            out.push(url);
+        }
+    }
+    Ok(out)
+}
+
+/// `QUARK_LINK_URL`: one of the addresses Quark answers at, so a link it hands out leads back
+/// to it.
+fn link_url(s: &str, base: &Url, aliases: &[Url]) -> Result<Option<Url>, ConfigError> {
+    if s.trim().is_empty() {
+        return Ok(None);
+    }
+    let url = base_url("QUARK_LINK_URL", s)?;
+    if url == *base {
+        return Ok(None);
+    }
+    if !aliases.contains(&url) {
+        return Err(bad(
+            "QUARK_LINK_URL",
+            format!(
+                "\"{}\" is not an address Quark answers at: use QUARK_BASE_URL or one of QUARK_ALIAS_URLS.",
+                s.trim()
+            ),
+        ));
+    }
+    Ok(Some(url))
 }
 
 /// `host[:port]` of a URL, the way Docker names a registry.
@@ -796,6 +855,74 @@ mod tests {
         );
         assert_eq!(c.data_dir, PathBuf::from("-data"));
         assert_eq!(c.cluster, ClusterMode::Fake);
+    }
+
+    #[test]
+    fn more_addresses_than_one() {
+        let c = parse(&[]).unwrap();
+        assert!(c.alias_urls.is_empty());
+        assert_eq!(c.link_url, None);
+        assert_eq!(c.addresses().count(), 1);
+
+        let c = parse(&[
+            "--base-url",
+            "https://quark.example.com",
+            "--alias-urls",
+            " https://quark.example.org , http://quark.example.net:8080/,https://quark.example.com,https://quark.example.org",
+        ])
+        .unwrap();
+        // The base address again and a repeated alias are left out.
+        let aliases: Vec<&str> = c.alias_urls.iter().map(Url::as_str).collect();
+        assert_eq!(
+            aliases,
+            [
+                "https://quark.example.org/",
+                "http://quark.example.net:8080/"
+            ]
+        );
+        assert_eq!(c.addresses().count(), 3);
+        assert_eq!(c.addresses().next(), Some(&c.base_url));
+        // Links lead to the base address until told otherwise.
+        assert_eq!(c.link("/invite/x"), "https://quark.example.com/invite/x");
+
+        let c = parse(&[
+            "--base-url",
+            "https://quark.example.com",
+            "--alias-urls",
+            "https://quark.example.org",
+            "--link-url",
+            "https://quark.example.org/",
+        ])
+        .unwrap();
+        assert_eq!(c.link("/invite/x"), "https://quark.example.org/invite/x");
+        assert_eq!(c.base_url.as_str(), "https://quark.example.com/");
+        // Naming the base address is the default, said aloud.
+        let c = parse(&[
+            "--base-url",
+            "https://quark.example.com",
+            "--link-url",
+            "https://quark.example.com",
+        ])
+        .unwrap();
+        assert_eq!(c.link_url, None);
+
+        // An alias is an address like the base one; a link leads only where Quark answers.
+        assert_eq!(
+            variable_of(&["--alias-urls", "https://quark.example.org/app"]),
+            "QUARK_ALIAS_URLS"
+        );
+        assert_eq!(
+            variable_of(&["--alias-urls", "quark.example.org"]),
+            "QUARK_ALIAS_URLS"
+        );
+        assert_eq!(
+            variable_of(&["--link-url", "https://elsewhere.example.org"]),
+            "QUARK_LINK_URL"
+        );
+        assert_eq!(
+            variable_of(&["--link-url", "https://quark.example.org?x=1"]),
+            "QUARK_LINK_URL"
+        );
     }
 
     #[test]

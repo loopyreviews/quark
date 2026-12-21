@@ -48,11 +48,14 @@ async fn hostnames(
         .filter(|r| r.public && r.integration_id.as_deref() == Some(id))
         .map(|r| r.hostname)
         .collect();
-    if scope == IntegrationScope::Platform
-        && let Some(host) = state.config.base_url.host_str()
-        && under(&host.to_ascii_lowercase(), domain)
-    {
-        out.insert(host.to_ascii_lowercase());
+    if scope == IntegrationScope::Platform {
+        for url in state.config.addresses() {
+            if let Some(host) = url.host_str().map(str::to_ascii_lowercase)
+                && under(&host, domain)
+            {
+                out.insert(host);
+            }
+        }
     }
     Ok(out)
 }

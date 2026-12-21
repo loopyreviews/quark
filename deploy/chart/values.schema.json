@@ -74,6 +74,8 @@
         "QUARK_GATEWAY_LISTEN": {"$ref": "#/definitions/address"},
         "QUARK_PUBLIC_GATEWAY_LISTEN": {"$ref": "#/definitions/address"},
         "QUARK_BASE_URL": {"type": "string", "pattern": "^https?://.+"},
+        "QUARK_ALIAS_URLS": {"type": "string", "pattern": "^(https?://[^,]+(,\\s*https?://[^,]+)*)?$"},
+        "QUARK_LINK_URL": {"type": "string", "pattern": "^(https?://.+)?$"},
         "QUARK_LOG_FORMAT": {"enum": ["text", "json"]},
         "QUARK_CLUSTER": {"enum": ["in-cluster", "fake", "kubeconfig"]},
         "QUARK_KUBECONFIG": {"type": "string"},

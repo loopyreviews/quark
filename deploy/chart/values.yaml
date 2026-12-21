@@ -32,6 +32,8 @@ config:
   QUARK_GATEWAY_LISTEN: "0.0.0.0:8081"
   QUARK_PUBLIC_GATEWAY_LISTEN: "0.0.0.0:8082"
   QUARK_BASE_URL: http://localhost:8080
+  QUARK_ALIAS_URLS: "" # Other addresses the dashboard answers at, comma-separated
+  QUARK_LINK_URL: "" # Where links people are sent lead; QUARK_BASE_URL when empty
   QUARK_LOG_FORMAT: text
   QUARK_CLUSTER: in-cluster
   QUARK_KUBECONFIG: "" # For example /etc/quark/kube/config

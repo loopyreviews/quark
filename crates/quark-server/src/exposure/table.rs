@@ -151,13 +151,19 @@ pub async fn refresh(state: &AppState) -> anyhow::Result<()> {
     }
     ex.table.replace(map);
 
-    // Quark's own address goes through the public gateway while it falls under the domain of a
-    // platform integration, whatever that integration's status: traffic for the dashboard may
-    // well be arriving while its connector restarts or its last check found something, and
-    // answering it then is the point.
-    let host = ex.own_site.host().to_string();
+    // Quark's own addresses go through the public gateway while one of them falls under the
+    // domain of a platform integration, whatever that integration's status: traffic for the
+    // dashboard may well be arriving while its connector restarts or its last check found
+    // something, and answering it then is the point. An alias under no such domain is answered
+    // along with them: whoever runs the platform sends it here by hand, through the same
+    // connector.
     let covered = state.store.integrations().await?.into_iter().any(|i| {
-        i.scope == IntegrationScope::Platform && super::integrations::under(&host, &i.config.domain)
+        i.scope == IntegrationScope::Platform
+            && ex
+                .own_site
+                .hosts()
+                .iter()
+                .any(|host| super::integrations::under(host, &i.config.domain))
     });
     ex.own_site.set_active(covered);
     Ok(())

@@ -68,16 +68,20 @@ pub struct Door {
 
 impl Door {
     /// The door of a request. The public gateway marks a request it knows came over HTTPS
-    /// when it hands it over. Any other request is taken to be at the address `QUARK_BASE_URL`
-    /// names, with its scheme, when it asks for that host and port; anything else (a node
-    /// port, a port forward, an address inside the cluster) is plain HTTP.
+    /// when it hands it over. Any other request is taken to be at one of the addresses Quark
+    /// answers at (`QUARK_BASE_URL`, `QUARK_ALIAS_URLS`), with that address's scheme, when it
+    /// asks for its host and port; anything else (a node port, a port forward, an address
+    /// inside the cluster) is plain HTTP.
     pub fn of(parts: &Parts, state: &AppState) -> Door {
         if let Some(d) = parts.extensions.get::<Door>() {
             return *d;
         }
-        let base = &state.config.base_url;
+        let asked = asked(parts);
         Door {
-            https: base.scheme() == "https" && same_address(asked(parts), base),
+            https: state
+                .config
+                .addresses()
+                .any(|a| a.scheme() == "https" && same_address(asked, a)),
         }
     }
 

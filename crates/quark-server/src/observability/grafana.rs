@@ -28,14 +28,16 @@ fn disabled() -> ApiError {
 
 pub(super) async fn proxy(State(s): State<AppState>, req: Request) -> ApiResult<Response> {
     let (mut parts, body) = req.into_parts();
-    let base = &s.config.base_url;
     let door = session::Door::of(&parts, &s);
     // Grafana's own JS cannot add Quark's CSRF header, so the readable cookie is bridged for a
-    // request that says which page sent it, and only for a page of Quark's own: one at the
-    // configured address, or at the very address this request asks for, which is the dashboard
-    // again behind a node port or a port forward.
+    // request that says which page sent it, and only for a page of Quark's own: one at an
+    // address Quark answers at, or at the very address this request asks for, which is the
+    // dashboard again behind a node port or a port forward.
     if let Some(origin) = parts.headers.get(header::ORIGIN) {
-        let ours = origin == base.origin().ascii_serialization().as_str()
+        let ours = s
+            .config
+            .addresses()
+            .any(|a| origin == a.origin().ascii_serialization().as_str())
             || door.is_origin_of(&parts, origin);
         if !ours || parts.headers.get_all(header::ORIGIN).iter().count() != 1 {
             return Err(ApiError::forbidden("Open Grafana from the Quark dashboard.").into());
@@ -94,6 +96,8 @@ pub(super) async fn proxy(State(s): State<AppState>, req: Request) -> ApiResult<
         .extensions
         .get::<ConnectInfo<SocketAddr>>()
         .map_or(Ipv4Addr::LOCALHOST.into(), |c| c.0.ip());
+    // Grafana is told the address it was set up with, whichever of Quark's the page came from.
+    let base = &s.config.base_url;
     let client = ClientInfo::direct(
         ip,
         door.scheme(),

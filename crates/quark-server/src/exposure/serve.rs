@@ -108,30 +108,33 @@ impl TrustedPeers for Peers {
     }
 }
 
-/// Whether Quark's own address is answered on the public gateway, and which address that is.
+/// Whether Quark's own addresses are answered on the public gateway, and which hosts they are.
 pub struct OwnSiteState {
-    host: String,
+    hosts: Vec<String>,
     active: AtomicBool,
 }
 
 impl OwnSiteState {
     pub fn new(config: &Config) -> OwnSiteState {
+        let mut hosts: Vec<String> = Vec::new();
+        for url in config.addresses() {
+            let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
+            if !host.is_empty() && !hosts.contains(&host) {
+                hosts.push(host);
+            }
+        }
         OwnSiteState {
-            host: config
-                .base_url
-                .host_str()
-                .unwrap_or_default()
-                .to_ascii_lowercase(),
+            hosts,
             active: AtomicBool::new(false),
         }
     }
 
-    /// The host of `QUARK_BASE_URL`.
-    pub fn host(&self) -> &str {
-        &self.host
+    /// The hosts of `QUARK_BASE_URL` and `QUARK_ALIAS_URLS`, the base address's first.
+    pub fn hosts(&self) -> &[String] {
+        &self.hosts
     }
 
-    /// Whether the public gateway answers it now.
+    /// Whether the public gateway answers them now.
     pub fn active(&self) -> bool {
         self.active.load(Ordering::Relaxed)
     }
@@ -139,7 +142,7 @@ impl OwnSiteState {
     pub(crate) fn set_active(&self, active: bool) {
         let was = self.active.swap(active, Ordering::Relaxed);
         if was != active {
-            tracing::info!(host = %self.host, active, "Quark's own address on the public gateway changed");
+            tracing::info!(hosts = ?self.hosts, active, "Quark's own address on the public gateway changed");
         }
     }
 }
@@ -153,7 +156,7 @@ struct Site {
 #[async_trait]
 impl OwnSite for Site {
     fn answers(&self, host: &str, listener: Listener) -> bool {
-        listener.public && self.own.active() && host == self.own.host
+        listener.public && self.own.active() && self.own.hosts.iter().any(|h| h == host)
     }
 
     async fn handle(&self, req: Request<GatewayBody>, client: ClientInfo) -> Response<GatewayBody> {

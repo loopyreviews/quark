@@ -231,6 +231,144 @@ async fn no_service_or_control_takes_quarks_address() {
     }
 }
 
+/// Another name for the dashboard, under no domain Quark publishes on.
+const ALIAS_HOST: &str = "quark.example.org";
+
+#[tokio::test]
+async fn an_alias_answers_like_the_address_itself() {
+    let e = Edge::start_with(|c| {
+        c.alias_urls = vec![url::Url::parse(&format!("https://{ALIAS_HOST}")).unwrap()];
+    })
+    .await;
+    let ada = e.setup().await;
+    // Like the address itself, it is not on the public gateway until the dashboard is.
+    let r = e.public(Method::GET, ALIAS_HOST, "/").send().await;
+    assert_eq!(r.status, 404);
+    let d = declare(&e, &ada, "zone", "example.com", "platform").await;
+    assert_eq!(d["status"], "ready", "{d}");
+    e.refresh().await;
+
+    let direct = e.api(Method::GET, "/").send().await;
+    for host in [ALIAS_HOST, "QUARK.example.org"] {
+        let via = e.public(Method::GET, host, "/").send().await;
+        assert_eq!(via.status, 200, "{host}: {}", via.text());
+        assert_eq!(via.body, direct.body, "{host}: the dashboard's index");
+    }
+    // It is an HTTPS address of Quark's own, so a session there has the names bound to the
+    // host, and the plain names are no session.
+    let r = e
+        .public(Method::GET, ALIAS_HOST, "/api/v1/auth/me")
+        .host_session(&ada)
+        .send()
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let r = e
+        .public(Method::GET, ALIAS_HOST, "/api/v1/auth/me")
+        .session(&ada)
+        .send()
+        .await;
+    assert_eq!(r.status, 401, "{}", r.text());
+    // Signing in there sets them, whether the request came through the gateway or straight to
+    // the API from something that ends TLS in front of it.
+    for r in [
+        e.public(Method::POST, ALIAS_HOST, "/api/v1/auth/login")
+            .json(json!({"login": "ada", "password": PASSWORD}))
+            .send()
+            .await,
+        e.api(Method::POST, "/api/v1/auth/login")
+            .header("host", ALIAS_HOST)
+            .json(json!({"login": "ada", "password": PASSWORD}))
+            .send()
+            .await,
+    ] {
+        assert_eq!(r.status, 200, "{}", r.text());
+        assert!(r.cookie("__Host-quark_session").is_some(), "{}", r.jar());
+        assert!(r.cookie("quark_session").is_none(), "{}", r.jar());
+    }
+    // A name that is neither stays unknown, and not on the private listener.
+    let r = e.public(Method::GET, "quark.example.net", "/").send().await;
+    assert_eq!(r.status, 404);
+    let r = e.private(Method::GET, ALIAS_HOST, "/").send().await;
+    assert_eq!(r.status, 404);
+
+    // Nobody else gets the name: not a service, and not a user's own domain around it.
+    declare(&e, &ada, "org", "example.org", "platform").await;
+    let mut spec = web("thief");
+    spec["expose"] = json!({"public": true, "hostname": ALIAS_HOST});
+    let r = e
+        .api(Method::POST, "/api/v1/services")
+        .session(&ada)
+        .json(spec)
+        .send()
+        .await;
+    assert_eq!(r.status, 422, "{}", r.text());
+    assert!(r.text().contains("is Quark's own address"), "{}", r.text());
+}
+
+#[tokio::test]
+async fn an_alias_under_the_platform_s_domain_brings_the_dashboard_along() {
+    // The address itself is somewhere the platform does not publish; an alias is.
+    let e = Edge::start_with(|c| {
+        c.base_url = url::Url::parse("https://quark.example.net").unwrap();
+        c.alias_urls = vec![url::Url::parse(&format!("https://{BASE_HOST}")).unwrap()];
+    })
+    .await;
+    let ada = e.setup().await;
+    let r = e.public(Method::GET, BASE_HOST, "/").send().await;
+    assert_eq!(r.status, 404);
+    // A user's own domain may not carry the alias either.
+    let r = e
+        .api(Method::POST, "/api/v1/integrations/domain")
+        .session(&ada)
+        .json(json!({"name": "mine", "domain": "example.com"}))
+        .send()
+        .await;
+    assert_eq!(r.status, 422, "{}", r.text());
+    declare(&e, &ada, "zone", "example.com", "platform").await;
+    e.refresh().await;
+    assert!(e.ex.own_site.active());
+    let r = e.public(Method::GET, BASE_HOST, "/").send().await;
+    assert_eq!(r.status, 200, "{}", r.text());
+}
+
+#[tokio::test]
+async fn links_lead_to_the_address_chosen_for_them() {
+    let e = Edge::start_with(|c| {
+        let alias = url::Url::parse(&format!("https://{ALIAS_HOST}")).unwrap();
+        c.alias_urls = vec![alias.clone()];
+        c.link_url = Some(alias);
+    })
+    .await;
+    let ada = e.setup().await;
+    let r = e
+        .api(Method::POST, "/api/v1/users")
+        .session(&ada)
+        .json(json!({"username": "grace", "role": "member"}))
+        .send()
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let link = r.json()["invite_url"].as_str().unwrap().to_string();
+    assert!(
+        link.starts_with(&format!("https://{ALIAS_HOST}/invite/")),
+        "an invite leads to the chosen address"
+    );
+    let r = e
+        .api(Method::POST, "/api/v1/services")
+        .session(&ada)
+        .json(web("demo"))
+        .send()
+        .await;
+    assert_eq!(r.status, 201, "{}", r.text());
+    let url = r.json()["url"].as_str().unwrap().to_string();
+    assert!(
+        url.starts_with(&format!("https://{ALIAS_HOST}/services/")),
+        "{url}"
+    );
+    // What the server says its address is does not change.
+    let info = e.api(Method::GET, "/api/v1/info").send().await.json();
+    assert_eq!(info["base_url"], format!("https://{BASE_HOST}"), "{info}");
+}
+
 #[tokio::test]
 async fn the_address_is_only_handed_over_to_the_platform_s_domain() {
     let e = Edge::start().await;

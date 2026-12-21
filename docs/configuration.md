@@ -13,6 +13,8 @@ Any variable that holds a secret also accepts a `_FILE` variant naming a file to
 | `QUARK_GATEWAY_LISTEN` | `0.0.0.0:8081` | The gateway for private access: answers every hostname it knows |
 | `QUARK_PUBLIC_GATEWAY_LISTEN` | `0.0.0.0:8082` | The gateway the tunnel connector talks to: answers only hostnames that are published |
 | `QUARK_BASE_URL` | `http://localhost:8080` | How people reach the dashboard and API. Used in links and redirects. |
+| `QUARK_ALIAS_URLS` | none | Other addresses the dashboard and API answer at, separated by commas, each the root of a host like `QUARK_BASE_URL`. It is the same Quark under another name: people sign in at each address separately, since a browser keeps a session for one host. No service, control or user's domain may take an alias. The public gateway answers an alias whenever it answers the dashboard, so an alias outside the platform's domain works once its name is sent to the same tunnel. The registry, single sign-on for services and Grafana's own links stay at `QUARK_BASE_URL`. |
+| `QUARK_LINK_URL` | `QUARK_BASE_URL` | Where the links Quark hands out lead: invites, the page that signs a command-line client in, the `url` of a job, a service or a dashboard. One of `QUARK_BASE_URL` and `QUARK_ALIAS_URLS`. |
 | `QUARK_MASTER_KEY` | required | 32 random bytes in base64. Encrypts secrets and integration tokens at rest. Losing it loses them. |
 | `QUARK_SETUP_TOKEN` | generated | Lets the first visitor create the admin. When generated, it is logged once at startup. |
 | `QUARK_LOG_FORMAT` | `text` | `text` or `json` |

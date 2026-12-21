@@ -91,11 +91,7 @@ pub async fn service_view(state: &AppState, row: &ServiceRow) -> anyhow::Result<
     {
         s.cu.reserved = Cu(row.cu_rate * (end - now).num_milliseconds() as f64 / 3_600_000.0);
     }
-    s.url = Some(format!(
-        "{}/services/{}",
-        state.config.base_url.as_str().trim_end_matches('/'),
-        row.id
-    ));
+    s.url = Some(state.config.link(&format!("/services/{}", row.id)));
     Ok(s)
 }
 
@@ -117,11 +113,7 @@ pub async fn job_view(state: &AppState, row: &JobRow, reveal: bool) -> anyhow::R
         0.0
     };
     let mut job = row.to_job(spent, reserved);
-    job.url = Some(format!(
-        "{}/jobs/{}",
-        state.config.base_url.as_str().trim_end_matches('/'),
-        row.id
-    ));
+    job.url = Some(state.config.link(&format!("/jobs/{}", row.id)));
     if !reveal {
         redact(&mut job);
     }

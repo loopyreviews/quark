@@ -81,7 +81,9 @@ URLs from the release namespace. The `quark` ClusterIP exposes API/registry on 8
 private gateway on 8081 and the tunnel target on 8082. Listener overrides change the
 container ports and probes. Bind to all pod interfaces so probes and loopback scrapes work.
 Set `QUARK_BASE_URL` to the actual browser origin and adjust the internal URLs for a
-custom DNS suffix. `QUARK_STORAGE_CLASS` controls workload volumes separately.
+custom DNS suffix. When people reach the dashboard under more than one name, list the
+others in `QUARK_ALIAS_URLS` and choose with `QUARK_LINK_URL` which one links lead to.
+`QUARK_STORAGE_CLASS` controls workload volumes separately.
 
 The default `in-cluster` mode projects a rotating service-account token. For `kubeconfig`
 mode set `kubeconfigSecret`, `QUARK_KUBECONFIG` (for example `/etc/quark/kube/config`)

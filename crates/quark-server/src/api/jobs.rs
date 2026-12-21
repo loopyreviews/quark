@@ -553,14 +553,8 @@ async fn queue(
     };
     view.running.retain(|j| in_pool(j));
     view.waiting.retain(|e| in_pool(&e.job));
-    let base = state
-        .config
-        .base_url
-        .as_str()
-        .trim_end_matches('/')
-        .to_string();
     let fix = |j: &mut Job| {
-        j.url = Some(format!("{base}/jobs/{}", j.id));
+        j.url = Some(state.config.link(&format!("/jobs/{}", j.id)));
         if !(auth.is_admin() || j.owner == auth.user.username) {
             views::redact(j);
         }
