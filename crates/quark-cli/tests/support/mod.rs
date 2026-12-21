@@ -519,6 +519,6 @@ pub fn info() -> Value {
         "base_url": "https://quark.example.com",
         "registry": {"push_host": "quark.example.com", "pull_host": "registry.quark.svc:5000", "insecure": false},
         "gateway": {"private_url": "https://{label}.quark.example.com", "public_domains": []},
-        "features": {"metrics": true, "grafana": true, "public_services": false, "native_runtime": false},
+        "features": {"registry":true,"metrics": true, "grafana": true, "public_services": false, "native_runtime": false},
     }))
 }

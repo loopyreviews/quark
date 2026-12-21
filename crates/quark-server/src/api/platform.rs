@@ -119,6 +119,7 @@ async fn info(
     let (registry, private_url) = match &caller {
         Some(_) => (
             RegistryInfo {
+                architectures: crate::images::architectures(&state, caller.as_ref()).await?,
                 push_host: c.registry.push_host.clone(),
                 pull_host: c.registry.pull_host.clone(),
                 insecure: c.registry.insecure,
@@ -127,6 +128,7 @@ async fn info(
         ),
         None => (
             RegistryInfo {
+                architectures: Vec::new(),
                 push_host: String::new(),
                 pull_host: String::new(),
                 insecure: false,
@@ -146,6 +148,7 @@ async fn info(
         },
         // Configured is not enough: the module that serves the feature must be mounted too.
         features: Features {
+            registry: state.has_module("registry"),
             metrics: c.metrics.prometheus_url.is_some() && state.has_module("metrics"),
             grafana: c.metrics.grafana_url.is_some() && state.has_module("metrics"),
             public_services,

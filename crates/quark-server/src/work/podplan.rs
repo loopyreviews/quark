@@ -61,12 +61,12 @@ impl From<quark_store::StoreError> for PrepareError {
     }
 }
 
-/// Makes what a workload's pods need. `image` is the resolved reference, `None` for a native job.
+/// Makes what a workload's pods need. `image` contains the written and resolved references, `None` for a native job.
 pub async fn prepare(
     state: &AppState,
     owner: &UserRow,
     workload_id: &str,
-    image: Option<&str>,
+    image: Option<(&str, &str)>,
     secrets: &[SecretRef],
     mounts: &[VolumeMount],
 ) -> Result<Prepared, PrepareError> {
@@ -75,11 +75,14 @@ pub async fn prepare(
     state.cluster.ensure_namespace(&ns, &ns_labels).await?;
     let mut prepared = Prepared::default();
 
-    if let Some(image) = image {
-        let resolved = seams::resolve_image(state, owner, image)
+    if let Some((written, pinned)) = image {
+        let login = state
+            .seams
+            .image_resolver()
+            .pull(state, owner, written, pinned)
             .await
             .map_err(|e| PrepareError::Missing(e.message))?;
-        if let Some(pull) = resolved.pull {
+        if let Some(pull) = login {
             state
                 .cluster
                 .apply_pull_secret(&ns, PULL_SECRET, &pull.host, &pull.user, &pull.password)

@@ -49,6 +49,12 @@ pub struct Identity {
     pub username: String,
     /// Allows catalog access and writes to any namespace.
     pub admin: bool,
+    /// May publish blobs and manifests.
+    pub push: bool,
+    /// May remove published content. Upload cancellation only needs push.
+    pub delete: bool,
+    /// An audit label, never the credential itself.
+    pub token_name: Option<String>,
 }
 
 /// The host checks token scope, expiry, status and revocation on every request.
@@ -56,6 +62,9 @@ pub struct Identity {
 pub trait Authenticator: Send + Sync {
     /// Return None for invalid credentials and an error for backend failures.
     async fn authenticate(&self, credentials: Credentials) -> Result<Option<Identity>>;
+
+    /// Called after a distribution write commits, including on disconnected uploads.
+    async fn changed(&self, _actor: &Identity, _repo: &str, _path: &str, _method: &http::Method) {}
 }
 
 /// Policy hooks must fail closed on lookup errors and must not reenter the registry.
@@ -65,6 +74,12 @@ pub trait Policy: Send + Sync {
     async fn quota(&self, owner: &str) -> Result<Option<u64>>;
     /// Count unfinished workloads using a bare tag or digest in this repository.
     async fn in_use(&self, repository: &str, reference: &str) -> Result<u32>;
+
+    /// Count each workload only once if both its original tag and pinned digest match.
+    async fn tag_usage(&self, repo: &str, tag: &str, digest: &str) -> Result<u32> {
+        let by_tag = self.in_use(repo, tag).await?;
+        Ok(by_tag.saturating_add(self.in_use(repo, digest).await?))
+    }
 }
 
 /// Registry tuning. Durations are stored at microsecond precision.
@@ -173,15 +188,10 @@ impl IntoResponse for Error {
             } => (status, code, message),
             e => {
                 tracing::error!(error=%e,"Registry operation failed");
-                let status = if matches!(e, Error::Unavailable) {
-                    Status::SERVICE_UNAVAILABLE
-                } else {
-                    Status::INTERNAL_SERVER_ERROR
-                };
                 (
-                    status,
+                    Status::SERVICE_UNAVAILABLE,
                     "UNKNOWN",
-                    "Registry operation failed. Retry later or contact an administrator.".into(),
+                    "The registry is unavailable. Ask an administrator to check the data volume's free space, permissions and database.".into(),
                 )
             }
         };

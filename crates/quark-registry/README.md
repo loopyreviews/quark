@@ -12,9 +12,13 @@ compression and short API timeouts. Serve through TLS outside local development.
 - Implement `Authenticator` over the token store. Check the registry scope,
   account status, expiry and Basic username. Return `Ok(None)` for invalid
   credentials and `Err(Error::Unavailable)` when verification is unavailable.
+  Set `Identity.push` and `Identity.delete` independently. Both are false for a
+  pull credential. Set `token_name` to an audit label only. The optional
+  `changed` callback runs after publication or deletion, once per object.
 - Implement `Policy` over effective byte limits and unfinished workloads.
   Count references by their bare tag or digest within the full repository
-  path. Count each workload once across the two queries for a tag. Policy
+  path. Override `tag_usage` to count each workload once when tracking both
+  its original tag and its resolved digest. Policy
   calls can run inside a registry transaction. Avoid reentering the registry.
 - Authorize management calls in the host. Only the distribution router checks
   credentials. Use `resolve` at admission and persist the digest with the

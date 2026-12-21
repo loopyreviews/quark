@@ -223,13 +223,41 @@ what it did not use when it ends. Weeks start Monday 00:00 UTC; months are calen
 
 ## Images
 
-Quark's registry speaks the OCI distribution protocol at `/v2/` on the main address. Repositories
-are `<username>/<name>`. `docker login <push_host>` takes a username and an API token with the
-`registry` scope as the password. Members push to their own namespace and pull anything; admins
-push anywhere.
+Quark serves the OCI distribution protocol at `/v2/` on the main listener. `GET /info`
+reports `features.registry` when the module is mounted. For signed-in callers,
+`registry.architectures` lists the distinct architectures of ready container nodes in
+their allowed pools. The list is omitted when unknown. This lets a registry-only token
+check an image before uploading without access to node records.
 
-In a spec, `image: ada/train:1` means that repository in Quark's registry. An image with a
-registry host in it (`ghcr.io/...`, `docker.io/library/python:3.12`) is pulled from there.
+Use `docker login <push_host>` with a username and a live API token carrying the
+`registry` scope as the password, or send the token as a bearer. CLI device sign-in
+includes this scope by default. Everyone can pull. Members with `push_images` can
+push under their username and admins can push anywhere. Viewers and the derived
+node credential can only pull. Published content deletion over OCI also requires
+`write`. The owner's `registry_quota` counts each distinct blob once across their
+repositories, even when an admin pushes it.
+
+In a job or service, `ada/train:1` resolves locally. A missing tag defaults to
+`latest`. Quark keeps the input in `spec.image` and stores the immutable
+`<pull_host>/ada/train@sha256:...` in `image`. Retries within the job, new replicas
+and service restarts use that digest. To pick up a moved tag, include `image` again
+in a service patch. A new submission resolves afresh. Local images must support an
+eligible node architecture when known. Images with explicit registry hosts pass
+through without inspection or credentials. To pull from Docker Hub, write
+`docker.io/pytorch/pytorch:2.4`.
+
+Readers can browse all repositories. Changes require ownership and write access or
+administrative access. `ImageTag.in_use` counts unfinished jobs and live services
+matching the tag or its current digest, once per workload. Both the submitted tag and
+the pinned digest stay protected if a tag moves. Deleting a user with `force=true`
+removes their repositories and pending uploads after stopping their work. If another
+user's work still needs an image, deletion returns `conflict`.
+
+Retention and collection run at 03:00 UTC, after deletion and on an admin's request.
+Deleting a tag does not immediately reclaim space. Untagged manifests observe the
+repository's `untagged_after` and at least one hour of grace. Inactive upload sessions
+expire after 24 hours. `GET /registry` includes the data volume's `free_bytes` and
+the last completed collection report when available.
 
 | Route | Auth | Body | Returns |
 |---|---|---|---|

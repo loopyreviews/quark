@@ -70,7 +70,7 @@ fn invalid() -> Error {
 }
 fn quota_error(limit: u64, usage: u64) -> Error {
     denied(format!(
-        "This push would exceed the storage limit of {limit} bytes. Current usage is {usage} bytes."
+        "This push would exceed the storage limit of {limit} bytes. Current usage is {usage} bytes. Delete unused repositories or prune old tags and wait for collection, or ask an administrator to raise the quota."
     ))
 }
 
