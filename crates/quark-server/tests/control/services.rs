@@ -277,3 +277,36 @@ async fn a_service_is_suspended_when_its_owner_runs_out_and_resumes_after() {
     env.services().await;
     assert_eq!(env.service(&s.id).await.state, ServiceState::Running);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_replica_on_a_lost_node_moves_to_another() {
+    let env = Env::with_nodes(&[node("node-a", 1000, 2048), node("node-b", 1000, 2048)]).await;
+    let s = running(&env, "grace", web("web", 2)).await;
+    env.cluster.kill_node("node-a");
+    control::nodes::pass(&env.state).await.unwrap();
+    env.services().await;
+    let said = env.state.store.workload_events(&s.id).await.unwrap();
+    assert!(
+        said.iter().any(|e| e
+            .message
+            .ends_with("was lost with its node node-a; replacing it.")),
+        "{said:?}"
+    );
+    // There is no room for it elsewhere yet: degraded, with the reason.
+    let row = env.service(&s.id).await;
+    assert_eq!(
+        (row.state, row.ready_replicas),
+        (ServiceState::Degraded, 1),
+        "{row:?}"
+    );
+    env.cluster.add_node(node("node-c", 1000, 2048));
+    control::nodes::pass(&env.state).await.unwrap();
+    env.services().await;
+    env.run_pods("grace", &s.id).await;
+    env.services().await;
+    let rows = env.state.store.pods_of(&s.id).await.unwrap();
+    let mut nodes: Vec<&str> = rows.iter().map(|r| r.node.as_str()).collect();
+    nodes.sort();
+    assert_eq!(nodes, vec!["node-b", "node-c"]);
+    assert_eq!(env.service(&s.id).await.state, ServiceState::Running);
+}

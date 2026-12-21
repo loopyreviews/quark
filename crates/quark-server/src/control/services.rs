@@ -85,9 +85,10 @@ async fn reconcile(
         return Ok(());
     }
 
-    // What the pods are doing; replace what is lost.
-    let mut lost = Vec::new();
+    // What the pods are doing; replace what is lost, saying why.
+    let mut lost: Vec<(String, String)> = Vec::new();
     for row in &mut mine {
+        let node_gone = !live_nodes.contains(&row.node);
         match observed.get(&row.name) {
             Some(obs) => {
                 if row.uid.as_deref() != Some(obs.uid.as_str()) || row.ready != obs.ready {
@@ -99,35 +100,45 @@ async fn reconcile(
                     row.uid = Some(obs.uid.clone());
                     row.ready = obs.ready;
                 }
-                let node_gone = obs.node.as_ref().is_some_and(|n| !live_nodes.contains(n));
-                if node_gone || obs.phase == "Failed" {
-                    lost.push(row.name.clone());
+                let on = obs.node.as_deref().unwrap_or(&row.node);
+                if !live_nodes.contains(on) {
+                    let why = format!(
+                        "Replica {} was lost with its node {on}; replacing it.",
+                        row.index
+                    );
+                    lost.push((row.name.clone(), why));
+                } else if obs.phase == "Failed" {
+                    let why = format!("Replica {} failed; replacing it.", row.index);
+                    lost.push((row.name.clone(), why));
                 }
             }
-            None if row.uid.is_some() || !live_nodes.contains(&row.node) => {
-                lost.push(row.name.clone())
+            None if node_gone => {
+                let why = format!(
+                    "Replica {} was lost with its node {}; replacing it.",
+                    row.index, row.node
+                );
+                lost.push((row.name.clone(), why));
+            }
+            None if row.uid.is_some() => {
+                let why = format!(
+                    "Replica {} disappeared from the cluster; replacing it.",
+                    row.index
+                );
+                lost.push((row.name.clone(), why));
             }
             None => {}
         }
     }
-    if !lost.is_empty() {
-        for row in mine.iter().filter(|r| lost.contains(&r.name)) {
+    for (name, why) in &lost {
+        if let Some(row) = mine.iter().find(|r| &r.name == name) {
             state
                 .store
-                .add_event(
-                    &svc.id,
-                    now,
-                    "replica_lost",
-                    &format!(
-                        "Replica {} was lost with its node {}; replacing it.",
-                        row.index, row.node
-                    ),
-                )
+                .add_event(&svc.id, now, "replica_lost", why)
                 .await?;
             pods::stop(state, row, observed.get(&row.name), now).await?;
         }
-        mine.retain(|r| !lost.contains(&r.name));
     }
+    mine.retain(|r| !lost.iter().any(|(n, _)| n == &r.name));
 
     // Expiry.
     if svc.expires_at.is_some_and(|t| t <= now) && !svc.spec.persistent {
