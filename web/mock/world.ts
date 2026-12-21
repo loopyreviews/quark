@@ -175,7 +175,8 @@ interface Account extends User {
   password: string;
 }
 
-export type Scenario = "default" | "setup" | "empty" | "down" | "slow";
+/** `off` runs without metrics, Grafana and dashboards (see part2.ts). */
+export type Scenario = "default" | "setup" | "empty" | "down" | "slow" | "off";
 
 export class World {
   readonly t0 = Date.now();
