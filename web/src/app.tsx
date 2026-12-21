@@ -11,7 +11,6 @@ import { Account } from "./pages/Account.tsx";
 import { AcceptInvite, Device, SignIn, Setup } from "./pages/auth.tsx";
 import { JobPage } from "./pages/Job.tsx";
 import { Jobs } from "./pages/Jobs.tsx";
-import { Later } from "./pages/Later.tsx";
 import { NewJob } from "./pages/NewJob.tsx";
 import { Overview } from "./pages/Overview.tsx";
 import { Queue } from "./pages/Queue.tsx";
@@ -50,8 +49,6 @@ function activeKey(r: Route): NavKey {
       return "account";
     case "kit":
       return "kit";
-    case "later":
-      return r.section;
     case "nodes":
     case "node":
       return "nodes";
@@ -122,8 +119,6 @@ function page(r: Route): ReactNode {
       return <DashboardEditor key={r.id} id={r.id} />;
     case "explore":
       return <Explore />;
-    case "later":
-      return <Later key={`${r.section}/${r.param ?? ""}`} section={r.section} param={r.param} />;
     case "kit":
       return Kit ? (
         <Suspense fallback={null}>

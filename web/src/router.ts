@@ -42,11 +42,10 @@ export type Route =
   | { name: "person"; username: string }
   | { name: "admin-settings" }
   | { name: "audit" }
-  /** A destination the next part of the dashboard fills in; see web/README.md. */
-  | { name: "later"; section: LaterSection; param?: string }
   | { name: "notfound" };
 
-export type LaterSection =
+/** The sections the sidebar links to by name. */
+export type SectionKey =
   | "services"
   | "pipelines"
   | "images"
@@ -109,22 +108,10 @@ export function linkClick(e: React.MouseEvent, href: string) {
   navigate(href);
 }
 
-const LATER: Record<string, LaterSection> = {
-  services: "services",
-  pipelines: "pipelines",
-  images: "images",
-  secrets: "secrets",
-  dashboards: "dashboards",
-  integrations: "integrations",
-  nodes: "nodes",
-  usage: "usage",
-};
-
 const ID = "([A-Za-z0-9._-]{1,128})";
 
 export function parseRoute(pathname: string): Route {
   const p = pathname.replace(/\/+$/, "") || "/";
-  const seg = p.split("/").slice(1);
   if (p === "/") {
     return { name: "overview" };
   }
@@ -167,13 +154,6 @@ export function parseRoute(pathname: string): Route {
   const part2 = parsePart2(p);
   if (part2) {
     return part2;
-  }
-  const later = LATER[seg[0]];
-  if (later && seg.length <= 3) {
-    return { name: "later", section: later, param: seg.slice(1).join("/") || undefined };
-  }
-  if (seg[0] === "admin" && seg.length === 2 && (seg[1] === "users" || seg[1] === "settings" || seg[1] === "audit")) {
-    return { name: "later", section: seg[1] };
   }
   return { name: "notfound" };
 }
@@ -279,7 +259,7 @@ export const paths = {
   person: (username: string) => `/admin/users/${encodeURIComponent(username)}`,
   adminSettings: () => "/admin/settings",
   audit: (q?: Record<string, string | undefined>) => `/admin/audit${qs(q)}`,
-  later: (s: LaterSection) => (s === "users" || s === "settings" || s === "audit" ? `/admin/${s}` : `/${s}`),
+  section: (s: SectionKey) => (s === "users" || s === "settings" || s === "audit" ? `/admin/${s}` : `/${s}`),
 };
 
 /** The services, pipelines, images, secrets, volumes, controls and integrations pages. */

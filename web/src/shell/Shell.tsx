@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { listJobs } from "../api/endpoints.ts";
 import { useLiveStatus } from "../api/live.ts";
 import { useTheme } from "../lib/theme.ts";
-import { navigate, paths, type LaterSection } from "../router.ts";
+import { navigate, paths, type SectionKey } from "../router.ts";
 import { useMe, useSession } from "../session.tsx";
 import { CommandPalette, type Command } from "../ui/CommandPalette.tsx";
 import { Avatar, IconButton, Kbd, Spinner } from "../ui/controls.tsx";
@@ -13,7 +13,7 @@ import { Menu, MenuOption, MenuRow, MenuSeparator } from "../ui/overlay.tsx";
 import { Logo } from "./Brand.tsx";
 import { useShortcuts } from "./keys.ts";
 
-export type NavKey = "overview" | "jobs" | "queue" | "account" | "kit" | LaterSection | "volumes" | "controls";
+export type NavKey = "overview" | "jobs" | "queue" | "account" | "kit" | SectionKey | "volumes" | "controls";
 
 interface NavItem {
   key: NavKey;
@@ -37,26 +37,26 @@ export function navGroups(admin: boolean): NavGroup[] {
         { key: "overview", label: "Overview", icon: "layout-dashboard", href: paths.overview(), chord: "o" },
         { key: "jobs", label: "Jobs", icon: "list-details", href: paths.jobs(), chord: "j" },
         { key: "queue", label: "Queue", icon: "stack-2", href: paths.queue(), chord: "q" },
-        { key: "services", label: "Services", icon: "world", href: paths.later("services"), chord: "s" },
-        { key: "pipelines", label: "Pipelines", icon: "git-merge", href: paths.later("pipelines"), chord: "p" },
+        { key: "services", label: "Services", icon: "world", href: paths.section("services"), chord: "s" },
+        { key: "pipelines", label: "Pipelines", icon: "git-merge", href: paths.section("pipelines"), chord: "p" },
         { key: "controls", label: "Controls", icon: "adjustments", href: paths.controls() },
       ],
     },
     {
       title: "Resources",
       items: [
-        { key: "images", label: "Images", icon: "box", href: paths.later("images"), chord: "i" },
-        { key: "secrets", label: "Secrets", icon: "key", href: paths.later("secrets") },
+        { key: "images", label: "Images", icon: "box", href: paths.section("images"), chord: "i" },
+        { key: "secrets", label: "Secrets", icon: "key", href: paths.section("secrets") },
         { key: "volumes", label: "Volumes", icon: "database", href: paths.volumes() },
-        { key: "dashboards", label: "Dashboards", icon: "chart-line", href: paths.later("dashboards"), chord: "d" },
-        { key: "integrations", label: "Integrations", icon: "plug", href: paths.later("integrations") },
+        { key: "dashboards", label: "Dashboards", icon: "chart-line", href: paths.section("dashboards"), chord: "d" },
+        { key: "integrations", label: "Integrations", icon: "plug", href: paths.section("integrations") },
       ],
     },
     {
       title: "Cluster",
       items: [
-        { key: "nodes", label: "Nodes", icon: "server", href: paths.later("nodes"), chord: "n" },
-        { key: "usage", label: "Usage", icon: "chart-bar", href: paths.later("usage"), chord: "u" },
+        { key: "nodes", label: "Nodes", icon: "server", href: paths.section("nodes"), chord: "n" },
+        { key: "usage", label: "Usage", icon: "chart-bar", href: paths.section("usage"), chord: "u" },
       ],
     },
   ];
@@ -64,9 +64,9 @@ export function navGroups(admin: boolean): NavGroup[] {
     groups.push({
       title: "Admin",
       items: [
-        { key: "users", label: "People", icon: "users", href: paths.later("users") },
-        { key: "settings", label: "Settings", icon: "settings", href: paths.later("settings") },
-        { key: "audit", label: "Audit log", icon: "history", href: paths.later("audit") },
+        { key: "users", label: "People", icon: "users", href: paths.section("users") },
+        { key: "settings", label: "Settings", icon: "settings", href: paths.section("settings") },
+        { key: "audit", label: "Audit log", icon: "history", href: paths.section("audit") },
       ],
     });
   }
