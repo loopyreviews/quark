@@ -182,6 +182,10 @@ impl State {
     }
     fn remove(&mut self, k: &Key, graceful: bool) {
         if let Some(mut p) = self.pods.remove(k) {
+            if p.plan.role == PodRole::Connector {
+                self.connector_moved(p.observation.node.as_ref());
+                return;
+            }
             p.observation.deletion_timestamp = Some(self.now());
             if graceful {
                 self.emit(ClusterEvent::PodObserved(p.observation.clone()))
@@ -191,12 +195,38 @@ impl State {
     }
     fn snapshot(&self) -> (Snapshot, broadcast::Receiver<ClusterEvent>) {
         let mut view = Snapshot::default();
-        view.nodes.clone_from(&self.nodes);
-        for p in self.pods.values() {
+        view.nodes = self.node_views();
+        for p in self
+            .pods
+            .values()
+            .filter(|p| p.plan.role == PodRole::Workload)
+        {
             view.pods
                 .insert(p.observation.uid.clone(), p.observation.clone());
         }
         (view, self.events.subscribe())
+    }
+    /// The nodes as the real adapter reports them: running connectors count among the requests
+    /// of pods Quark's scheduler does not track, like another tenant's.
+    fn node_views(&self) -> BTreeMap<String, NodeObservation> {
+        let mut nodes = self.nodes.clone();
+        for p in self.pods.values() {
+            if p.plan.role != PodRole::Connector
+                || !matches!(p.observation.state, ContainerState::Running { .. })
+            {
+                continue;
+            }
+            if let Some(n) = p.observation.node.as_ref().and_then(|n| nodes.get_mut(n)) {
+                n.other = n.other.saturating_add(&p.plan.resources);
+            }
+        }
+        nodes
+    }
+    /// Tells watchers a node's `other` changed because a connector on it started or stopped.
+    fn connector_moved(&self, node: Option<&String>) {
+        if let Some(n) = node.and_then(|n| self.node_views().remove(n)) {
+            self.emit(ClusterEvent::NodeObserved(n));
+        }
     }
 }
 
@@ -338,9 +368,18 @@ impl FakeCluster {
         let now = s.now();
         let k = key(ns, name);
         let p = s.pods.get_mut(&k).ok_or_else(|| missing(&k))?;
+        let was = matches!(p.observation.state, ContainerState::Running { .. });
         f(p, now);
+        let is = matches!(p.observation.state, ContainerState::Running { .. });
+        let (role, node) = (p.plan.role, p.observation.node.clone());
         let event = ClusterEvent::PodObserved(p.observation.clone());
-        s.emit(event);
+        if role == PodRole::Connector {
+            if was != is {
+                s.connector_moved(node.as_ref());
+            }
+        } else {
+            s.emit(event);
+        }
         Ok(())
     }
 
@@ -438,9 +477,8 @@ impl Cluster for FakeCluster {
     async fn nodes(&self) -> Result<Vec<NodeObservation>> {
         Ok(self
             .call(Operation::Nodes)?
-            .nodes
-            .values()
-            .cloned()
+            .node_views()
+            .into_values()
             .collect())
     }
 
@@ -507,7 +545,9 @@ impl Cluster for FakeCluster {
                 output: Some(broadcast::channel(256).0),
             },
         );
-        s.emit(ClusterEvent::PodObserved(obs.clone()));
+        if plan.role == PodRole::Workload {
+            s.emit(ClusterEvent::PodObserved(obs.clone()));
+        }
         if self.simulated {
             let weak = Arc::downgrade(&self.state);
             let uid = obs.uid.clone();
@@ -550,7 +590,22 @@ impl Cluster for FakeCluster {
             .values()
             .map(|p| &p.observation)
             .filter(|p| id.is_none_or(|id| p.labels.get(labels::ID).is_some_and(|v| v == id)))
+            .filter(|p| {
+                p.labels
+                    .get(labels::KIND)
+                    .is_none_or(|k| k != CONNECTOR_KIND)
+            })
             .cloned()
+            .collect())
+    }
+
+    async fn connectors(&self) -> Result<Vec<PodObservation>> {
+        Ok(self
+            .call(Operation::ListPods)?
+            .pods
+            .values()
+            .filter(|p| p.plan.role == PodRole::Connector)
+            .map(|p| p.observation.clone())
             .collect())
     }
 
@@ -863,9 +918,17 @@ impl State {
             }
         }
         if before != p.observation {
-            let _ = self
-                .events
-                .send(ClusterEvent::PodObserved(p.observation.clone()));
+            if p.plan.role == PodRole::Connector {
+                let was = matches!(before.state, ContainerState::Running { .. });
+                let is = matches!(p.observation.state, ContainerState::Running { .. });
+                if was != is {
+                    self.connector_moved(Some(&node));
+                }
+            } else {
+                let _ = self
+                    .events
+                    .send(ClusterEvent::PodObserved(p.observation.clone()));
+            }
         }
         again
     }
@@ -1042,5 +1105,66 @@ mod tests {
         ));
         assert_eq!(events.next().await, Some(ClusterEvent::PodObserved(second)));
         assert_eq!(events.next().await, Some(ClusterEvent::Resynced));
+    }
+
+    #[tokio::test]
+    async fn connectors_are_not_workloads_and_count_on_their_node() {
+        let fake = FakeCluster::scripted();
+        fake.ensure_namespace("quark", &Labels::new())
+            .await
+            .unwrap();
+        fake.add_node(NodeObservation {
+            name: "worker".into(),
+            ready: true,
+            labels: Labels::from([(build::HOST.into(), "worker".into())]),
+            ..Default::default()
+        });
+        let plan = PodPlan {
+            namespace: "quark".into(),
+            image: "cloudflare/cloudflared:2026.12.2".into(),
+            resources: Resources::new(100, 128, 0),
+            role: PodRole::Connector,
+            ..PodPlan::new("int-0123456789", 1, 0, RestartPolicy::Always)
+        };
+        let mut events = fake.watch();
+        // The initial replay: the node, then the end of the snapshot.
+        while let Some(e) = events.next().await {
+            if e == ClusterEvent::Resynced {
+                break;
+            }
+        }
+        let obs = fake.create_pod(&plan).await.unwrap();
+        assert_eq!(obs.node.as_deref(), Some("worker"));
+        assert!(fake.list_pods(None).await.unwrap().is_empty());
+        assert_eq!(fake.connectors().await.unwrap().len(), 1);
+        let other = |fake: &FakeCluster| {
+            let s = fake.lock();
+            s.node_views()["worker"].other
+        };
+        assert_eq!(other(&fake), Resources::ZERO, "not counted before it runs");
+
+        fake.set_running("quark", &obs.name).unwrap();
+        assert_eq!(other(&fake), Resources::new(100, 128, 0));
+        assert_eq!(
+            fake.nodes().await.unwrap()[0].other,
+            Resources::new(100, 128, 0)
+        );
+        // Watchers hear about the node, never about the connector as a pod.
+        let e = timeout(Duration::from_secs(1), events.next())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            matches!(e, ClusterEvent::NodeObserved(n) if n.other == Resources::new(100, 128, 0))
+        );
+
+        fake.delete_pod("quark", &obs.name, 0, true).await.unwrap();
+        assert_eq!(other(&fake), Resources::ZERO);
+        let e = timeout(Duration::from_secs(1), events.next())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(e, ClusterEvent::NodeObserved(n) if n.other == Resources::ZERO));
+        assert!(fake.connectors().await.unwrap().is_empty());
     }
 }

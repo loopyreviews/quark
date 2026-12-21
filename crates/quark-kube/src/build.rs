@@ -47,9 +47,18 @@ fn metadata(ns: &str, name: &str) -> Result<ObjectMeta> {
 }
 
 fn workload_labels(plan: &PodPlan) -> Result<Labels> {
-    let (kind, key) = match plan.restart_policy {
-        RestartPolicy::Never => (IdKind::Job, "job"),
-        RestartPolicy::Always => (IdKind::Service, "service"),
+    // The id kind the id label must have, its name in messages, and the kind label.
+    let (kind, key, kind_label) = match (plan.role, plan.restart_policy) {
+        (PodRole::Workload, RestartPolicy::Never) => (IdKind::Job, "job", "job"),
+        (PodRole::Workload, RestartPolicy::Always) => (IdKind::Service, "service", "service"),
+        (PodRole::Connector, RestartPolicy::Always) => {
+            (IdKind::Integration, "integration", CONNECTOR_KIND)
+        }
+        (PodRole::Connector, RestartPolicy::Never) => {
+            return Err(ClusterError::Invalid(
+                "A connector pod restarts always; use RestartPolicy::Always.".into(),
+            ));
+        }
     };
     let id = plan
         .labels
@@ -71,7 +80,7 @@ fn workload_labels(plan: &PodPlan) -> Result<Labels> {
         )));
     }
     let mut labels = managed(plan.labels.clone());
-    labels.insert(labels::KIND.into(), key.into());
+    labels.insert(labels::KIND.into(), kind_label.into());
     if labels.keys().any(|k| {
         !matches!(
             k.as_str(),
@@ -93,6 +102,37 @@ fn workload_labels(plan: &PodPlan) -> Result<Labels> {
 
 fn optional<T>(v: Vec<T>) -> Option<Vec<T>> {
     (!v.is_empty()).then_some(v)
+}
+
+/// The user a connector runs as: the `nonroot` user of distroless images, which the
+/// `cloudflared` image uses.
+pub(crate) const CONNECTOR_USER: i64 = 65532;
+
+fn security_context(role: PodRole) -> k::SecurityContext {
+    let base = k::SecurityContext {
+        allow_privilege_escalation: Some(false),
+        seccomp_profile: Some(k::SeccompProfile {
+            type_: "RuntimeDefault".into(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    match role {
+        PodRole::Workload => base,
+        // A connector is Quark's own software with a known image: it gets nothing it does not
+        // need, so a compromised connector cannot write to its filesystem or gain privileges.
+        PodRole::Connector => k::SecurityContext {
+            run_as_non_root: Some(true),
+            run_as_user: Some(CONNECTOR_USER),
+            run_as_group: Some(CONNECTOR_USER),
+            read_only_root_filesystem: Some(true),
+            capabilities: Some(k::Capabilities {
+                drop: Some(vec!["ALL".into()]),
+                ..Default::default()
+            }),
+            ..base
+        },
+    }
 }
 
 /// Build a bare, pinned, single-container pod using operator settings only for
@@ -260,14 +300,7 @@ pub fn build_pod(plan: &PodPlan, config: &ClusterConfig) -> Result<k::Pod> {
             }),
             ..Default::default()
         }),
-        security_context: Some(k::SecurityContext {
-            allow_privilege_escalation: Some(false),
-            seccomp_profile: Some(k::SeccompProfile {
-                type_: "RuntimeDefault".into(),
-                ..Default::default()
-            }),
-            ..Default::default()
-        }),
+        security_context: Some(security_context(plan.role)),
         ..Default::default()
     };
     let spec = k::PodSpec {
@@ -606,5 +639,88 @@ mod tests {
             );
             p.volumes.clear();
         }
+    }
+
+    fn connector() -> PodPlan {
+        PodPlan {
+            namespace: "quark".into(),
+            image: "cloudflare/cloudflared:2026.12.2".into(),
+            resources: Resources::new(100, 128, 0),
+            command: vec!["cloudflared".into()],
+            args: vec!["tunnel".into(), "run".into()],
+            secrets: vec![SecretEnv {
+                env: "TUNNEL_TOKEN".into(),
+                secret: "quark-tunnel-int-4kz7n2qf8m".into(),
+                key: "token".into(),
+            }],
+            readiness: Some(ReadinessProbe {
+                port: 2000,
+                path: "/ready".into(),
+            }),
+            ports: vec![2000],
+            role: PodRole::Connector,
+            ..PodPlan::new("int-4kz7n2qf8m", 7, 0, RestartPolicy::Always)
+        }
+    }
+
+    #[test]
+    fn connectors_are_labelled_and_locked_down() {
+        let pod = build_pod(&connector(), &ClusterConfig::default()).unwrap();
+        let labels = pod.metadata.labels.clone().unwrap();
+        assert_eq!(labels[labels::KIND], CONNECTOR_KIND);
+        assert_eq!(labels[labels::ID], "int-4kz7n2qf8m");
+        assert_eq!(pod.metadata.name.as_deref(), Some("int-4kz7n2qf8m-7-0"));
+        let spec = pod.spec.unwrap();
+        assert!(spec.node_selector.is_none(), "Kubernetes places connectors");
+        assert_eq!(spec.automount_service_account_token, Some(false));
+        let c = &spec.containers[0];
+        let sc = c.security_context.as_ref().unwrap();
+        assert_eq!(sc.run_as_non_root, Some(true));
+        assert_eq!(sc.run_as_user, Some(CONNECTOR_USER));
+        assert_eq!(sc.read_only_root_filesystem, Some(true));
+        assert_eq!(sc.allow_privilege_escalation, Some(false));
+        assert_eq!(
+            sc.capabilities.as_ref().unwrap().drop.as_deref(),
+            Some(&["ALL".to_string()][..])
+        );
+        let env = c.env.as_ref().unwrap();
+        assert!(env[0].value.is_none(), "the token comes from a secret");
+        assert_eq!(
+            env[0]
+                .value_from
+                .as_ref()
+                .unwrap()
+                .secret_key_ref
+                .as_ref()
+                .unwrap()
+                .name,
+            "quark-tunnel-int-4kz7n2qf8m"
+        );
+
+        // A workload's pod keeps the image's own user.
+        let pod = build_pod(&plan(), &ClusterConfig::default()).unwrap();
+        let sc = pod.spec.unwrap().containers[0]
+            .security_context
+            .clone()
+            .unwrap();
+        assert!(sc.run_as_user.is_none() && sc.read_only_root_filesystem.is_none());
+    }
+
+    #[test]
+    fn connectors_need_an_integration_id_and_restart_always() {
+        let mut p = connector();
+        p.labels.insert(labels::ID.into(), "s-4kz7n2qf8m".into());
+        p.name = "s-4kz7n2qf8m-7-0".into();
+        assert!(matches!(
+            build_pod(&p, &ClusterConfig::default()),
+            Err(ClusterError::Invalid(m)) if m.contains("integration")
+        ));
+        let mut p = connector();
+        p.restart_policy = RestartPolicy::Never;
+        assert!(build_pod(&p, &ClusterConfig::default()).is_err());
+        // An integration id cannot pass as a service's pod.
+        let mut p = connector();
+        p.role = PodRole::Workload;
+        assert!(build_pod(&p, &ClusterConfig::default()).is_err());
     }
 }

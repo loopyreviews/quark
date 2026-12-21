@@ -175,8 +175,23 @@ pub(crate) fn managed(p: &k::Pod) -> bool {
         .is_some_and(|v| v == labels::MANAGED_BY_VALUE)
 }
 
+/// A connector pod: managed by Quark, but not a workload.
+pub(crate) fn connector(p: &k::Pod) -> bool {
+    managed(p)
+        && p.labels()
+            .get(labels::KIND)
+            .is_some_and(|v| v == crate::CONNECTOR_KIND)
+}
+
+/// A job's or a service's pod, which the controllers track.
+pub(crate) fn workload(p: &k::Pod) -> bool {
+    managed(p) && !connector(p)
+}
+
+/// The node and requests of a running pod Quark's scheduler does not track itself: another
+/// tenant's, or a connector's.
 pub(crate) fn other(p: &k::Pod, gpu: &str) -> Result<Option<(String, Resources)>> {
-    if managed(p) || p.status.as_ref().and_then(|s| s.phase.as_deref()) != Some("Running") {
+    if workload(p) || p.status.as_ref().and_then(|s| s.phase.as_deref()) != Some("Running") {
         return Ok(None);
     }
     let Some(spec) = &p.spec else { return Ok(None) };

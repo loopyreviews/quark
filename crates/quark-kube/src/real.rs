@@ -263,11 +263,33 @@ impl Cluster for KubeCluster {
     }
 
     async fn list_pods(&self, id: Option<&str>) -> Result<Vec<PodObservation>> {
-        let mut selector = format!("{}={}", labels::MANAGED_BY, labels::MANAGED_BY_VALUE);
+        let mut selector = format!(
+            "{}={},{}!={}",
+            labels::MANAGED_BY,
+            labels::MANAGED_BY_VALUE,
+            labels::KIND,
+            crate::CONNECTOR_KIND
+        );
         if let Some(id) = id {
             dns(id)?;
             selector.push_str(&format!(",{}={id}", labels::ID));
         }
+        Ok(Api::<Pod>::all(self.client.clone())
+            .list(&ListParams::default().labels(&selector))
+            .await?
+            .into_iter()
+            .map(observe::pod)
+            .collect())
+    }
+
+    async fn connectors(&self) -> Result<Vec<PodObservation>> {
+        let selector = format!(
+            "{}={},{}={}",
+            labels::MANAGED_BY,
+            labels::MANAGED_BY_VALUE,
+            labels::KIND,
+            crate::CONNECTOR_KIND
+        );
         Ok(Api::<Pod>::all(self.client.clone())
             .list(&ListParams::default().labels(&selector))
             .await?
