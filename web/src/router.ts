@@ -84,7 +84,24 @@ export function useLocation(): string {
   return useSyncExternalStore(subscribe, snapshot);
 }
 
+/**
+ * Whether `to` is the documentation site's: `/docs` and everything under it are static pages
+ * the server answers itself, never a route of this app.
+ */
+export function isDocs(to: string): boolean {
+  const path = to.split(/[?#]/)[0];
+  return path === "/docs" || path.startsWith("/docs/");
+}
+
 export function navigate(to: string, opts: { replace?: boolean; keepScroll?: boolean } = {}) {
+  if (isDocs(to)) {
+    if (opts.replace) {
+      location.replace(to);
+    } else {
+      location.assign(to);
+    }
+    return;
+  }
   if (to === snapshot()) {
     return;
   }
@@ -101,7 +118,7 @@ export function navigate(to: string, opts: { replace?: boolean; keepScroll?: boo
 
 /** Click handler for `<a href>`: client-side navigation unless a modifier asks for a new tab. */
 export function linkClick(e: React.MouseEvent, href: string) {
-  if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) {
+  if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0 || isDocs(href)) {
     return;
   }
   e.preventDefault();
