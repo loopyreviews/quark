@@ -482,11 +482,23 @@ A workload gets its metrics to Quark in one of two ways:
 Quark adds quark_owner, quark_kind (job or service), quark_id, quark_name and quark_pipeline
 to every series, replacing any a workload sends. Select your workload by these:
   train_loss{quark_id=\"j-4kz7n2qf8m\"}     train_loss{quark_pipeline=\"nightly\"}
-Your queries only see your own series. The platform adds, per pod,
-rate(pod_cpu_usage_seconds_total[5m]) and pod_memory_working_set_bytes, and per owner
-quark_owner_cu_rate (CU per hour held now).
+Your queries only see your own series.
+
+The platform adds figures about your work itself:
+  pod_cpu_usage_seconds_total, pod_memory_working_set_bytes
+          Measured by the node, per pod. They carry quark_owner, quark_kind, quark_id and
+          pod, but not the name or the pipeline: select them by quark_id.
+          rate(pod_cpu_usage_seconds_total[5m]) is cores in use.
+  quark_workload_cu_used
+          Compute units a running workload has used so far. Every label.
+  quark_owner_cu_rate, quark_cu_used{window=\"week\"|\"month\"}
+          CU per hour you hold now, and what you have used in the window.
+
+--job, --service and --pipeline take your name for a thing and let the query say $job,
+$service (the id) and $pipeline:
 
   quark metrics query 'train_loss{quark_name=\"train\"}' --since 1h
+  quark metrics query 'rate(pod_cpu_usage_seconds_total{quark_id=\"$job\"}[5m])' --job train
 
 A dashboard is a name, a title, a target and charts. The target is {job, service, pipeline}
 (ids, or names in a manifest); $job, $service and $pipeline in queries become the target's

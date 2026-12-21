@@ -1587,6 +1587,15 @@ pub struct MetricsQueryArgs {
     /// Seconds between points of a range query. Default: about 100 points.
     #[arg(long, value_name = "DURATION")]
     pub step: Option<DurationSecs>,
+    /// The job that `$job` in the query stands for: its id, or your name for it.
+    #[arg(long, value_name = "JOB")]
+    pub job: Option<String>,
+    /// The service that `$service` in the query stands for: its id, or your name for it.
+    #[arg(long, value_name = "SERVICE")]
+    pub service: Option<String>,
+    /// The pipeline that `$pipeline` in the query stands for.
+    #[arg(long, value_name = "PIPELINE")]
+    pub pipeline: Option<String>,
 }
 
 /// Create control pages: buttons that start, stop or restart chosen jobs and services.

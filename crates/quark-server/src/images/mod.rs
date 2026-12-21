@@ -110,6 +110,12 @@ impl Storage {
     }
 }
 
+/// The bytes the registry stores, for Quark's own metrics. `None` when it cannot say right now.
+pub(crate) async fn stored_bytes(state: &AppState) -> Option<u64> {
+    let usage = registry(state).await.ok()?.usage().await;
+    usage.ok().map(|u| u.stored_bytes)
+}
+
 async fn registry(state: &AppState) -> Result<Registry, ApiError> {
     Ok(storage(state)?
         .open(state)
