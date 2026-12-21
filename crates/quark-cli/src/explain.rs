@@ -345,6 +345,9 @@ EXIT CODES AND ERRORS
        Fetch the state and decide again.
   8    A compute-unit limit, a quota or a rate limit (quota_exceeded, rate_limited).
   9    A wait reached --timeout. Nothing was cancelled; wait again or look at it.
+  10   This server runs without the part that was asked for (not_configured): the registry,
+       metrics, dashboards, integrations or control pages. Nothing happened and retrying
+       will not help; plan without that part, or ask whoever runs the server.
   130  Interrupted (Ctrl-C). Nothing was cancelled.
 
 With JSON output (any time stdout is not a terminal, or --json), stderr carries one line:

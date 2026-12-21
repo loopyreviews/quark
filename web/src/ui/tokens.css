@@ -1,0 +1,189 @@
+/* Quark's tokens. Values come from the Rex taste canvas (taste/rex/index.html): white ground,
+   paper panes, green-black ink in three levels, a 10% ink hairline, the night band for dark,
+   Geist and JetBrains Mono, 14px corners, one easing. Roles, density and motion durations come
+   from Qubit's dashboard (website/src/dashboard/styles/tokens.css), where Rex is silent.
+
+   Contrast, measured: ink-soft #6b6f6a is 4.6:1 on the pane and 5.1:1 on white, so it carries
+   meta text; ink-faint #888b87 (3.1:1) only marks things that are not read, like placeholders,
+   axis ticks and separators. In dark, ink-soft #989997 is 6.1:1 on the pane. */
+
+@import "@fontsource-variable/geist/index.css";
+@import "@fontsource-variable/jetbrains-mono/index.css";
+
+:root {
+  color-scheme: light;
+
+  /* Surfaces: the ground, the paper panes on it, and cards on a pane. */
+  --ground: #ffffff;
+  --pane: #f2f2f1;
+  --card: #ffffff;
+  --raised: rgba(249, 249, 249, 0.94);
+  --raised-solid: #f9f9f9;
+
+  /* Ink in three levels. Emphasis is the ink level, never the weight or a colour. */
+  --ink: #181d16;
+  --ink-soft: #6b6f6a;
+  --ink-faint: #888b87;
+  --on-ink: #f5f5f4;
+
+  /* Hairlines and fills, all ink at a fraction. */
+  --line: rgba(24, 29, 22, 0.1);
+  --line-strong: rgba(24, 29, 22, 0.18);
+  --tint: rgba(24, 29, 22, 0.05);
+  --tint-hover: rgba(24, 29, 22, 0.09);
+  --hover: rgba(24, 29, 22, 0.035);
+  --press: rgba(24, 29, 22, 0.12);
+  --skeleton: rgba(24, 29, 22, 0.07);
+  --scroll-thumb: rgba(24, 29, 22, 0.2);
+  --scroll-thumb-hover: rgba(24, 29, 22, 0.32);
+  --overlay: rgba(16, 18, 15, 0.32);
+
+  /* The night band: code, logs and tooltips, dark in both themes. */
+  --night: #10120f;
+  --night-pane: #191b18;
+  --night-code: #252924;
+  --night-ink: #ececea;
+  --night-soft: #9a9d97;
+  --night-faint: #6f746c;
+  --night-line: rgba(236, 236, 234, 0.1);
+
+  /* Selection: menu highlight and the focused row. Menus only, as in the canvas. */
+  --select: #146ddd;
+  --select-ink: #ffffff;
+  --select-soft: rgba(20, 109, 221, 0.1);
+
+  /* Status, the only colour in the chrome: done, waiting, failed (Rex), plus info. */
+  --ok: #4f9e2c;
+  --ok-dot: #7fce4a;
+  --wait: #c98a12;
+  --wait-dot: #f1bd50;
+  --err: #c93a32;
+  --err-dot: #ec776b;
+  --info-dot: #6aa6f0;
+
+  /* Solid badge and button fills, the same in both themes (Qubit). White on green is 3.3:1 and on
+     red 3.9:1: the deliberate vibrant exception for 10.5px badges. Yellow takes black text. */
+  --green: #16a34a;
+  --red: #e5484d;
+  --orange: #f76b15;
+  --yellow: #f5c518;
+  --blue: #146ddd;
+  --grey: #6b6f6a;
+  --violet: #8b5cf6;
+
+  /* Data series, distinct per theme and the same in every chart and legend. */
+  --series-1: #181d16;
+  --series-2: #146ddd;
+  --series-3: #d9822b;
+  --series-4: #8b5cf6;
+  --series-5: #2f9e6b;
+  --series-6: #d6457a;
+
+  /* Geometry. */
+  --radius: 14px;
+  --radius-card: 11px;
+  --radius-row: 10px;
+  --radius-small: 7px;
+  --gap: 6px;
+  --control-h: 30px;
+  --field-h: 36px;
+  --topbar-h: 50px;
+  --sidebar-w: 232px;
+
+  /* Type. Geist for text, JetBrains Mono for code, ids and figures in tables. */
+  --font-sans: "Geist Variable", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
+
+  /* Motion: the canvas's one easing. Hover is a 150ms fill change; slides take 240ms. */
+  --ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --dur-hover: 150ms;
+  --dur-micro: 140ms;
+  --dur-overlay: 160ms;
+  --dur-slide: 240ms;
+
+  /* Layers. Menus sit above modals so a picker works inside one; nothing paints over the bar
+     but overlays. */
+  --z-sticky: 20;
+  --z-topbar: 50;
+  --z-modal: 70;
+  --z-menu: 75;
+  --z-tooltip: 80;
+  --z-toast: 90;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --ground: #10120f;
+    --pane: #191b18;
+    --card: #20231f;
+    --raised: rgba(37, 41, 36, 0.94);
+    --raised-solid: #252924;
+    --ink: #ececea;
+    --ink-soft: #989997;
+    --ink-faint: #757873;
+    --on-ink: #10120f;
+    --line: rgba(236, 236, 234, 0.1);
+    --line-strong: rgba(236, 236, 234, 0.18);
+    --tint: rgba(236, 236, 234, 0.06);
+    --tint-hover: rgba(236, 236, 234, 0.1);
+    --hover: rgba(236, 236, 234, 0.04);
+    --press: rgba(236, 236, 234, 0.14);
+    --skeleton: rgba(236, 236, 234, 0.07);
+    --scroll-thumb: rgba(236, 236, 234, 0.2);
+    --scroll-thumb-hover: rgba(236, 236, 234, 0.32);
+    --overlay: rgba(0, 0, 0, 0.5);
+    --night: #0a0b0a;
+    --night-pane: #141613;
+    --night-code: #1d201c;
+    --select: #2f7fe6;
+    --select-soft: rgba(47, 127, 230, 0.18);
+    --ok: #7fce4a;
+    --wait: #f1bd50;
+    --err: #ff7b6e;
+    --series-1: #ececea;
+    --series-2: #5a9ff0;
+    --series-3: #f0a04b;
+    --series-4: #a98bfa;
+    --series-5: #4cc38a;
+    --series-6: #ec6e9b;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ground: #10120f;
+  --pane: #191b18;
+  --card: #20231f;
+  --raised: rgba(37, 41, 36, 0.94);
+  --raised-solid: #252924;
+  --ink: #ececea;
+  --ink-soft: #989997;
+  --ink-faint: #757873;
+  --on-ink: #10120f;
+  --line: rgba(236, 236, 234, 0.1);
+  --line-strong: rgba(236, 236, 234, 0.18);
+  --tint: rgba(236, 236, 234, 0.06);
+  --tint-hover: rgba(236, 236, 234, 0.1);
+  --hover: rgba(236, 236, 234, 0.04);
+  --press: rgba(236, 236, 234, 0.14);
+  --skeleton: rgba(236, 236, 234, 0.07);
+  --scroll-thumb: rgba(236, 236, 234, 0.2);
+  --scroll-thumb-hover: rgba(236, 236, 234, 0.32);
+  --overlay: rgba(0, 0, 0, 0.5);
+  --night: #0a0b0a;
+  --night-pane: #141613;
+  --night-code: #1d201c;
+  --select: #2f7fe6;
+  --select-soft: rgba(47, 127, 230, 0.18);
+  --ok: #7fce4a;
+  --wait: #f1bd50;
+  --err: #ff7b6e;
+  --series-1: #ececea;
+  --series-2: #5a9ff0;
+  --series-3: #f0a04b;
+  --series-4: #a98bfa;
+  --series-5: #4cc38a;
+  --series-6: #ec6e9b;
+}

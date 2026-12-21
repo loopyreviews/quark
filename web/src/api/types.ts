@@ -1,0 +1,614 @@
+// The wire types of the Quark API, mirrored by hand from `crates/quark-model`. The Rust crate is
+// the contract (see docs/api.md); each block names the file it comes from. When a type changes
+// there, change it here in the same commit.
+//
+// Conventions carried over from the model:
+// - Times are RFC 3339 strings in UTC.
+// - Durations are whole seconds on output. On input the server also takes "30m", "2h", "1h30m".
+// - CPU and memory are quantity strings ("500m", "8Gi"). CPU may be a bare number on input.
+// - Compute units are numbers rounded to four places.
+
+/** An RFC 3339 timestamp in UTC. */
+export type Timestamp = string;
+/** Whole seconds. Inputs may also send a string like "2h". */
+export type Seconds = number;
+/** A CPU quantity: "2", "500m". */
+export type Cpu = string;
+/** A memory quantity: "512Mi", "8Gi". */
+export type Memory = string;
+/** Compute units, or a rate in compute units per hour. */
+export type Cu = number;
+
+// ---------------------------------------------------------------------------- error.rs
+
+export type ErrorCode =
+  | "invalid_request"
+  | "validation_failed"
+  | "unauthenticated"
+  | "forbidden"
+  | "policy_denied"
+  | "not_found"
+  | "conflict"
+  | "quota_exceeded"
+  | "unschedulable"
+  | "rate_limited"
+  | "setup_required"
+  | "not_configured"
+  | "unavailable"
+  | "internal";
+
+/** One thing wrong with a request, pinned to the field it is about (`resources.memory`, `after[1]`). */
+export interface Violation {
+  /** The path of the field. Empty for the request as a whole. */
+  field: string;
+  code: string;
+  message: string;
+}
+
+/** The body of a failed request, inside `{"error": ...}`. */
+export interface ApiErrorBody {
+  code: ErrorCode;
+  message: string;
+  hint?: string;
+  retryable: boolean;
+  violations?: Violation[];
+  request_id?: string;
+}
+
+export interface Page<T> {
+  items: T[];
+  next_cursor?: string | null;
+}
+
+export const PAGE_DEFAULT = 50;
+export const PAGE_MAX = 500;
+
+// ---------------------------------------------------------------------------- resources.rs
+
+export interface Resources {
+  cpu: Cpu;
+  memory: Memory;
+  gpu: number;
+}
+
+// ---------------------------------------------------------------------------- cu.rs
+
+export type CuMode = "max" | "sum";
+
+export interface CuWeights {
+  cpu_core: number;
+  memory_gib: number;
+  gpu: number;
+  mode: CuMode;
+}
+
+export type WindowKind = "week" | "month";
+
+// ---------------------------------------------------------------------------- policy.rs
+
+export type Role = "admin" | "member" | "viewer";
+
+export interface Policy {
+  submit_jobs: boolean;
+  max_priority: Priority;
+  preempt: boolean;
+  native_runtime: boolean;
+  create_services: boolean;
+  persistent_services: boolean;
+  public_services: boolean;
+  push_images: boolean;
+  manage_dashboards: boolean;
+  own_integrations: boolean;
+  max_cpu: Cpu;
+  max_memory: Memory;
+  max_gpu: number;
+  max_workers: number;
+  max_replicas: number;
+  max_runtime: Seconds;
+  max_temporary_ttl: Seconds;
+  max_running_jobs: number;
+  max_queued_jobs: number;
+  max_services: number;
+  /** `null` is every pool. */
+  pools: string[] | null;
+  /** `null` is unlimited. */
+  cu_weekly: Cu | null;
+  cu_monthly: Cu | null;
+  registry_quota: Memory | null;
+}
+
+/** Overrides of single policy fields. Missing inherits; an explicit `null` means unlimited. */
+export type PolicyPatch = Partial<Policy>;
+
+// ---------------------------------------------------------------------------- usage.rs
+
+export interface WindowUsage {
+  kind: WindowKind;
+  start: Timestamp;
+  end: Timestamp;
+  used: Cu;
+  reserved: Cu;
+  /** `null` is unlimited. */
+  limit: Cu | null;
+  /** `null` when unlimited. */
+  remaining: Cu | null;
+}
+
+export interface UsageSummary {
+  week: WindowUsage;
+  month: WindowUsage;
+  /** Units per hour the user's running work holds right now. */
+  rate: Cu;
+}
+
+export interface UserUsage extends UsageSummary {
+  username: string;
+  display_name: string;
+  running_jobs: number;
+  queued_jobs: number;
+  services: number;
+}
+
+export interface NodeUsage {
+  node: string;
+  week: Cu;
+  month: Cu;
+  capacity_rate: Cu;
+  rate: Cu;
+}
+
+export interface Capacity {
+  nodes: number;
+  nodes_ready: number;
+  schedulable: Resources;
+  allocated: Resources;
+  free: Resources;
+  largest_free: Resources;
+  capacity_rate: Cu;
+  rate: Cu;
+  running_jobs: number;
+  queued_jobs: number;
+  services: number;
+  week_used: Cu;
+  month_used: Cu;
+}
+
+export type UsageGroup = "total" | "user" | "node" | "kind";
+
+export interface UsageLine {
+  key: string;
+  values: Cu[];
+  total: Cu;
+}
+
+export interface UsageSeries {
+  from: Timestamp;
+  to: Timestamp;
+  step: Seconds;
+  group: UsageGroup;
+  series: UsageLine[];
+}
+
+// ---------------------------------------------------------------------------- user.rs
+
+export type UserStatus = "active" | "disabled";
+
+export interface User {
+  id: string;
+  username: string;
+  email?: string;
+  display_name: string;
+  role: Role;
+  status: UserStatus;
+  policy: Policy;
+  overrides?: PolicyPatch;
+  created_at: Timestamp;
+  last_seen_at?: Timestamp;
+}
+
+export interface UserRef {
+  username: string;
+  display_name: string;
+  role: Role;
+}
+
+export interface Me {
+  user: User;
+  usage: UsageSummary;
+  /** Present when the request was authenticated by an API token. */
+  token?: Token;
+}
+
+export interface Login {
+  /** A username or an email address. */
+  login: string;
+  password: string;
+}
+
+export interface Setup {
+  setup_token: string;
+  username: string;
+  email?: string | null;
+  display_name?: string | null;
+  password: string;
+}
+
+export interface ChangePassword {
+  current: string;
+  new: string;
+}
+
+export interface AcceptInvite {
+  token: string;
+  password: string;
+  display_name?: string | null;
+}
+
+/** The shortest password the server accepts (user.rs `PASSWORD_MIN`). */
+export const PASSWORD_MIN = 10;
+
+export type Scope = "read" | "write" | "admin" | "registry";
+
+export interface Token {
+  id: string;
+  name: string;
+  prefix: string;
+  scopes: Scope[];
+  created_at: Timestamp;
+  expires_at?: Timestamp;
+  last_used_at?: Timestamp;
+}
+
+export interface CreateToken {
+  name: string;
+  scopes: Scope[];
+  expires_in?: Seconds | string | null;
+}
+
+/** The token, flattened, with its secret. Shown once. */
+export interface CreatedToken extends Token {
+  secret: string;
+}
+
+export const TOKEN_PREFIX = "qk_";
+
+export interface Invite {
+  id: string;
+  username: string;
+  created_by: string;
+  created_at: Timestamp;
+  expires_at: Timestamp;
+  url?: string;
+}
+
+export interface DeviceRequest {
+  user_code: string;
+  client_name: string;
+  scopes: Scope[];
+  expires_at: Timestamp;
+}
+
+export interface DeviceDecision {
+  user_code: string;
+  approve: boolean;
+}
+
+// ---------------------------------------------------------------------------- job.rs
+
+export type Priority = "low" | "normal" | "high" | "urgent";
+export const PRIORITIES: Priority[] = ["low", "normal", "high", "urgent"];
+
+export type Runtime = "container" | "native";
+export type AfterPolicy = "succeeded" | "finished";
+
+export interface SecretRef {
+  name: string;
+  env?: string;
+}
+
+export interface MetricsSpec {
+  port: number;
+  path?: string;
+  interval?: Seconds;
+}
+
+export interface VolumeMount {
+  name: string;
+  path: string;
+  size?: Memory;
+  read_only?: boolean;
+}
+
+export interface JobSpec {
+  name: string;
+  image?: string;
+  command?: string[];
+  args?: string[];
+  env?: Record<string, string>;
+  secrets?: SecretRef[];
+  resources: Resources;
+  workers?: number;
+  max_runtime?: Seconds | string;
+  retries?: number;
+  priority?: Priority;
+  after?: string[];
+  after_policy?: AfterPolicy;
+  runtime?: Runtime;
+  node?: string;
+  pool?: string;
+  working_dir?: string;
+  metrics?: MetricsSpec;
+  volumes?: VolumeMount[];
+  labels?: Record<string, string>;
+  preemptible?: boolean;
+  pipeline?: string;
+}
+
+export type JobState = "queued" | "starting" | "running" | "succeeded" | "failed" | "cancelled" | "timed_out";
+export const JOB_STATES: JobState[] = ["queued", "starting", "running", "succeeded", "failed", "cancelled", "timed_out"];
+
+/** The job will not change state again (job.rs `JobState::is_terminal`). */
+export function isTerminal(s: JobState): boolean {
+  return s === "succeeded" || s === "failed" || s === "cancelled" || s === "timed_out";
+}
+
+/** Stable codes for `Job.reason` (job.rs `reason`). */
+export type JobReason =
+  | "pending"
+  | "capacity"
+  | "quota"
+  | "dependency"
+  | "concurrency"
+  | "held"
+  | "behind"
+  | "preempted"
+  | "node_lost"
+  | "unschedulable"
+  | "exit_code"
+  | "out_of_memory"
+  | "image_pull"
+  | "dependency_failed"
+  | "cancelled"
+  | "deadline"
+  | "cluster_error";
+
+export interface CuInfo {
+  rate: Cu;
+  reserved: Cu;
+  used: Cu;
+}
+
+export interface QueueInfo {
+  position: number;
+  waiting_on?: string[];
+  estimated_start?: Timestamp;
+}
+
+export interface Job {
+  id: string;
+  owner: string;
+  spec: JobSpec;
+  state: JobState;
+  /** A stable code; see `JobReason`. Kept as a string so a new code does not break the client. */
+  reason?: string;
+  message?: string;
+  held?: boolean;
+  queue?: QueueInfo;
+  cu: CuInfo;
+  max_runtime: Seconds;
+  image?: string;
+  attempt: number;
+  exit_code?: number;
+  nodes?: string[];
+  submitted_at: Timestamp;
+  admitted_at?: Timestamp;
+  started_at?: Timestamp;
+  finished_at?: Timestamp;
+  url?: string;
+}
+
+export interface JobPatch {
+  priority?: Priority;
+  after?: string[];
+  held?: boolean;
+}
+
+export interface WorkloadEvent {
+  at: Timestamp;
+  kind: string;
+  message: string;
+}
+
+export interface Estimate {
+  rate: Cu;
+  max_cost: Cu;
+  max_runtime: Seconds;
+  schedulable: boolean;
+  fits_now: boolean;
+  estimated_start?: Timestamp;
+  queue_ahead: number;
+  week: WindowUsage;
+  month: WindowUsage;
+  within_limits: boolean;
+  violations?: Violation[];
+  warnings?: string[];
+  suggestions?: string[];
+}
+
+export interface QueueEntry {
+  position: number;
+  job: Job;
+}
+
+export interface Queue {
+  running: Job[];
+  waiting: QueueEntry[];
+}
+
+// ---------------------------------------------------------------------------- node.rs
+
+export interface LiveUsage {
+  cpu: Cpu;
+  memory: Memory;
+}
+
+export interface NodeInfo {
+  os?: string;
+  arch?: string;
+  kubelet?: string;
+  address?: string;
+}
+
+export interface Node {
+  name: string;
+  ready: boolean;
+  schedulable: boolean;
+  pool: string;
+  runtimes: Runtime[];
+  capacity: Resources;
+  allocatable: Resources;
+  reserve: Resources;
+  other: Resources;
+  allocated: Resources;
+  free: Resources;
+  capacity_rate: Cu;
+  rate: Cu;
+  usage?: LiveUsage;
+  workloads: number;
+  labels?: Record<string, string>;
+  info?: NodeInfo;
+  first_seen_at: Timestamp;
+  last_seen_at: Timestamp;
+}
+
+export const DEFAULT_POOL = "default";
+
+// ---------------------------------------------------------------------------- service.rs
+
+export type Access = { mode: "quark"; users?: string[] } | { mode: "password"; secret: string } | { mode: "open" };
+
+export interface Expose {
+  public?: boolean;
+  hostname?: string;
+  access?: Access;
+}
+
+export interface HealthCheck {
+  path: string;
+}
+
+export interface ServiceSpec {
+  name: string;
+  image: string;
+  command?: string[];
+  args?: string[];
+  env?: Record<string, string>;
+  secrets?: SecretRef[];
+  port: number;
+  replicas?: number;
+  resources: Resources;
+  persistent?: boolean;
+  ttl?: Seconds | string;
+  expose?: Expose;
+  health?: HealthCheck;
+  metrics?: MetricsSpec;
+  volumes?: VolumeMount[];
+  node?: string;
+  pool?: string;
+  labels?: Record<string, string>;
+  pipeline?: string;
+}
+
+export type ServiceState = "deploying" | "running" | "degraded" | "stopped" | "suspended" | "expired" | "failed";
+
+export interface ServiceUrl {
+  url: string;
+  public: boolean;
+}
+
+export interface Service {
+  id: string;
+  owner: string;
+  spec: ServiceSpec;
+  state: ServiceState;
+  reason?: string;
+  message?: string;
+  ready_replicas: number;
+  urls: ServiceUrl[];
+  internal_address: string;
+  image: string;
+  expires_at?: Timestamp;
+  cu: CuInfo;
+  nodes?: string[];
+  created_at: Timestamp;
+  updated_at: Timestamp;
+  url?: string;
+}
+
+// ---------------------------------------------------------------------------- settings.rs
+
+export interface RegistryInfo {
+  push_host: string;
+  pull_host: string;
+  insecure: boolean;
+}
+
+export interface GatewayInfo {
+  private_url: string;
+  public_domains: string[];
+}
+
+export interface Features {
+  metrics: boolean;
+  grafana: boolean;
+  public_services: boolean;
+  native_runtime: boolean;
+}
+
+export interface ServerInfo {
+  name: string;
+  version: string;
+  setup_required: boolean;
+  base_url: string;
+  registry: RegistryInfo;
+  gateway: GatewayInfo;
+  features: Features;
+}
+
+export interface QueueSettings {
+  backfill: boolean;
+  preemption: boolean;
+}
+
+export interface Defaults {
+  job_max_runtime: Seconds;
+  job_retries: number;
+  service_ttl: Seconds;
+  node_reserve: Resources;
+  log_retention: Seconds;
+}
+
+export interface RolePolicies {
+  admin: Policy;
+  member: Policy;
+  viewer: Policy;
+}
+
+export interface Settings {
+  cu: CuWeights;
+  roles: RolePolicies;
+  queue: QueueSettings;
+  defaults: Defaults;
+}
+
+// ---------------------------------------------------------------------------- platform.rs
+
+/** Something changed; the event stream says what to fetch again, not the new state. */
+export interface Change {
+  /** `job`, `service`, `node`, `queue`, `usage`, `user`, `image`, `dashboard`, `integration`, `settings`. */
+  topic: string;
+  id?: string | null;
+  owner?: string | null;
+}
+
+export type Topic = "job" | "service" | "node" | "queue" | "usage" | "user" | "image" | "dashboard" | "integration" | "settings";

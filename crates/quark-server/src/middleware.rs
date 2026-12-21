@@ -6,13 +6,14 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use axum::extract::{ConnectInfo, OriginalUri, Request};
+use axum::extract::{ConnectInfo, OriginalUri, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use quark_model::ApiError;
 
 use crate::error::{AppError, REQUEST_ID};
+use crate::state::AppState;
 
 /// The largest request body the API reads, unless a route says otherwise.
 pub const BODY_LIMIT: usize = 1024 * 1024;
@@ -141,8 +142,29 @@ pub fn panic_response(payload: Box<dyn Any + Send + 'static>) -> Response {
 /// The answer for a route under the API that does not exist.
 ///
 /// Takes the original URI because under a nested router `Uri` has lost its prefix.
-pub async fn no_route(method: Method, OriginalUri(uri): OriginalUri) -> AppError {
-    ApiError::not_found(format!("route {method} {}", uri.path()))
+pub async fn no_route(
+    State(state): State<AppState>,
+    method: Method,
+    OriginalUri(uri): OriginalUri,
+) -> AppError {
+    nothing_serves(&state, &method, uri.path())
+}
+
+/// The answer for a path nothing serves. A path that belongs to a module this server runs
+/// without is `not_configured`, so the caller learns the feature is off rather than suspecting
+/// the address; any other path is `not_found`.
+pub fn nothing_serves(state: &AppState, method: &Method, path: &str) -> AppError {
+    if let Some((slot, offers)) = crate::ext::slot_of(path)
+        && !state.has_module(slot)
+    {
+        return ApiError::not_configured(format!("This server does not offer {offers}."))
+            .hint(
+                "quark version lists what this server offers. Whoever runs the server switches \
+                 its parts on in its configuration.",
+            )
+            .into();
+    }
+    ApiError::not_found(format!("route {method} {path}"))
         .hint("The routes are listed in docs/api.md.")
         .into()
 }

@@ -1,0 +1,543 @@
+/* Our own menus, tooltips, dialogs, toasts and the command palette. Never the browser's. Floating
+   surfaces are the canvas's frosted panel: one step off the page, so they alone take a shadow.
+   They fade in place; nothing drops from above. */
+
+/* ------------------------------------------------------------------ Menu */
+
+.menu {
+  position: fixed;
+  z-index: var(--z-menu);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 180px;
+  max-width: calc(100vw - 16px);
+  max-height: min(420px, calc(100dvh - 24px));
+  overflow-y: auto;
+  padding: 5px;
+  border-radius: 12px;
+  background: var(--raised);
+  -webkit-backdrop-filter: blur(14px) saturate(1.6);
+  backdrop-filter: blur(14px) saturate(1.6);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, #fff 40%, transparent),
+    0 0 0 0.5px rgba(0, 0, 0, 0.15),
+    0 4px 12px -4px rgba(0, 0, 0, 0.12),
+    0 18px 36px -12px rgba(0, 0, 0, 0.22);
+  opacity: 0;
+}
+:root[data-theme="dark"] .menu {
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.06),
+    0 0 0 0.5px rgba(0, 0, 0, 0.6),
+    0 18px 40px -12px rgba(0, 0, 0, 0.6);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .menu {
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.06),
+      0 0 0 0.5px rgba(0, 0, 0, 0.6),
+      0 18px 40px -12px rgba(0, 0, 0, 0.6);
+  }
+}
+.menu.is-placed {
+  animation: fade-in var(--dur-overlay) var(--ease-out) forwards;
+}
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .menu {
+    background: var(--raised-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+.menu-heading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 9px 3px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 15px;
+}
+
+/* A plain action row: one line, an icon, the canvas's blue highlight. */
+.menu-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 28px;
+  padding: 0 9px;
+  border-radius: 7px;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 16px;
+  text-align: left;
+  outline: 0;
+}
+.menu-row .icon {
+  color: var(--ink-soft);
+}
+.menu-row-detail {
+  margin-left: auto;
+  padding-left: 12px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.menu-row:is(:hover, :focus-visible, .is-open),
+.menu-option:is(:hover, :focus-visible) {
+  background: var(--select);
+  color: var(--select-ink);
+}
+.menu-row:is(:hover, :focus-visible, .is-open) :is(.icon, .menu-row-detail),
+.menu-option:is(:hover, :focus-visible) :is(.icon, .menu-option-desc) {
+  color: color-mix(in srgb, var(--select-ink) 78%, transparent);
+}
+.menu-row[aria-disabled="true"],
+.menu-option[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+  pointer-events: none;
+}
+.menu-row-chev {
+  margin-left: auto;
+}
+/* Destructive rows: solid red, last in the menu. */
+.menu-row.is-danger {
+  margin-top: 2px;
+  background: var(--red);
+  color: #fff;
+}
+.menu-row.is-danger .icon {
+  color: #fff;
+}
+.menu-row.is-danger:is(:hover, :focus-visible) {
+  background: var(--red);
+  color: #fff;
+  opacity: 0.86;
+}
+
+/* A choice with an icon and a one-line description, title over description, almost no gap. */
+.menu-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 9px;
+  border-radius: 7px;
+  text-align: left;
+  outline: 0;
+}
+.menu-option-icon {
+  display: inline-flex;
+  color: var(--ink-soft);
+}
+.menu-option-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.menu-option-title {
+  overflow: hidden;
+  font-size: 13px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.menu-option-desc {
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.menu-check {
+  margin-left: 6px;
+}
+
+.menu-sep {
+  flex: none;
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--line);
+}
+
+.menu-search {
+  position: sticky;
+  top: -5px;
+  z-index: 1;
+  flex: none;
+  margin: -5px -5px 4px;
+  padding: 5px 5px 0;
+  background: var(--raised-solid);
+  border-radius: 12px 12px 0 0;
+}
+.menu-search .search {
+  width: 100%;
+  height: 32px;
+}
+.menu-empty {
+  padding: 10px;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+/* ------------------------------------------------------------------ Tooltip */
+
+.tip-anchor {
+  display: inline-flex;
+  min-width: 0;
+}
+.tooltip {
+  position: fixed;
+  z-index: var(--z-tooltip);
+  max-width: 320px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: var(--night);
+  color: var(--night-ink);
+  font-size: 12px;
+  line-height: 16px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  transform: translate(-50%, -100%);
+  animation: fade-in 120ms ease forwards;
+}
+.tooltip.is-below {
+  transform: translate(-50%, 0);
+}
+
+/* ------------------------------------------------------------------ Modal */
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: max(72px, 12vh) 16px 16px;
+  background: transparent;
+  transition: background-color var(--dur-overlay) ease;
+}
+.modal-backdrop.is-shown {
+  background: var(--overlay);
+}
+.modal {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 100%;
+  max-height: calc(100dvh - max(72px, 12vh) - 16px);
+  overflow-y: auto;
+  padding: 20px;
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.12),
+    0 2px 5px rgba(0, 0, 0, 0.07),
+    0 24px 48px -12px rgba(16, 18, 15, 0.28);
+  opacity: 0;
+  transform: translateY(6px);
+  transition:
+    opacity var(--dur-overlay) var(--ease-out),
+    transform var(--dur-slide) var(--ease);
+}
+.modal-backdrop.is-shown .modal {
+  opacity: 1;
+  transform: none;
+}
+.modal-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.modal-title {
+  font-size: 17px;
+  line-height: 22px;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.modal-line {
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+.modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.modal-foot {
+  display: flex;
+  gap: 8px;
+}
+.modal-foot .btn {
+  flex: 1;
+}
+body.has-modal {
+  overflow: hidden;
+}
+
+/* A result in a modal: the picture with a check on its edge, a heading, one line, the action. */
+.result-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.result-pic {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: var(--tint);
+  color: var(--ink);
+}
+.result-check {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--card);
+  border-radius: 50%;
+  background: var(--green);
+  color: #fff;
+}
+.result-title {
+  font-size: 19px;
+  line-height: 24px;
+  letter-spacing: -0.01em;
+}
+.result-line {
+  margin-top: 2px;
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+.secret-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 4px 4px 4px 14px;
+  border-radius: 12px;
+  background: var(--pane);
+}
+.secret-text {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+/* ------------------------------------------------------------------ Toast */
+
+.toast {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: var(--z-toast);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(440px, calc(100vw - 32px));
+  padding: 6px 6px 6px 10px;
+  border-radius: 999px;
+  background: var(--night);
+  color: var(--night-ink);
+  box-shadow: 0 12px 32px -10px rgba(0, 0, 0, 0.35);
+  animation: toast-in 220ms var(--ease);
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.toast-mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--night-ink);
+  color: var(--night);
+}
+.toast-mark.is-error {
+  background: var(--red);
+  color: #fff;
+}
+.toast-text {
+  font-size: 13px;
+  line-height: 17px;
+}
+.toast .btn-chip {
+  background: var(--night-ink);
+  color: var(--night);
+}
+.toast-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  color: var(--night-soft);
+}
+.toast-close:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--night-ink);
+}
+
+/* ------------------------------------------------------------------ Command palette */
+
+.palette-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-modal);
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: max(64px, 12vh) 12px 12px;
+  background: transparent;
+  transition: background-color var(--dur-overlay) ease;
+}
+.palette-backdrop.is-shown {
+  background: var(--overlay);
+}
+.palette {
+  display: flex;
+  flex-direction: column;
+  width: 600px;
+  max-width: 100%;
+  max-height: min(520px, calc(100dvh - 24px));
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--raised);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  backdrop-filter: blur(20px) saturate(1.6);
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.15),
+    0 24px 60px -16px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  transition: opacity var(--dur-overlay) var(--ease-out);
+}
+.palette-backdrop.is-shown .palette {
+  opacity: 1;
+}
+.palette-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 14px 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+.palette-field input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-size: 15px;
+}
+.palette-field input::placeholder {
+  color: var(--ink-soft);
+}
+.palette-list {
+  overflow-y: auto;
+  padding: 6px;
+}
+.palette-group {
+  padding: 8px 10px 4px;
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+.palette-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  text-align: left;
+}
+.palette-item .icon {
+  color: var(--ink-soft);
+}
+.palette-item-sub {
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.palette-item-end {
+  margin-left: auto;
+  display: inline-flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.palette-item.is-active {
+  background: var(--select);
+  color: var(--select-ink);
+}
+.palette-item.is-active :is(.icon, .palette-item-sub) {
+  color: color-mix(in srgb, var(--select-ink) 78%, transparent);
+}
+.palette-item.is-active .kbd {
+  background: rgba(255, 255, 255, 0.18);
+  color: #fff;
+}
+.palette-empty {
+  padding: 24px 12px;
+  color: var(--ink-soft);
+  text-align: center;
+}
+.palette-foot {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+.palette-foot span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
