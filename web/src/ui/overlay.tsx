@@ -9,6 +9,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type CSSProperties,
   type ReactElement,
   type ReactNode,
   type RefObject,
@@ -375,8 +376,13 @@ export function Submenu({ icon, label, width = 220, children }: { icon?: IconNam
 
 // ---------------------------------------------------------------------------------------- Tooltip
 
-/** Our own hint, on hover (after a beat) and on keyboard focus, portalled so nothing clips it. */
-export function Tooltip({ label, children, delay = 350 }: { label: ReactNode; children: ReactElement; delay?: number }) {
+/**
+ * Our own hint, on hover (after a beat) and on keyboard focus, portalled so nothing clips it.
+ * `className` and `style` go on the box that wraps the child, for a child that has to fill it.
+ * With nothing to say (`label` null or empty) no bubble shows, so a child can keep its wrapper
+ * while what it says comes and goes.
+ */
+export function Tooltip({ label, children, delay = 350, className, style }: { label: ReactNode; children: ReactElement; delay?: number; className?: string; style?: CSSProperties }) {
   const wrap = useRef<HTMLSpanElement>(null);
   const timer = useRef<number | undefined>(undefined);
   const [at, setAt] = useState<{ x: number; y: number; below: boolean } | null>(null);
@@ -406,9 +412,9 @@ export function Tooltip({ label, children, delay = 350 }: { label: ReactNode; ch
   };
   useEffect(() => () => window.clearTimeout(timer.current), []);
   return (
-    <span ref={wrap} className="tip-anchor" onPointerEnter={show} onPointerLeave={hide} onFocus={show} onBlur={hide} onPointerDown={hide}>
+    <span ref={wrap} className={`tip-anchor ${className ?? ""}`} style={style} onPointerEnter={show} onPointerLeave={hide} onFocus={show} onBlur={hide} onPointerDown={hide}>
       {children}
-      {at
+      {at && label != null && label !== false && label !== ""
         ? createPortal(
             <span role="tooltip" className={`tooltip ${at.below ? "is-below" : ""}`} style={{ left: Math.min(Math.max(at.x, 168), window.innerWidth - 168), top: at.y }}>
               {label}

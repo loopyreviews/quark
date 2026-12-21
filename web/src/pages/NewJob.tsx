@@ -1,16 +1,19 @@
-// Submit a job, in steps as a cloud console lays a creation out: what runs, what it gets, how it
-// queues, then a review of all three before anything is sent. A rail on the left names the steps;
+// Submit a job, in steps as a cloud console lays a creation out: what runs, what it gets, what it
+// mounts, how it queues, then a review of all four before anything is sent. A rail on the left names the steps;
 // on the right, what it would cost and when it would start, estimated by the server as the fields
 // change. Every field is checked with the server's rules and the person's own limits, and a step
 // is not left while one of its fields is wrong.
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { estimateJob, submitJob } from "../api/endpoints.ts";
 import { newIdempotencyKey } from "../api/client.ts";
+import { listVolumes } from "../api/resource-endpoints.ts";
+import type { Volume } from "../api/resource-types.ts";
 import { PRIORITIES, type Estimate, type JobSpec, type Policy, type Priority, type WindowUsage } from "../api/types.ts";
-import { cu, duration, durationSpec, plural, rate, until } from "../lib/format.ts";
+import { cu, duration, durationSpec, memLabel, plural, rate, until } from "../lib/format.ts";
 import { currentEstimate, useEstimate } from "../lib/estimate.ts";
 import { PRIORITY, PRIORITY_NAME } from "../lib/jobs.ts";
-import { formatCpuMillis, formatMemoryMib, parseCpu, parseDuration, parseMemory } from "../lib/quantity.ts";
+import { formatCpuMillis, formatMemoryMib, gib, parseCpu, parseDuration, parseMemory } from "../lib/quantity.ts";
+import { useResource } from "../lib/resource.ts";
 import { splitWords } from "../lib/shell.ts";
 import { countError, envNameError, imageError, nameError } from "../lib/validation.ts";
 import { navigate, paths } from "../router.ts";
@@ -24,6 +27,8 @@ import { Meter } from "../ui/Meter.tsx";
 import { Card, ErrorLine, Kv, Page, PageHeader, SettingRow, Settings } from "../ui/page.tsx";
 import { useNow } from "../ui/RelativeTime.tsx";
 import { StepActions, Steps, type StepItem } from "../ui/steps.tsx";
+import { MountEditor } from "./volumes/MountEditor.tsx";
+import { firstProblem, homeNode, mountProblems, nodeConflict, toVolumeMounts, type Mount } from "./volumes/mounts.ts";
 
 type Values = {
   name: string;
@@ -38,9 +43,10 @@ type Values = {
   retries: string;
   env: string;
   after: string;
+  volumes: Mount[];
 };
 
-const KEYS: (keyof Values & string)[] = ["name", "image", "command", "cpu", "memory", "gpu", "workers", "max_runtime", "priority", "retries", "env", "after"];
+const KEYS: (keyof Values & string)[] = ["name", "image", "command", "cpu", "memory", "gpu", "workers", "max_runtime", "priority", "retries", "env", "after", "volumes"];
 
 /** Where each field lands in the request, for the server's violations. */
 const PATHS: Partial<Record<keyof Values & string, string>> = {
@@ -51,12 +57,13 @@ const PATHS: Partial<Record<keyof Values & string, string>> = {
 
 const RANK: Record<Priority, number> = { low: 0, normal: 1, high: 2, urgent: 3 };
 
-type StepKey = "details" | "resources" | "queue" | "review";
+type StepKey = "details" | "resources" | "storage" | "queue" | "review";
 type FormStep = Exclude<StepKey, "review">;
 
 const STEPS: StepItem<StepKey>[] = [
   { key: "details", label: "Details" },
   { key: "resources", label: "Resources" },
+  { key: "storage", label: "Storage" },
   { key: "queue", label: "Queue" },
   { key: "review", label: "Review" },
 ];
@@ -65,6 +72,7 @@ const STEPS: StepItem<StepKey>[] = [
 export const STEP_FIELDS: Record<FormStep, (keyof Values & string)[]> = {
   details: ["name", "image", "command", "env"],
   resources: ["cpu", "memory", "gpu", "workers", "max_runtime"],
+  storage: ["volumes"],
   queue: ["priority", "retries", "after"],
 };
 const FORM_STEPS = Object.keys(STEP_FIELDS) as FormStep[];
@@ -102,8 +110,10 @@ export function parseAfter(text: string): string[] {
     .filter(Boolean);
 }
 
-function rules(policy: Policy) {
+/** `volumes` is what the person has, or null while that is still loading. */
+function rules(policy: Policy, volumes: Volume[] | null) {
   return {
+    volumes: (v: Mount[]) => firstProblem(mountProblems(v, volumes)) ?? nodeConflict(v, volumes),
     name: (v: string) => nameError("Name", v.trim()),
     image: (v: string) => imageError(v),
     command: (v: string) => {
@@ -192,6 +202,9 @@ export function toSpec(v: Values): JobSpec | null {
   if (after.length) {
     spec.after = after;
   }
+  if (v.volumes.length) {
+    spec.volumes = toVolumeMounts(v.volumes);
+  }
   return spec;
 }
 
@@ -214,7 +227,8 @@ function Projection({ title, w, cost }: { title: string; w: WindowUsage; cost: n
   );
 }
 
-function EstimatePanel({ estimate, loading, stale, error }: { estimate: Estimate | null; loading: boolean; stale: boolean; error: unknown }) {
+/** `home` is the node the job's volumes hold it to, when they do. */
+function EstimatePanel({ estimate, loading, stale, error, home }: { estimate: Estimate | null; loading: boolean; stale: boolean; error: unknown; home?: string | null }) {
   const now = useNow();
   if (!estimate) {
     return (
@@ -229,7 +243,7 @@ function EstimatePanel({ estimate, loading, stale, error }: { estimate: Estimate
   }
   const e = estimate;
   const start = !e.schedulable
-    ? { icon: "ban" as const, text: "It can't start: no node is big enough for one worker." }
+    ? { icon: "ban" as const, text: home ? `It can't start: ${home}, where its volumes live, has no room for one worker.` : "It can't start: no node is big enough for one worker." }
     : e.fits_now && e.queue_ahead === 0
       ? { icon: "player-play" as const, text: "It would start now." }
       : e.estimated_start
@@ -316,15 +330,19 @@ export function NewJob() {
   useTitle("New job");
   const me = useMe();
   const policy = me.user.policy;
-  const rulesFor = useMemo(() => rules(policy), [policy]);
+  // What mounts a volume changes as work comes and goes; volumes have no topic of their own.
+  const volumes = useResource((signal) => listVolumes({ signal }), [], { live: { topics: ["job", "service"], owner: me.user.username } });
+  const rulesFor = useMemo(() => rules(policy, volumes.data), [policy, volumes.data]);
   const form = useForm<Values>({
-    initial: { name: "", image: "", command: "", cpu: "1", memory: "2Gi", gpu: "0", workers: "1", max_runtime: "", priority: "normal", retries: "0", env: "", after: "" },
+    initial: { name: "", image: "", command: "", cpu: "1", memory: "2Gi", gpu: "0", workers: "1", max_runtime: "", priority: "normal", retries: "0", env: "", after: "", volumes: [] },
     required: { name: "Name the job.", image: "Give an image to run." },
     rules: rulesFor,
     paths: PATHS,
   });
   const [step, setStep] = useState<StepKey>("details");
   const [reached, setReached] = useState(0);
+  // Steps the person tried to leave while something was missing: they say what, from then on.
+  const [asked, setAsked] = useState<ReadonlySet<FormStep>>(new Set());
   const at = STEPS.findIndex((s) => s.key === step);
   const main = useRef<HTMLDivElement>(null);
 
@@ -360,6 +378,7 @@ export function NewJob() {
       const s = STEPS[i].key;
       if (s !== "review" && stepWrong(s)) {
         form.touch(STEP_FIELDS[s]);
+        setAsked((a) => (a.has(s) ? a : new Set(a).add(s)));
         target = i;
         break;
       }
@@ -381,7 +400,8 @@ export function NewJob() {
     }
     // From the page's top, so the rail and the title stay in view on a phone, where the rail lies above.
     el.closest(".page")?.scrollIntoView({ block: "start" });
-    (el.querySelector<HTMLElement>("input:not(:disabled), textarea, button.picker") ?? el).focus({ preventScroll: true });
+    // Storage opens on its map, not inside the first row under it.
+    ((step === "storage" ? null : el.querySelector<HTMLElement>("input:not(:disabled), textarea, button.picker")) ?? el).focus({ preventScroll: true });
   }, [step]);
 
   // What the server refuses on submit sits under its field, so the step that holds it is opened.
@@ -401,6 +421,7 @@ export function NewJob() {
     return r.ok ? Object.keys(r.env) : [];
   })();
   const after = parseAfter(v.after);
+  const home = homeNode(v.volumes, volumes.data);
   const errorsOf = (s: FormStep) => STEP_FIELDS[s].map((k) => form.errorOf(k) ?? policyOf(k)).filter((e): e is string => !!e);
 
   return (
@@ -466,6 +487,17 @@ export function NewJob() {
               </Settings>
             </Card>
           ) : null}
+          {step === "storage" ? (
+            <Card clip>
+              <MountEditor
+                mounts={v.volumes}
+                onChange={(next) => form.set("volumes", next)}
+                volumes={volumes}
+                reveal={asked.has("storage") || form.submitted}
+                error={refused.volumes ?? policyOf("volumes") ?? null}
+              />
+            </Card>
+          ) : null}
           {step === "queue" ? (
             <Card>
               <Settings>
@@ -513,6 +545,23 @@ export function NewJob() {
                 ]}
               />
               <ReviewCard
+                title="Storage"
+                onEdit={() => go("storage")}
+                errors={errorsOf("storage")}
+                items={
+                  v.volumes.length
+                    ? v.volumes.map((m) => [
+                        m.name.trim() || "New volume",
+                        <span className="review-value">
+                          <span className="mono">{m.path.trim()}</span>
+                          {m.fresh ? ` · new${gib(m.size) > 0 ? `, ${memLabel(m.size)}` : ""}` : ""}
+                          {m.read_only ? " · read only" : ""}
+                        </span>,
+                      ])
+                    : [["Volumes", none]]
+                }
+              />
+              <ReviewCard
                 title="Queue"
                 onEdit={() => go("queue")}
                 errors={errorsOf("queue")}
@@ -536,7 +585,7 @@ export function NewJob() {
           />
         </div>
         <aside className="split-aside" aria-label="Estimate" aria-live="polite">
-          <EstimatePanel estimate={estimate} loading={est.status === "loading"} stale={!spec || est.status === "loading"} error={est.status === "error" ? est.error : null} />
+          <EstimatePanel estimate={estimate} loading={est.status === "loading"} stale={!spec || est.status === "loading"} error={est.status === "error" ? est.error : null} home={home?.node} />
         </aside>
       </form>
     </Page>

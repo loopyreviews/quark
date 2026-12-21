@@ -241,6 +241,9 @@ function Details({ job }: { job: JobT }) {
   if (s.after?.length) {
     items.push(["After", <Chips items={s.after} />]);
   }
+  if (s.volumes?.length) {
+    items.push(["Volumes", <Chips items={s.volumes.map((v) => v.name)} />]);
+  }
   items.push(["Submitted", dateTime(job.submitted_at)]);
   if (job.started_at) {
     items.push(["Started", dateTime(job.started_at)]);

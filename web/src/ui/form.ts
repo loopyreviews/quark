@@ -19,10 +19,6 @@ export interface ServerErrors<K extends string> {
   line: string | null;
 }
 
-/**
- * Sorts a failed request's violations onto the form's fields. `paths` names the server path each
- * field is sent as (`cpu` → `resources.cpu`); a field without one is sent under its own name.
- */
 /** Sorts violations onto fields by path; what matches no field is returned as `rest`. */
 export function sortViolations<K extends string>(violations: Violation[], keys: readonly K[], paths: Partial<Record<K, string>> = {}): { fields: Partial<Record<K, string>>; rest: string[] } {
   const fields: Partial<Record<K, string>> = {};

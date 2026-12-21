@@ -63,9 +63,9 @@ quark job submit -f train.yaml
 Volumes and secrets have [a page of their own](volumes-and-secrets.md). The order jobs start in,
 priorities, dependencies and holds are [the queue](queue.md).
 
-In the dashboard, **New job** (`c`) fills in the same spec in four steps: what runs, what it gets,
-how it queues, and a review of all three before it is sent. The estimate beside them changes as
-you type.
+In the dashboard, **New job** (`c`) fills in the same spec in five steps: what runs, what it gets,
+what it mounts, how it queues, and a review of all four before it is sent. The estimate beside
+them changes as you type.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/screens/job-new-dark.webp">

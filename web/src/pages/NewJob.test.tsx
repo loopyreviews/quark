@@ -2,11 +2,14 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../api/client.ts";
 import { estimateJob, submitJob } from "../api/endpoints.ts";
+import { listVolumes } from "../api/resource-endpoints.ts";
+import type { Volume } from "../api/resource-types.ts";
 import type { Estimate, Job, Me } from "../api/types.ts";
 import { navigate } from "../router.ts";
 import { NewJob } from "./NewJob.tsx";
 
 vi.mock("../api/endpoints.ts", () => ({ estimateJob: vi.fn(), submitJob: vi.fn() }));
+vi.mock("../api/resource-endpoints.ts", () => ({ listVolumes: vi.fn() }));
 vi.mock("../shell/frame.tsx", () => ({ useTitle: () => undefined }));
 vi.mock("../router.ts", async (original) => ({ ...(await original<typeof import("../router.ts")>()), navigate: vi.fn() }));
 vi.mock("../session.tsx", () => ({
@@ -22,6 +25,9 @@ vi.mock("../session.tsx", () => ({
 const window_ = { used: 10, reserved: 2, limit: null };
 const ESTIMATE = { rate: 1, max_cost: 4, max_runtime: 14_400, schedulable: true, fits_now: true, queue_ahead: 0, week: window_, month: window_, within_limits: true } as unknown as Estimate;
 
+const volume = (name: string, size: string, node?: string): Volume => ({ name, owner: "ada", size, node, created_at: "2026-11-02T09:00:00Z" });
+const VOLUMES = [volume("datasets", "500Gi", "gpu-a"), volume("scratch", "20Gi", "cpu-3"), volume("checkpoints", "200Gi")];
+
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
 const current = () => document.querySelector("[aria-current=step]")?.textContent ?? "";
@@ -32,8 +38,17 @@ function fillDetails() {
   type("Image", "ada/trainer:1.4");
 }
 
+/** Presses Next once for each step named, checking it lands there. */
+function next(...steps: string[]) {
+  for (const s of steps) {
+    press("Next");
+    expect(current()).toContain(s);
+  }
+}
+
 beforeEach(() => {
   vi.mocked(estimateJob).mockResolvedValue(ESTIMATE);
+  vi.mocked(listVolumes).mockResolvedValue(VOLUMES);
   // jsdom has no layout, so nothing to scroll.
   Element.prototype.scrollIntoView = vi.fn();
 });
@@ -65,11 +80,11 @@ describe("NewJob", () => {
   it("keeps what was typed when going back, and stops a jump ahead at a step that is wrong", () => {
     render(<NewJob />);
     fillDetails();
-    press("Next");
+    next("Resources");
     type("Memory", "64Gi");
-    press("Next");
-    expect(current()).toContain("Queue");
+    next("Storage", "Queue");
 
+    press("Previous");
     press("Previous");
     expect((screen.getByLabelText("Memory") as HTMLInputElement).value).toBe("64Gi");
 
@@ -85,11 +100,9 @@ describe("NewJob", () => {
     render(<NewJob />);
     fillDetails();
     type("Environment", "EPOCHS=20\nDATA_DIR=/data");
-    press("Next");
+    next("Resources");
     type("Memory", "64Gi");
-    press("Next");
-    press("Next");
-    expect(current()).toContain("Review");
+    next("Storage", "Queue", "Review");
     expect(screen.getByText("train-resnet")).toBeTruthy();
     expect(screen.getByText("ada/trainer:1.4")).toBeTruthy();
     expect(screen.getByText("EPOCHS, DATA_DIR")).toBeTruthy();
@@ -107,9 +120,7 @@ describe("NewJob", () => {
     vi.mocked(submitJob).mockResolvedValue({ id: "j-4k2x9a" } as Job);
     render(<NewJob />);
     fillDetails();
-    press("Next");
-    press("Next");
-    press("Next");
+    next("Resources", "Storage", "Queue", "Review");
     await waitFor(() => expect(disabled("Submit")).toBe(false));
     press("Submit");
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("/jobs/j-4k2x9a"));
@@ -122,12 +133,80 @@ describe("NewJob", () => {
     );
     render(<NewJob />);
     fillDetails();
-    press("Next");
-    press("Next");
-    press("Next");
+    next("Resources", "Storage", "Queue", "Review");
     await waitFor(() => expect(disabled("Submit")).toBe(false));
     press("Submit");
-    expect(await screen.findByText("No node has that much memory.")).toBeTruthy();
-    expect(current()).toContain("Resources");
+    // The refusal shows on the review first; the step that holds the field opens a beat later.
+    await waitFor(() => expect(current()).toContain("Resources"));
+    expect(screen.getByText("No node has that much memory.")).toBeTruthy();
+  });
+
+  it("mounts volumes on the storage step, reviews them and sends them", async () => {
+    vi.mocked(submitJob).mockResolvedValue({ id: "j-4k2x9a" } as Job);
+    render(<NewJob />);
+    fillDetails();
+    next("Resources", "Storage");
+    // Nothing mounted is a step that is right: storage is there to use, not to fill in.
+    expect(disabled("Next")).toBe(false);
+
+    fireEvent.click(await screen.findByRole("button", { name: "scratch, 20 GiB" }));
+    type("Path for scratch", "/work");
+    fireEvent.click(screen.getByRole("switch", { name: "Read only for scratch" }));
+    // scratch lives on cpu-3, and a job runs on one node.
+    expect(screen.getByRole("button", { name: "datasets, 500 GiB" }).getAttribute("aria-disabled")).toBe("true");
+
+    press("New volume");
+    expect(disabled("Next")).toBe(true);
+    type("Volume name", "ablation-out");
+    type("Size", "50Gi");
+    expect(disabled("Next")).toBe(true);
+    type("Path for ablation-out", "/work/");
+    expect(screen.getByText("/work/ is mounted more than once.")).toBeTruthy();
+    expect(disabled("Next")).toBe(true);
+    type("Path for ablation-out", "/out");
+    expect(disabled("Next")).toBe(false);
+
+    next("Queue", "Review");
+    expect(screen.getByText("/work").parentElement?.textContent).toBe("/work · read only");
+    expect(screen.getByText("/out").parentElement?.textContent).toBe("/out · new, 50 GiB");
+
+    await waitFor(() => expect(disabled("Submit")).toBe(false));
+    press("Submit");
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith("/jobs/j-4k2x9a"));
+    expect(vi.mocked(submitJob).mock.calls[0][0].volumes).toEqual([
+      { name: "scratch", path: "/work", read_only: true },
+      { name: "ablation-out", path: "/out", size: "50Gi" },
+    ]);
+  });
+
+  it("says what a new volume still needs when Storage is asked to be left", async () => {
+    render(<NewJob />);
+    fillDetails();
+    next("Resources", "Storage");
+    await screen.findByRole("button", { name: "scratch, 20 GiB" });
+    press("New volume");
+    expect(screen.queryByText("Name the volume.")).toBeNull();
+    expect(disabled("Next")).toBe(true);
+    // Enter in a field asks for the next step, which Next can't while the step is wrong.
+    fireEvent.submit(document.querySelector("form")!);
+    expect(current()).toContain("Storage");
+    expect(screen.getByText("Name the volume.")).toBeTruthy();
+    expect(screen.getByText("Give a size, like 20Gi.")).toBeTruthy();
+    expect(screen.getByText("Say where it mounts, like /data.")).toBeTruthy();
+  });
+
+  it("opens Storage when the server refuses a volume", async () => {
+    vi.mocked(submitJob).mockRejectedValue(
+      new ApiError(422, { code: "validation_failed", message: "The job is not valid", violations: [{ field: "volumes[0].size", code: "missing_size", message: "The volume scratch does not exist yet: give it a size." }] }),
+    );
+    render(<NewJob />);
+    fillDetails();
+    next("Resources", "Storage");
+    fireEvent.click(await screen.findByRole("button", { name: "scratch, 20 GiB" }));
+    next("Queue", "Review");
+    await waitFor(() => expect(disabled("Submit")).toBe(false));
+    press("Submit");
+    await waitFor(() => expect(current()).toContain("Storage"));
+    expect(screen.getByText("The volume scratch does not exist yet: give it a size.")).toBeTruthy();
   });
 });

@@ -197,6 +197,12 @@ async function typeInto(page, label, text) {
   await handle.type(text);
 }
 
+/** Presses the button with this name: its aria-label, or else its text. */
+async function press(page, name) {
+  const handle = await page.waitForFunction((n) => [...document.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent ?? "").trim() === n), { timeout: 8000 }, name);
+  await handle.click();
+}
+
 /** Ticks the check rows with these titles. */
 async function tick(page, ...titles) {
   for (const t of titles) {
@@ -232,12 +238,34 @@ const SHOTS = [
     {
       wait: 1200,
       act: async (p) => {
-        // The second of its four steps, where the estimate has something to say.
+        // The second of its five steps, where the estimate has something to say.
         await typeInto(p, "Name", "train-resnet");
         await typeInto(p, "Image", "ada/trainer:1.4");
         await p.keyboard.press("Enter");
         await typeInto(p, "Memory", "64Gi");
         await typeInto(p, "Time limit", "12h");
+      },
+    },
+  ],
+  [
+    "job-storage",
+    "/jobs/new",
+    {
+      wait: 1200,
+      act: async (p) => {
+        // The third step: one volume mounted from the map, and one the job would make.
+        await typeInto(p, "Name", "train-resnet");
+        await typeInto(p, "Image", "ada/trainer:1.4");
+        await p.keyboard.press("Enter");
+        await typeInto(p, "Memory", "64Gi");
+        await p.keyboard.press("Enter");
+        await press(p, "scratch, 20 GiB");
+        await press(p, "New volume");
+        await typeInto(p, "Volume name", "ablation-out");
+        await typeInto(p, "Size", "50Gi");
+        await typeInto(p, "Path for ablation-out", "/out");
+        // Out of the field, so the shot shows no caret or focus ring.
+        await p.evaluate(() => document.activeElement?.blur());
       },
     },
   ],

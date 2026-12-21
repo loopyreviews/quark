@@ -19,7 +19,7 @@ import { Bone, Card, EmptyState, ErrorLine, ErrorState, Page, PageHeader } from 
 import { isOff } from "../../ui/PartOff.tsx";
 import { ChartView } from "./ChartView.tsx";
 import { RANGE_PRESETS, chartSpan, grafanaQuery, rangeWindow, runOf, runWindow, type RangeChoice, type Run } from "./metrics.ts";
-import { MetricsOff, dashboardTitle, targetLabel, useCanEdit } from "./parts.tsx";
+import { MetricsOff, dashboardTitle, useCanEdit } from "./parts.tsx";
 
 const REFRESH = [
   { value: "off", title: "Off", seconds: 0 },
@@ -197,16 +197,13 @@ export function DashboardPage({ id }: { id: string }) {
       ) : view === "grafana" ? (
         <iframe className="embed-frame" src={`${d.embed_path}${grafanaRange}`} title={`${dashboardTitle(d)} in Grafana`} />
       ) : (
-        <>
-          {targetLabel(d.spec.target) ? <p className="footnote">{targetLabel(d.spec.target)}</p> : null}
-          <div className="chart-grid-24">
-            {d.spec.charts.map((c, i) => (
-              <Card pad key={i} style={{ "--span": chartSpan(c.width) } as CSSProperties}>
-                <ChartView chart={c} target={d.spec.target} win={win} tick={tick} />
-              </Card>
-            ))}
-          </div>
-        </>
+        <div className="chart-grid-24">
+          {d.spec.charts.map((c, i) => (
+            <Card pad key={i} style={{ "--span": chartSpan(c.width) } as CSSProperties}>
+              <ChartView chart={c} target={d.spec.target} win={win} tick={tick} />
+            </Card>
+          ))}
+        </div>
       )}
       {d ? (
         <Modal

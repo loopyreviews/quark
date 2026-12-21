@@ -86,6 +86,52 @@ export function seedResources(world: World): void {
   store(world);
 }
 
+type MountSpec = NonNullable<JobSpec["volumes"]>;
+
+/** What the server says about a spec's volumes (job.rs `validate_common`, submit.rs `check_volumes`). */
+export function volumeViolations(world: World, owner: string, mounts: MountSpec = []): Violation[] {
+  const st = store(world);
+  const out: Violation[] = [];
+  const names = new Set<string>();
+  const paths = new Set<string>();
+  mounts.forEach((m, i) => {
+    if (!/^[a-z][a-z0-9-]{0,39}$/.test(m.name ?? "") || m.name.endsWith("-") || m.name.includes("--")) {
+      out.push({ field: `volumes[${i}].name`, code: "invalid_name", message: `invalid volume name "${m.name}": may only contain lowercase letters, digits and hyphens` });
+    }
+    const path = m.path ?? "";
+    if (!path.startsWith("/") || path === "/" || path.split("/").includes("..")) {
+      out.push({ field: `volumes[${i}].path`, code: "invalid_path", message: 'A volume path must be absolute, not the root, and without "..".' });
+    }
+    if (paths.has(path.replace(/\/+$/, ""))) {
+      out.push({ field: `volumes[${i}].path`, code: "duplicate_path", message: `${path} is mounted more than once.` });
+    }
+    paths.add(path.replace(/\/+$/, ""));
+    if (names.has(m.name)) {
+      out.push({ field: `volumes[${i}].name`, code: "duplicate_volume", message: `The volume "${m.name}" is mounted more than once.` });
+    }
+    names.add(m.name);
+    if (!m.size && !st.volumes.some((v) => v.owner === owner && v.name === m.name)) {
+      out.push({ field: `volumes[${i}].size`, code: "required", message: `The volume ${m.name} does not exist yet. Give a size to create it.` });
+    }
+  });
+  return out;
+}
+
+/** Makes the volumes a new job names that do not exist yet, and marks each one it mounts as used by it. */
+export function mountVolumes(world: World, owner: string, id: string, mounts: MountSpec = []): void {
+  const st = store(world);
+  for (const m of mounts) {
+    let v = st.volumes.find((x) => x.owner === owner && x.name === m.name);
+    if (!v) {
+      v = { name: m.name, owner, size: m.size ?? "1Gi", created_at: iso(Date.now()) };
+      st.volumes.push(v);
+    }
+    if (!v.used_by?.includes(id)) {
+      v.used_by = [...(v.used_by ?? []), id];
+    }
+  }
+}
+
 function store(world: World): Store {
   let s = stores.get(world);
   if (!s) {
@@ -484,6 +530,8 @@ function seed(world: World): Store {
     vol("ada", "datasets-imagenet-2026-full-resolution", "500Gi", "gpu-a", 80 * DAY),
     vol("ada", "scratch", "20Gi", "cpu-3", 4 * HOUR, [byName("ada", "notebook").id]),
     vol("ada", "checkpoints", "200Gi", undefined, 2 * DAY),
+    vol("ada", "tokenizer-cache", "60Gi", "gpu-a", 21 * DAY),
+    vol("ada", "run-logs", "8Gi", "cpu-3", 9 * DAY),
     vol("grace", "eval-cache", "50Gi", "gpu-a", 15 * DAY),
   ];
 

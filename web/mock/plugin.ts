@@ -10,7 +10,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomBytes } from "node:crypto";
 import type { Plugin } from "vite";
 import type { ApiErrorBody, ErrorCode, JobSpec, Priority, Scope, Token, Violation } from "../src/api/types.ts";
-import { resourceRoutes, seedResources } from "./resources.ts";
+import { mountVolumes, resourceRoutes, seedResources, volumeViolations } from "./resources.ts";
 import { mailRoutes, setMailMode } from "./mail.ts";
 import { audit, grafanaStandIn, part2Route } from "./part2.ts";
 import { pictureRoute, withPictures } from "./pictures.ts";
@@ -394,18 +394,20 @@ export function mockApi(): Plugin {
         throw new Fail("policy_denied", "Your role can't submit jobs.");
       }
       const spec = body as JobSpec;
-      const v = world.validate(spec, u.username);
+      const v = [...world.validate(spec, u.username), ...volumeViolations(world, u.username, spec.volumes)];
       if (v.length) {
         const policy = v.every((x) => /_over_limit$/.test(x.code));
         throw new Fail(policy ? "policy_denied" : "validation_failed", policy ? "Your policy doesn't allow this job." : "The job spec needs fixing.", { violations: v });
       }
       const key = (req.headers["idempotency-key"] as string | undefined) ?? null;
-      return send(res, 201, world.submit(spec, u.username, key));
+      const job = world.submit(spec, u.username, key);
+      mountVolumes(world, u.username, job.id, spec.volumes);
+      return send(res, 201, job);
     }
     if (path === "/estimate" && method === "POST") {
       const u = me();
       const spec = body as JobSpec;
-      const v = world.validate(spec, u.username).filter((x) => !/_over_limit$/.test(x.code));
+      const v = [...world.validate(spec, u.username).filter((x) => !/_over_limit$/.test(x.code)), ...volumeViolations(world, u.username, spec.volumes)];
       if (v.length) {
         throw new Fail("validation_failed", "The job spec needs fixing.", { violations: v });
       }

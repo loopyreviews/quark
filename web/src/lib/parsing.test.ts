@@ -58,7 +58,7 @@ describe("validation", () => {
 });
 
 describe("the submit form's request", () => {
-  const base = { name: "train", image: "ada/train:1", command: "python train.py", cpu: "2", memory: "4Gi", gpu: "0", workers: "1", max_runtime: "", priority: "normal" as const, retries: "0", env: "", after: "" };
+  const base = { name: "train", image: "ada/train:1", command: "python train.py", cpu: "2", memory: "4Gi", gpu: "0", workers: "1", max_runtime: "", priority: "normal" as const, retries: "0", env: "", after: "", volumes: [] };
 
   it("builds the spec, leaving out what is unset", () => {
     expect(toSpec(base)).toEqual({ name: "train", image: "ada/train:1", command: ["python", "train.py"], resources: { cpu: "2", memory: "4Gi", gpu: 0 }, workers: 1, priority: "normal" });
@@ -67,6 +67,20 @@ describe("the submit form's request", () => {
     expect(full?.retries).toBe(2);
     expect(full?.env).toEqual({ A: "1", B: "x=y" });
     expect(full?.after).toEqual(["j-1", "j-2"]);
+  });
+
+  it("sends what is mounted, with a size only for a volume that is to be made", () => {
+    const spec = toSpec({
+      ...base,
+      volumes: [
+        { id: "a", name: "datasets", path: " /data ", size: "", read_only: true, fresh: false },
+        { id: "b", name: "checkpoints", path: "/ckpt", size: "20Gi", read_only: false, fresh: true },
+      ],
+    });
+    expect(spec?.volumes).toEqual([
+      { name: "datasets", path: "/data", read_only: true },
+      { name: "checkpoints", path: "/ckpt", size: "20Gi" },
+    ]);
   });
 
   it("refuses a form with a wrong field", () => {

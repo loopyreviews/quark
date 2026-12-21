@@ -31,6 +31,16 @@ volumes:
   `QUARK_ATTEMPT` one higher; with its checkpoints on a volume it can carry on from the last one.
 - **Deleting it deletes the data**, and is refused while anything mounts it.
 
+In the dashboard, the **Storage** step of **New job** draws your volumes as blocks, each as wide
+as its size, in a row for the node it lives on. Press a block to mount it and say where; **New
+volume** names and sizes one for the job to make. Once a volume that lives on a node is mounted,
+the blocks on other nodes can't be picked, because the job runs where its volumes are.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/screens/job-storage-dark.webp">
+  <img alt="The storage step of a new job: volumes drawn as blocks by node, one mounted, and a new volume named and sized under them" src="../images/screens/job-storage-light.webp">
+</picture>
+
 ```sh
 quark volume list              # each volume's size, node and what uses it
 quark volume delete data --yes

@@ -7,6 +7,7 @@ import { ApiError } from "../api/client.ts";
 import { cu } from "../lib/format.ts";
 import { Logo, Mark } from "../shell/Brand.tsx";
 import { useTitle } from "../shell/frame.tsx";
+import { BlockMap, type MapLane } from "../ui/blockmap.tsx";
 import { BarChart, TimeSeries } from "../ui/charts.tsx";
 import { CodeBlock } from "../ui/CodeBlock.tsx";
 import { CommandPalette, type Command } from "../ui/CommandPalette.tsx";
@@ -540,6 +541,51 @@ function Meters() {
   );
 }
 
+const KIT_BLOCKS: { lane: string; name: string; gib: number }[] = [
+  { lane: "gpu-a", name: "datasets", gib: 500 },
+  { lane: "gpu-a", name: "tokenizer-cache", gib: 60 },
+  { lane: "cpu-3", name: "scratch", gib: 20 },
+  { lane: "cpu-3", name: "run-logs", gib: 8 },
+  { lane: "Not placed", name: "checkpoints", gib: 200 },
+];
+
+/** Lanes of blocks to pick from, each as wide as what it holds: here, volumes by node. */
+function BlockMapDemo() {
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set(["scratch"]));
+  // What is picked on one node holds the other node's blocks, as a job runs where its volumes live.
+  const home = KIT_BLOCKS.find((b) => picked.has(b.name) && b.lane !== "Not placed")?.lane;
+  const lanes: MapLane[] = [...new Set(KIT_BLOCKS.map((b) => b.lane))].map((lane) => ({
+    key: lane,
+    label: lane,
+    blocks: KIT_BLOCKS.filter((b) => b.lane === lane).map((b) => ({
+      key: b.name,
+      label: b.name,
+      figure: `${b.gib} GiB`,
+      weight: b.gib,
+      selected: picked.has(b.name),
+      off: home && b.lane !== home && b.lane !== "Not placed" && !picked.has(b.name) ? `It lives on ${b.lane}.` : undefined,
+      hint: `${b.name} · ${b.gib} GiB`,
+    })),
+  }));
+  return (
+    <Block title="Block map">
+      <BlockMap
+        lanes={lanes}
+        label="Example volumes"
+        onToggle={(key) =>
+          setPicked((p) => {
+            const next = new Set(p);
+            if (!next.delete(key)) {
+              next.add(key);
+            }
+            return next;
+          })
+        }
+      />
+    </Block>
+  );
+}
+
 function Charts() {
   const start = Date.UTC(2026, 11, 7);
   const days = 14;
@@ -747,6 +793,7 @@ export default function Kit() {
       </Section>
       <ResourceBlocks />
       <Meters />
+      <BlockMapDemo />
       <Charts />
       <Logs />
       <Section title="Code">
