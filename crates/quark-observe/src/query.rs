@@ -1,7 +1,7 @@
 use lrpar::Lexer;
 use promql_parser::{
     label::{MatchOp, Matcher},
-    parser::{self, Expr, VectorSelector},
+    parser::{self, Expr, VectorSelector, value::ValueType},
 };
 use quark_model::{Role, ids::validate_username};
 
@@ -113,6 +113,38 @@ fn rewrite(query: &str, username: &str, selector_only: bool) -> Result<String, Q
         Ok(text)
     })
     .map_err(|_| QueryError::Unsupported)?
+}
+
+/// What a Grafana panel of latest values asks, once, as its dashboard's range ends: every series'
+/// last value in the range. A workload's series end with it, so asking a job that is over what it
+/// reports "now" finds nothing, while its final readings are still in the range.
+///
+/// A bare selector is read from its samples. Any other set of series is what reports as the
+/// range ends, joined by the last value of each series that stopped before, taken along the
+/// range. A query that is not a set of series (a number) has no history and is left as it is, and
+/// so is one that does not parse: Prometheus says what is wrong with it better than this can.
+pub(crate) fn latest_in_range(query: &str) -> String {
+    std::panic::catch_unwind(|| {
+        let expr = parse(query).ok()?;
+        // The parser's own spelling: a comment or a stray space in the query cannot break the
+        // expression built around it.
+        let text = expr.to_string();
+        if parse(&text).ok()? != expr {
+            return None;
+        }
+        match &expr {
+            Expr::VectorSelector(v) if v.at.is_none() && v.offset.is_none() => {
+                Some(format!("last_over_time({text}[$__range])"))
+            }
+            e if e.value_type() == ValueType::Vector => Some(format!(
+                "({text}) or last_over_time(({text})[$__range:$__interval])"
+            )),
+            _ => None,
+        }
+    })
+    .ok()
+    .flatten()
+    .unwrap_or_else(|| query.to_owned())
 }
 
 /// Only forward the returned path and pairs, never the original URI or body.
@@ -276,6 +308,52 @@ mod tests {
             );
         }
     }
+    #[test]
+    fn latest_values() {
+        for (q, want) in [
+            (
+                r#"train_step{quark_id="j-1"}"#,
+                r#"last_over_time(train_step{quark_id="j-1"}[$__range])"#,
+            ),
+            ("  up # how many\n", "last_over_time(up[$__range])"),
+            (
+                "sum(rate(x[1m]))",
+                "(sum(rate(x[1m]))) or last_over_time((sum(rate(x[1m])))[$__range:$__interval])",
+            ),
+            // A selector that looks elsewhere in time is not read from the range's samples.
+            (
+                "up offset 5m",
+                "(up offset 5m) or last_over_time((up offset 5m)[$__range:$__interval])",
+            ),
+            (
+                "a or b",
+                "(a or b) or last_over_time((a or b)[$__range:$__interval])",
+            ),
+            // Not a set of series, or not PromQL: left for Prometheus to answer.
+            ("1 + 1", "1 + 1"),
+            ("scalar(x)", "scalar(x)"),
+            ("x[5m]", "x[5m]"),
+            ("sum(", "sum("),
+            ("", ""),
+        ] {
+            let got = latest_in_range(q);
+            assert_eq!(got, want, "{q}");
+            if got != q {
+                // What Grafana sends once it has filled in the range is still confined, in every
+                // selector.
+                let sent = got
+                    .replace("$__range", "300s")
+                    .replace("$__interval", "15s");
+                let confined = confine(&sent, "ada").unwrap_or_else(|e| panic!("{sent} {e}"));
+                assert_eq!(
+                    confined.matches(r#"quark_owner="ada""#).count(),
+                    confined.matches('{').count(),
+                    "{confined}"
+                );
+            }
+        }
+    }
+
     #[test]
     fn fail_closed() {
         for q in [

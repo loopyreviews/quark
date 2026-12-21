@@ -425,9 +425,13 @@ async fn sidecars() {
     grafana.ensure_user(grace).await.unwrap();
     grafana.ensure_user(admin).await.unwrap();
     let mut spec = job_dashboard("j-0123456789");
-    spec.charts.truncate(1);
+    spec.charts.truncate(2);
     spec.charts[0].query = "loss{quark_id=\"$job\"}".into();
     spec.charts[0].kind = ChartKind::Stat;
+    // Not a bare selector: a panel asks what it is as the range ends, joined by what it last
+    // was along the range.
+    spec.charts[1].query = "sum(loss{quark_id=\"$job\"})".into();
+    spec.charts[1].kind = ChartKind::Gauge;
     for _ in 0..2 {
         let folder = grafana.ensure_folder(ada).await.unwrap();
         let link = grafana.save(&folder, "example", &spec).await.unwrap();
@@ -457,34 +461,49 @@ async fn sidecars() {
         denied.status(),
         StatusCode::FORBIDDEN | StatusCode::NOT_FOUND
     ));
-    let mut target = dashboard["dashboard"]["panels"][0]["targets"][0].clone();
-    assert_eq!(target["expr"], "loss{quark_id=\"j-0123456789\"}");
-    target["intervalMs"] = json!(15000);
-    target["maxDataPoints"] = json!(50);
-    for viewer in [ada, grace] {
-        let resp = http
-            .post(format!("{api}/ds/query"))
-            .header(USER_HEADER, viewer.username)
-            .header(ROLE_HEADER, "Viewer")
-            .json(&json!({"queries":[target],"from":"now-5m","to":"now"}))
-            .send()
-            .await
-            .unwrap();
-        let body = resp.text().await.unwrap();
-        let result: Value = serde_json::from_str(&body).unwrap();
-        let a = &result["results"]["A"];
-        assert!(a["error"].is_null(), "{body}");
-        let frames = a["frames"].as_array().unwrap_or_else(|| panic!("{body}"));
-        assert_eq!(a["status"], 200, "{body}");
-        if viewer.username == "grace" {
-            // Grafana may return a schema-only frame even when there are no samples.
-            assert!(
-                frames.iter().all(|f| f["data"]["values"] == json!([])),
-                "{body}"
-            );
-        }
-        if viewer.username == "ada" {
-            assert_eq!(frames[0]["data"]["values"][1][0], 7, "{body}");
+    // Panels of latest values ask for the last value in the dashboard's range. Grafana fills the
+    // range in, and the datasource confines what it sends like any other query.
+    let panels = &dashboard["dashboard"]["panels"];
+    assert_eq!(
+        panels[0]["targets"][0]["expr"],
+        "last_over_time(loss{quark_id=\"j-0123456789\"}[$__range])"
+    );
+    assert_eq!(
+        panels[1]["targets"][0]["expr"],
+        "(sum(loss{quark_id=\"j-0123456789\"})) or \
+         last_over_time((sum(loss{quark_id=\"j-0123456789\"}))[$__range:$__interval])"
+    );
+    for panel in 0..2 {
+        let mut target = panels[panel]["targets"][0].clone();
+        assert_eq!(target["instant"], true);
+        target["intervalMs"] = json!(15000);
+        target["maxDataPoints"] = json!(50);
+        for viewer in [ada, grace] {
+            let resp = http
+                .post(format!("{api}/ds/query"))
+                .header(USER_HEADER, viewer.username)
+                .header(ROLE_HEADER, "Viewer")
+                .json(&json!({"queries":[target],"from":"now-5m","to":"now"}))
+                .send()
+                .await
+                .unwrap();
+            let body = resp.text().await.unwrap();
+            let result: Value = serde_json::from_str(&body).unwrap();
+            let a = &result["results"]["A"];
+            assert!(a["error"].is_null(), "{body}");
+            let frames = a["frames"].as_array().unwrap_or_else(|| panic!("{body}"));
+            assert_eq!(a["status"], 200, "{body}");
+            assert!(!body.contains("$__"), "{body}");
+            if viewer.username == "grace" {
+                // Grafana may return a schema-only frame even when there are no samples.
+                assert!(
+                    frames.iter().all(|f| f["data"]["values"] == json!([])),
+                    "{body}"
+                );
+            }
+            if viewer.username == "ada" {
+                assert_eq!(frames[0]["data"]["values"][1][0], 7, "{body}");
+            }
         }
     }
     grafana.delete("example").await.unwrap();
