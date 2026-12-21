@@ -11,23 +11,23 @@ use clap::Command;
 type Entry = (&'static str, &'static str, &'static str, &'static str);
 
 const HELP: &[Entry] = &[
-    // auth, whoami, token, context
+    // auth, whoami, token, profile
     (
         "auth status",
         "",
-        "Asks the server who the token belongs to, and says where the server address and the token came from (a context, QUARK_SERVER, QUARK_TOKEN). Exit 5 when no token is configured or the server refuses it.",
+        "Asks the server who the token belongs to, and says where the server address and the token came from (a profile, QUARK_SERVER, QUARK_TOKEN). Exit 5 when no token is configured or the server refuses it.",
         "quark auth status\n  quark auth status --json",
     ),
     (
         "auth token",
         "",
-        "Prints the token of the current context (or QUARK_TOKEN) and nothing else, so it can be piped into another program. Exit 5 when there is none.",
+        "Prints the token of the current profile (or QUARK_TOKEN) and nothing else, so it can be piped into another program. Exit 5 when there is none.",
         "quark auth token | docker login quark.example.com -u ada --password-stdin",
     ),
     (
         "whoami",
         "",
-        "Prints your username and role, the policy that applies to you (role defaults with your overrides), what you have used this week and month against your limits, and the token's scopes and expiry.",
+        "Prints the server and the profile the answer is about, your username and role, the policy that applies to you (role defaults with your overrides), what you have used this week and month against your limits, and the token's scopes and expiry.",
         "quark whoami\n  quark whoami --json",
     ),
     (
@@ -49,28 +49,40 @@ const HELP: &[Entry] = &[
         "quark token delete t-4kz7n2qf8m --yes",
     ),
     (
-        "context list",
+        "profile list",
         "",
-        "One row per context: its name, server and who it is signed in as. The current one is marked with *. Tokens are never printed.",
-        "quark context list\n  quark context list --json",
+        "One row per profile: its name, its server, who it is signed in as and whether it holds a token. The profile in use is marked with *. Tokens are never printed. With --json: {current, items}, where current is the name of the profile in use and each item is {name, server, username, current, signed_in}.",
+        "quark profile list\n  quark profile list --json",
     ),
     (
-        "context use",
+        "profile current",
         "",
-        "Later commands talk to this context's server with its token, until another is chosen. --context and QUARK_CONTEXT pick one for a single command instead.",
-        "quark context use staging",
+        "Prints the name of the profile commands use right now: --profile, then QUARK_PROFILE, then the one that quark profile use or the last sign-in made current. It is one bare line even through a pipe, to fit a shell prompt or a script; --json adds the server and who is signed in. Exit 6 when no profile is selected.",
+        "quark profile current\n  quark profile current --json",
     ),
     (
-        "context add",
+        "profile use",
         "",
-        "Saves a server under a name. Sign in to it with quark auth login --name NAME, or give an existing token on stdin with --token-stdin (it is checked before it is saved). Changing a context's server forgets its token, since a token belongs to the server that issued it.",
-        "quark context add staging --server https://quark.staging.example.com\n  printf '%s' \"$TOKEN\" | quark context add ci --server https://quark.example.com --token-stdin --use",
+        "Later commands talk to this profile's server with its token, until another is chosen. --profile picks one for a single command instead, and QUARK_PROFILE for a shell.",
+        "quark profile use staging",
     ),
     (
-        "context remove",
+        "profile add",
         "",
-        "Removes the context and the token saved with it from this machine. The token keeps working on the server; revoke it with quark token delete first if it should not.",
-        "quark context remove staging",
+        "Saves a server under a name without signing in. Sign in to it with quark auth login --profile NAME, or give an existing token on stdin with --token-stdin (it is checked before it is saved). Changing a profile's server forgets its token, since a token belongs to the server that issued it. quark auth login adds a profile by itself; this is for setting one up from a script, or under a name of your choosing.",
+        "quark profile add staging --server https://quark.staging.example.com\n  printf '%s' \"$TOKEN\" | quark profile add ci --server https://quark.example.com --token-stdin --use",
+    ),
+    (
+        "profile rename",
+        "",
+        "The profile keeps its server and its token. If it was the current profile it still is, under the new name. Refused with exit 7 when the new name is taken.",
+        "quark profile rename example work",
+    ),
+    (
+        "profile remove",
+        "",
+        "Removes the profile and the token saved with it from this machine. The token keeps working on the server; sign out with quark auth logout first, or revoke it with quark token delete, if it should not. Removing the current profile leaves no profile current, rather than moving you to another server: choose one with quark profile use.",
+        "quark profile remove staging",
     ),
     // jobs
     (

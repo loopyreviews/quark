@@ -34,8 +34,10 @@ gives you an invite link.
    ```
 
    This opens your browser, shows a short code, and saves a token once you confirm it. The token
-   is kept in a file only you can read; `quark auth status` shows which server and user you are
-   on. The same account signs in to the dashboard.
+   is kept in a file only you can read, as a profile named after the server; `quark auth status`
+   shows which server and user you are on. The same account signs in to the dashboard, and
+   signing in to [another server](cli.md#more-than-one-server) adds a profile without touching
+   this one.
 
    <picture>
      <source media="(prefers-color-scheme: dark)" srcset="../images/screens/signin-dark.webp">
@@ -90,4 +92,4 @@ gives you an invite link.
 - [Jobs](jobs.md): size, submit and watch real work.
 - [Services](services.md): run something with a URL and share it.
 - [Pipelines](pipelines.md): several jobs, services and dashboards from one file.
-- [The CLI](cli.md): contexts, JSON output, exit codes and dry runs.
+- [The CLI](cli.md): profiles for several servers, JSON output, exit codes and dry runs.

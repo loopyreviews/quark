@@ -27,7 +27,7 @@ Commands:
   auth         Sign in and out, and show who you are
   whoami       Show the signed-in user, their policy and what they have used
   token        Manage API tokens
-  context      Manage contexts: servers this machine talks to, each with its own token
+  profile      Manage profiles: the servers this machine is signed in to
   job          Submit, watch and change jobs: work that runs to completion
   jobs         List jobs: the same as `quark job list`
   queue        Show the queue: what runs, and what waits in the order it will start
@@ -75,8 +75,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -114,16 +116,16 @@ Exit codes:
 
 Sign in and out, and show who you are.
 
-Credentials are API tokens kept per context in the configuration file (mode 0600). QUARK_SERVER and
-QUARK_TOKEN override the file for one command.
+Credentials are API tokens kept per profile in the configuration file (mode 0600): one profile for
+each server you sign in to. QUARK_SERVER and QUARK_TOKEN override the file for one command.
 
 ```text
 Usage: quark auth <COMMAND>
 
 Commands:
-  login   Sign in to a server and save the token in a context
-  logout  Forget the token of a context and revoke it on the server
-  status  Show the server, the context and who the token belongs to
+  login   Sign in to a server and save the token in a profile
+  logout  Forget the token of a profile and revoke it on the server
+  status  Show the server, the profile and who the token belongs to
   token   Print the current token on stdout, for piping into another tool
   setup   Create the first admin on a fresh server and sign in as them
   help    Print this message or the help of the given subcommand(s)
@@ -144,7 +146,7 @@ Examples:
 
 ### quark auth login
 
-Sign in to a server and save the token in a context.
+Sign in to a server and save the token in a profile.
 
 By default this is the device flow: it prints a short code and a URL, opens the browser when a
 person is at a terminal, and waits while you confirm the code there. Without a terminal it prints
@@ -152,15 +154,18 @@ the same and waits, so an agent can pass the URL to its person. `--token-stdin` 
 API token instead; `--username` with `--password-stdin` signs in with a password and mints a token.
 The token is checked against the server before it is saved.
 
+Each server gets its own profile, so signing in to a second server never replaces the first. A
+server you have signed in to before keeps its profile. A new server gets a new profile named after
+its host (https://quark.example.com becomes example; a taken name gets -2), and it becomes the
+current profile unless `--no-use`. `--profile NAME` saves under a name of your choosing instead,
+replacing what that profile held. A line on stderr says which profile the sign-in went to.
+
 ```text
 Usage: quark auth login [OPTIONS]
 
 Options:
       --server <URL>
-          The server's address. Default: the context's server
-
-      --name <CONTEXT>
-          Save under this context name. Default: the current context, or "default"
+          The server's address. Default: the profile's server
 
       --token-stdin
           Read an API token from stdin instead of signing in
@@ -181,7 +186,7 @@ Options:
           What to call the token, shown in the dashboard. Default: quark on <hostname>
 
       --no-use
-          Do not make this the current context
+          Do not make this the current profile
 
   -h, --help
           Print help (see a summary with '-h')
@@ -191,7 +196,7 @@ Options:
 
 Examples:
   quark auth login --server https://quark.example.com
-  quark auth login --server http://localhost:8080 --context local --no-browser
+  quark auth login --server http://localhost:8080 --profile local --no-browser
   printf '%s' "$QUARK_TOKEN" | quark auth login --server https://quark.example.com --token-stdin
   printf '%s' "$PASSWORD" | quark auth login --server https://quark.example.com --username ada
   --password-stdin
@@ -199,10 +204,11 @@ Examples:
 
 ### quark auth logout
 
-Forget the token of a context and revoke it on the server.
+Forget the token of a profile and revoke it on the server.
 
 The token is revoked first; if the server cannot be reached it is still forgotten here and a warning
-says it was not revoked.
+says it was not revoked. The profile stays, signed out, so quark auth login signs in to the same
+server again; quark profile remove forgets the server too.
 
 ```text
 Usage: quark auth logout
@@ -216,15 +222,15 @@ Options:
 
 Examples:
   quark auth logout
-  quark auth logout --context staging
+  quark auth logout --profile staging
 ```
 
 ### quark auth status
 
-Show the server, the context and who the token belongs to
+Show the server, the profile and who the token belongs to
 
 Asks the server who the token belongs to, and says where the server address and the token came from
-(a context, QUARK_SERVER, QUARK_TOKEN). Exit 5 when no token is configured or the server refuses it.
+(a profile, QUARK_SERVER, QUARK_TOKEN). Exit 5 when no token is configured or the server refuses it.
 
 ```text
 Usage: quark auth status
@@ -245,7 +251,7 @@ Examples:
 
 Print the current token on stdout, for piping into another tool
 
-Prints the token of the current context (or QUARK_TOKEN) and nothing else, so it can be piped into
+Prints the token of the current profile (or QUARK_TOKEN) and nothing else, so it can be piped into
 another program. Exit 5 when there is none.
 
 ```text
@@ -269,7 +275,8 @@ Create the first admin on a fresh server and sign in as them.
 
 Only works while the server says setup is required. The setup token is in the server's log at first
 start, or in the quark-setup secret of the Helm chart. Neither it nor the password is ever read from
-the command line.
+the command line. The sign-in is saved as a profile and made current, as quark auth login does:
+named after the server's host, or by --profile.
 
 ```text
 Usage: quark auth setup [OPTIONS] --username <USERNAME>
@@ -277,9 +284,6 @@ Usage: quark auth setup [OPTIONS] --username <USERNAME>
 Options:
       --server <URL>
           The new server's address
-
-      --name <CONTEXT>
-          Save under this context name. Default: "default"
 
       --username <USERNAME>
           The admin's username
@@ -317,8 +321,9 @@ Examples:
 
 Show the signed-in user, their policy and what they have used
 
-Prints your username and role, the policy that applies to you (role defaults with your overrides),
-what you have used this week and month against your limits, and the token's scopes and expiry.
+Prints the server and the profile the answer is about, your username and role, the policy that
+applies to you (role defaults with your overrides), what you have used this week and month against
+your limits, and the token's scopes and expiry.
 
 ```text
 Usage: quark whoami
@@ -462,22 +467,27 @@ Examples:
   quark token delete t-4kz7n2qf8m --yes
 ```
 
-## quark context
+## quark profile
 
-Manage contexts: servers this machine talks to, each with its own token.
+Manage profiles: the servers this machine is signed in to.
 
-The configuration lives in the platform's config directory (QUARK_CONFIG_DIR overrides it), readable
-by you alone. --context picks one for a single command; QUARK_SERVER and QUARK_TOKEN override it.
+A profile is a server and the token for it. quark auth login makes one for each server, named after
+the server's host, and one of them is the current profile: the one commands use. --profile (or
+QUARK_PROFILE) picks another for a single command or shell; QUARK_SERVER and QUARK_TOKEN override
+both. Profiles live in the platform's config directory (QUARK_CONFIG_DIR overrides it), readable by
+you alone. `quark context` is the older name of this command and still works.
 
 ```text
-Usage: quark context <COMMAND>
+Usage: quark profile <COMMAND>
 
 Commands:
-  list    List contexts. Tokens are never shown [alias: ls]
-  use     Make a context the current one
-  add     Add or change a context
-  remove  Remove a context and the token stored with it [alias: rm]
-  help    Print this message or the help of the given subcommand(s)
+  list     List profiles. Tokens are never shown [alias: ls]
+  current  Print the name of the profile in use
+  use      Make a profile the current one
+  add      Add or change a profile
+  rename   Give a profile another name
+  remove   Remove a profile and the token stored with it [alias: rm]
+  help     Print this message or the help of the given subcommand(s)
 
 Options:
   -h, --help
@@ -487,22 +497,25 @@ Options:
           Print version
 
 Examples:
-  quark context list
-  quark context add staging --server https://quark.staging.example.com
-  quark context use staging
-  quark job list --context prod
-  quark context remove staging
+  quark profile list
+  quark profile use staging
+  quark job list --profile example
+  quark profile add staging --server https://quark.staging.example.com
+  quark profile rename staging lab
+  quark profile remove lab
 ```
 
-### quark context list
+### quark profile list
 
-List contexts. Tokens are never shown
+List profiles. Tokens are never shown
 
-One row per context: its name, server and who it is signed in as. The current one is marked with \*.
-Tokens are never printed.
+One row per profile: its name, its server, who it is signed in as and whether it holds a token. The
+profile in use is marked with \*. Tokens are never printed. With --json: {current, items}, where
+current is the name of the profile in use and each item is {name, server, username, current,
+signed_in}.
 
 ```text
-Usage: quark context list
+Usage: quark profile list
 
 Options:
   -h, --help
@@ -512,19 +525,43 @@ Options:
           Print version
 
 Examples:
-  quark context list
-  quark context list --json
+  quark profile list
+  quark profile list --json
 ```
 
-### quark context use
+### quark profile current
 
-Make a context the current one
+Print the name of the profile in use
 
-Later commands talk to this context's server with its token, until another is chosen. --context and
-QUARK_CONTEXT pick one for a single command instead.
+Prints the name of the profile commands use right now: --profile, then QUARK_PROFILE, then the one
+that quark profile use or the last sign-in made current. It is one bare line even through a pipe, to
+fit a shell prompt or a script; --json adds the server and who is signed in. Exit 6 when no profile
+is selected.
 
 ```text
-Usage: quark context use <NAME>
+Usage: quark profile current
+
+Options:
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+
+Examples:
+  quark profile current
+  quark profile current --json
+```
+
+### quark profile use
+
+Make a profile the current one
+
+Later commands talk to this profile's server with its token, until another is chosen. --profile
+picks one for a single command instead, and QUARK_PROFILE for a shell.
+
+```text
+Usage: quark profile use <NAME>
 
 Arguments:
   <NAME>
@@ -538,19 +575,21 @@ Options:
           Print version
 
 Examples:
-  quark context use staging
+  quark profile use staging
 ```
 
-### quark context add
+### quark profile add
 
-Add or change a context
+Add or change a profile
 
-Saves a server under a name. Sign in to it with quark auth login --name NAME, or give an existing
-token on stdin with --token-stdin (it is checked before it is saved). Changing a context's server
-forgets its token, since a token belongs to the server that issued it.
+Saves a server under a name without signing in. Sign in to it with quark auth login --profile NAME,
+or give an existing token on stdin with --token-stdin (it is checked before it is saved). Changing a
+profile's server forgets its token, since a token belongs to the server that issued it. quark auth
+login adds a profile by itself; this is for setting one up from a script, or under a name of your
+choosing.
 
 ```text
-Usage: quark context add [OPTIONS] --server <URL> <NAME>
+Usage: quark profile add [OPTIONS] --server <URL> <NAME>
 
 Arguments:
   <NAME>
@@ -561,10 +600,10 @@ Options:
           The server's address, like https://quark.example.com
 
       --token-stdin
-          Read an API token for this context from stdin
+          Read an API token for this profile from stdin
 
       --use
-          Also make it the current context
+          Also make it the current profile
 
   -h, --help
           Print help (see a summary with '-h')
@@ -573,19 +612,49 @@ Options:
           Print version
 
 Examples:
-  quark context add staging --server https://quark.staging.example.com
-  printf '%s' "$TOKEN" | quark context add ci --server https://quark.example.com --token-stdin --use
+  quark profile add staging --server https://quark.staging.example.com
+  printf '%s' "$TOKEN" | quark profile add ci --server https://quark.example.com --token-stdin --use
 ```
 
-### quark context remove
+### quark profile rename
 
-Remove a context and the token stored with it
+Give a profile another name
 
-Removes the context and the token saved with it from this machine. The token keeps working on the
-server; revoke it with quark token delete first if it should not.
+The profile keeps its server and its token. If it was the current profile it still is, under the new
+name. Refused with exit 7 when the new name is taken.
 
 ```text
-Usage: quark context remove <NAME>
+Usage: quark profile rename <OLD> <NEW>
+
+Arguments:
+  <OLD>
+          The profile's name now
+
+  <NEW>
+          The name to give it
+
+Options:
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+
+Examples:
+  quark profile rename example work
+```
+
+### quark profile remove
+
+Remove a profile and the token stored with it
+
+Removes the profile and the token saved with it from this machine. The token keeps working on the
+server; sign out with quark auth logout first, or revoke it with quark token delete, if it should
+not. Removing the current profile leaves no profile current, rather than moving you to another
+server: choose one with quark profile use.
+
+```text
+Usage: quark profile remove <NAME>
 
 Arguments:
   <NAME>
@@ -599,7 +668,7 @@ Options:
           Print version
 
 Examples:
-  quark context remove staging
+  quark profile remove staging
 ```
 
 ## quark job

@@ -20,7 +20,7 @@ fn target() -> PathBuf {
 }
 
 /// Hides the values of environment variables everywhere: help would otherwise print what this
-/// machine has set (`[env: QUARK_CONTEXT=staging]`), which is neither stable nor anyone's business.
+/// machine has set (`[env: QUARK_PROFILE=staging]`), which is neither stable nor anyone's business.
 fn hide_env_values(cmd: Command) -> Command {
     let cmd = cmd.mut_args(|a| a.hide_env_values(true));
     let names: Vec<String> = cmd

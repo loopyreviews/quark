@@ -17,7 +17,7 @@ charges each one in compute units against your weekly and monthly limits. You dr
 11. [Metrics](metrics.md): getting numbers out of your work.
 12. [Dashboards](dashboards.md): charts about a job, a service or a pipeline.
 13. [Compute units and limits](compute-units.md): what things cost, with worked numbers.
-14. [The CLI](cli.md): contexts, output, exit codes, dry runs and retries.
+14. [The CLI](cli.md): profiles for several servers, output, exit codes, dry runs and retries.
 15. [Administration](administration.md): users, limits, nodes and Cloudflare, for admins.
 
 Runnable examples are in [`examples/`](../../examples/README.md). The API is described in

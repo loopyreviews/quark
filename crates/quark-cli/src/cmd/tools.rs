@@ -14,7 +14,7 @@ use crate::cli::{
     SkillsTargetArgs, VersionArgs,
 };
 use crate::client::{Body, Call, idempotency_key};
-use crate::config::Config;
+use crate::config::{Config, source_words};
 use crate::error::{CliError, Result};
 use crate::explain as topics;
 use crate::input::{key_value, parse_document, read_source};
@@ -307,7 +307,11 @@ fn run_checks(ctx: &Ctx, checks: &mut Vec<Check>) {
     match c.send_reply(Call::get("/healthz")) {
         Ok(_) => checks.push(Check::ok(
             "server",
-            format!("{} is up (from {}).", r.server, r.server_source),
+            format!(
+                "{} is up (from {}).",
+                r.server,
+                source_words(r.server_source, r.profile.as_deref())
+            ),
         )),
         Err(e) => {
             checks.push(Check::fail("server", &e));
@@ -362,7 +366,8 @@ fn run_checks(ctx: &Ctx, checks: &mut Vec<Check>) {
                     "auth",
                     format!(
                         "Signed in as {} (token from {}).",
-                        me.user.username, r.token_source
+                        me.user.username,
+                        source_words(r.token_source, r.profile.as_deref())
                     ),
                 ));
                 if let Some(t) = &me.token {

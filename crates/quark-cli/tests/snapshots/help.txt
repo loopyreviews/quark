@@ -21,7 +21,7 @@ Commands:
   auth         Sign in and out, and show who you are
   whoami       Show the signed-in user, their policy and what they have used
   token        Manage API tokens
-  context      Manage contexts: servers this machine talks to, each with its own token
+  profile      Manage profiles: the servers this machine is signed in to
   job          Submit, watch and change jobs: work that runs to completion
   jobs         List jobs: the same as `quark job list`
   queue        Show the queue: what runs, and what waits in the order it will start
@@ -69,8 +69,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -106,15 +108,15 @@ Exit codes:
 ===== quark auth --help
 Sign in and out, and show who you are.
 
-Credentials are API tokens kept per context in the configuration file (mode 0600). QUARK_SERVER and
-QUARK_TOKEN override the file for one command.
+Credentials are API tokens kept per profile in the configuration file (mode 0600): one profile for
+each server you sign in to. QUARK_SERVER and QUARK_TOKEN override the file for one command.
 
 Usage: quark auth [OPTIONS] <COMMAND>
 
 Commands:
-  login   Sign in to a server and save the token in a context
-  logout  Forget the token of a context and revoke it on the server
-  status  Show the server, the context and who the token belongs to
+  login   Sign in to a server and save the token in a profile
+  logout  Forget the token of a profile and revoke it on the server
+  status  Show the server, the profile and who the token belongs to
   token   Print the current token on stdout, for piping into another tool
   setup   Create the first admin on a fresh server and sign in as them
   help    Print this message or the help of the given subcommand(s)
@@ -135,8 +137,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -160,13 +164,19 @@ Examples:
   quark auth token | docker login quark.example.com -u ada --password-stdin
 
 ===== quark auth login --help
-Sign in to a server and save the token in a context.
+Sign in to a server and save the token in a profile.
 
 By default this is the device flow: it prints a short code and a URL, opens the browser when a
 person is at a terminal, and waits while you confirm the code there. Without a terminal it prints
 the same and waits, so an agent can pass the URL to its person. `--token-stdin` saves an existing
 API token instead; `--username` with `--password-stdin` signs in with a password and mints a token.
 The token is checked against the server before it is saved.
+
+Each server gets its own profile, so signing in to a second server never replaces the first. A
+server you have signed in to before keeps its profile. A new server gets a new profile named after
+its host (https://quark.example.com becomes example; a taken name gets -2), and it becomes the
+current profile unless `--no-use`. `--profile NAME` saves under a name of your choosing instead,
+replacing what that profile held. A line on stderr says which profile the sign-in went to.
 
 Usage: quark auth login [OPTIONS]
 
@@ -184,16 +194,15 @@ Options:
           - name:  Ids (or names) only, one per line
 
       --server <URL>
-          The server's address. Default: the context's server
+          The server's address. Default: the profile's server
 
       --json
           Shorthand for --output json
 
-      --name <CONTEXT>
-          Save under this context name. Default: the current context, or "default"
-
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --token-stdin
           Read an API token from stdin instead of signing in
@@ -223,7 +232,7 @@ Options:
           What to call the token, shown in the dashboard. Default: quark on <hostname>
 
       --no-use
-          Do not make this the current context
+          Do not make this the current profile
 
   -h, --help
           Print help (see a summary with '-h')
@@ -233,16 +242,17 @@ Options:
 
 Examples:
   quark auth login --server https://quark.example.com
-  quark auth login --server http://localhost:8080 --context local --no-browser
+  quark auth login --server http://localhost:8080 --profile local --no-browser
   printf '%s' "$QUARK_TOKEN" | quark auth login --server https://quark.example.com --token-stdin
   printf '%s' "$PASSWORD" | quark auth login --server https://quark.example.com --username ada
   --password-stdin
 
 ===== quark auth logout --help
-Forget the token of a context and revoke it on the server.
+Forget the token of a profile and revoke it on the server.
 
 The token is revoked first; if the server cannot be reached it is still forgotten here and a warning
-says it was not revoked.
+says it was not revoked. The profile stays, signed out, so quark auth login signs in to the same
+server again; quark profile remove forgets the server too.
 
 Usage: quark auth logout [OPTIONS]
 
@@ -262,8 +272,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -282,13 +294,13 @@ Options:
 
 Examples:
   quark auth logout
-  quark auth logout --context staging
+  quark auth logout --profile staging
 
 ===== quark auth status --help
-Show the server, the context and who the token belongs to
+Show the server, the profile and who the token belongs to
 
 Asks the server who the token belongs to, and says where the server address and the token came from
-(a context, QUARK_SERVER, QUARK_TOKEN). Exit 5 when no token is configured or the server refuses it.
+(a profile, QUARK_SERVER, QUARK_TOKEN). Exit 5 when no token is configured or the server refuses it.
 
 Usage: quark auth status [OPTIONS]
 
@@ -308,8 +320,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -333,7 +347,7 @@ Examples:
 ===== quark auth token --help
 Print the current token on stdout, for piping into another tool
 
-Prints the token of the current context (or QUARK_TOKEN) and nothing else, so it can be piped into
+Prints the token of the current profile (or QUARK_TOKEN) and nothing else, so it can be piped into
 another program. Exit 5 when there is none.
 
 Usage: quark auth token [OPTIONS]
@@ -354,8 +368,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -381,7 +397,8 @@ Create the first admin on a fresh server and sign in as them.
 
 Only works while the server says setup is required. The setup token is in the server's log at first
 start, or in the quark-setup secret of the Helm chart. Neither it nor the password is ever read from
-the command line.
+the command line. The sign-in is saved as a profile and made current, as quark auth login does:
+named after the server's host, or by --profile.
 
 Usage: quark auth setup [OPTIONS] --username <USERNAME>
 
@@ -404,11 +421,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --name <CONTEXT>
-          Save under this context name. Default: "default"
-
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --username <USERNAME>
           The admin's username
@@ -453,8 +469,9 @@ Examples:
 ===== quark whoami --help
 Show the signed-in user, their policy and what they have used
 
-Prints your username and role, the policy that applies to you (role defaults with your overrides),
-what you have used this week and month against your limits, and the token's scopes and expiry.
+Prints the server and the profile the answer is about, your username and role, the policy that
+applies to you (role defaults with your overrides), what you have used this week and month against
+your limits, and the token's scopes and expiry.
 
 Usage: quark whoami [OPTIONS]
 
@@ -474,8 +491,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -526,8 +545,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -583,8 +604,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -635,11 +658,13 @@ Options:
       --scope <SCOPE>
           read, write, admin or registry. Repeat for several. Default: read and write
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
-
       --expires-in <DURATION>
           How long it lasts, like 30d. Default: it does not expire
+
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -698,8 +723,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -719,20 +746,25 @@ Options:
 Examples:
   quark token delete t-4kz7n2qf8m --yes
 
-===== quark context --help
-Manage contexts: servers this machine talks to, each with its own token.
+===== quark profile --help
+Manage profiles: the servers this machine is signed in to.
 
-The configuration lives in the platform's config directory (QUARK_CONFIG_DIR overrides it), readable
-by you alone. --context picks one for a single command; QUARK_SERVER and QUARK_TOKEN override it.
+A profile is a server and the token for it. quark auth login makes one for each server, named after
+the server's host, and one of them is the current profile: the one commands use. --profile (or
+QUARK_PROFILE) picks another for a single command or shell; QUARK_SERVER and QUARK_TOKEN override
+both. Profiles live in the platform's config directory (QUARK_CONFIG_DIR overrides it), readable by
+you alone. `quark context` is the older name of this command and still works.
 
-Usage: quark context [OPTIONS] <COMMAND>
+Usage: quark profile [OPTIONS] <COMMAND>
 
 Commands:
-  list    List contexts. Tokens are never shown [alias: ls]
-  use     Make a context the current one
-  add     Add or change a context
-  remove  Remove a context and the token stored with it [alias: rm]
-  help    Print this message or the help of the given subcommand(s)
+  list     List profiles. Tokens are never shown [alias: ls]
+  current  Print the name of the profile in use
+  use      Make a profile the current one
+  add      Add or change a profile
+  rename   Give a profile another name
+  remove   Remove a profile and the token stored with it [alias: rm]
+  help     Print this message or the help of the given subcommand(s)
 
 Options:
   -o, --output <FORMAT>
@@ -750,8 +782,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -769,19 +803,22 @@ Options:
           Print version
 
 Examples:
-  quark context list
-  quark context add staging --server https://quark.staging.example.com
-  quark context use staging
-  quark job list --context prod
-  quark context remove staging
+  quark profile list
+  quark profile use staging
+  quark job list --profile example
+  quark profile add staging --server https://quark.staging.example.com
+  quark profile rename staging lab
+  quark profile remove lab
 
-===== quark context list --help
-List contexts. Tokens are never shown
+===== quark profile list --help
+List profiles. Tokens are never shown
 
-One row per context: its name, server and who it is signed in as. The current one is marked with *.
-Tokens are never printed.
+One row per profile: its name, its server, who it is signed in as and whether it holds a token. The
+profile in use is marked with *. Tokens are never printed. With --json: {current, items}, where
+current is the name of the profile in use and each item is {name, server, username, current,
+signed_in}.
 
-Usage: quark context list [OPTIONS]
+Usage: quark profile list [OPTIONS]
 
 Options:
   -o, --output <FORMAT>
@@ -799,8 +836,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -818,16 +857,66 @@ Options:
           Print version
 
 Examples:
-  quark context list
-  quark context list --json
+  quark profile list
+  quark profile list --json
 
-===== quark context use --help
-Make a context the current one
+===== quark profile current --help
+Print the name of the profile in use
 
-Later commands talk to this context's server with its token, until another is chosen. --context and
-QUARK_CONTEXT pick one for a single command instead.
+Prints the name of the profile commands use right now: --profile, then QUARK_PROFILE, then the one
+that quark profile use or the last sign-in made current. It is one bare line even through a pipe, to
+fit a shell prompt or a script; --json adds the server and who is signed in. Exit 6 when no profile
+is selected.
 
-Usage: quark context use [OPTIONS] <NAME>
+Usage: quark profile current [OPTIONS]
+
+Options:
+  -o, --output <FORMAT>
+          Output format: table, json, yaml or name (ids, one per line).
+          
+          The default is table on a terminal and json anywhere else. JSON is exactly what the API
+          returned; its shapes are a compatibility promise.
+
+          Possible values:
+          - table: Aligned columns for people. The default on a terminal
+          - json:  The API's JSON, unchanged. The default when stdout is not a terminal
+          - yaml:  The same document as YAML
+          - name:  Ids (or names) only, one per line
+
+      --json
+          Shorthand for --output json
+
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
+
+      --agent <NAME>
+          Name the coding agent running this command, for the audit log. Detected when left out.
+          
+          Also QUARK_AGENT. Claude Code, Codex and Muse are detected from the variables they set. It
+          is attribution only and grants nothing.
+
+      --no-color
+          No colour, even on a terminal. NO_COLOR does the same
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+
+Examples:
+  quark profile current
+  quark profile current --json
+
+===== quark profile use --help
+Make a profile the current one
+
+Later commands talk to this profile's server with its token, until another is chosen. --profile
+picks one for a single command instead, and QUARK_PROFILE for a shell.
+
+Usage: quark profile use [OPTIONS] <NAME>
 
 Arguments:
   <NAME>
@@ -849,8 +938,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -868,16 +959,18 @@ Options:
           Print version
 
 Examples:
-  quark context use staging
+  quark profile use staging
 
-===== quark context add --help
-Add or change a context
+===== quark profile add --help
+Add or change a profile
 
-Saves a server under a name. Sign in to it with quark auth login --name NAME, or give an existing
-token on stdin with --token-stdin (it is checked before it is saved). Changing a context's server
-forgets its token, since a token belongs to the server that issued it.
+Saves a server under a name without signing in. Sign in to it with quark auth login --profile NAME,
+or give an existing token on stdin with --token-stdin (it is checked before it is saved). Changing a
+profile's server forgets its token, since a token belongs to the server that issued it. quark auth
+login adds a profile by itself; this is for setting one up from a script, or under a name of your
+choosing.
 
-Usage: quark context add [OPTIONS] --server <URL> <NAME>
+Usage: quark profile add [OPTIONS] --server <URL> <NAME>
 
 Arguments:
   <NAME>
@@ -903,13 +996,15 @@ Options:
           Shorthand for --output json
 
       --token-stdin
-          Read an API token for this context from stdin
+          Read an API token for this profile from stdin
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --use
-          Also make it the current context
+          Also make it the current profile
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -927,16 +1022,72 @@ Options:
           Print version
 
 Examples:
-  quark context add staging --server https://quark.staging.example.com
-  printf '%s' "$TOKEN" | quark context add ci --server https://quark.example.com --token-stdin --use
+  quark profile add staging --server https://quark.staging.example.com
+  printf '%s' "$TOKEN" | quark profile add ci --server https://quark.example.com --token-stdin --use
 
-===== quark context remove --help
-Remove a context and the token stored with it
+===== quark profile rename --help
+Give a profile another name
 
-Removes the context and the token saved with it from this machine. The token keeps working on the
-server; revoke it with quark token delete first if it should not.
+The profile keeps its server and its token. If it was the current profile it still is, under the new
+name. Refused with exit 7 when the new name is taken.
 
-Usage: quark context remove [OPTIONS] <NAME>
+Usage: quark profile rename [OPTIONS] <OLD> <NEW>
+
+Arguments:
+  <OLD>
+          The profile's name now
+
+  <NEW>
+          The name to give it
+
+Options:
+  -o, --output <FORMAT>
+          Output format: table, json, yaml or name (ids, one per line).
+          
+          The default is table on a terminal and json anywhere else. JSON is exactly what the API
+          returned; its shapes are a compatibility promise.
+
+          Possible values:
+          - table: Aligned columns for people. The default on a terminal
+          - json:  The API's JSON, unchanged. The default when stdout is not a terminal
+          - yaml:  The same document as YAML
+          - name:  Ids (or names) only, one per line
+
+      --json
+          Shorthand for --output json
+
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
+
+      --agent <NAME>
+          Name the coding agent running this command, for the audit log. Detected when left out.
+          
+          Also QUARK_AGENT. Claude Code, Codex and Muse are detected from the variables they set. It
+          is attribution only and grants nothing.
+
+      --no-color
+          No colour, even on a terminal. NO_COLOR does the same
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+
+Examples:
+  quark profile rename example work
+
+===== quark profile remove --help
+Remove a profile and the token stored with it
+
+Removes the profile and the token saved with it from this machine. The token keeps working on the
+server; sign out with quark auth logout first, or revoke it with quark token delete, if it should
+not. Removing the current profile leaves no profile current, rather than moving you to another
+server: choose one with quark profile use.
+
+Usage: quark profile remove [OPTIONS] <NAME>
 
 Arguments:
   <NAME>
@@ -958,8 +1109,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -977,7 +1130,7 @@ Options:
           Print version
 
 Examples:
-  quark context remove staging
+  quark profile remove staging
 
 ===== quark job --help
 Submit, watch and change jobs: work that runs to completion.
@@ -1022,8 +1175,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -1087,11 +1242,13 @@ Options:
       --name <NAME>
           A name for people. Lowercase letters, digits and hyphens. Many jobs may share one
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
-
       --image <IMAGE>
           The image: ada/train:1 is in Quark's registry; ghcr.io/org/app:1 is pulled from there
+
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -1237,11 +1394,13 @@ Options:
       --name <NAME>
           A name for people. Lowercase letters, digits and hyphens. Many jobs may share one
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
-
       --image <IMAGE>
           The image: ada/train:1 is in Quark's registry; ghcr.io/org/app:1 is pulled from there
+
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -1401,11 +1560,13 @@ Options:
       --name <NAME>
           Only jobs with this name
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
-
       --pipeline <PIPELINE>
           Only jobs of this pipeline
+
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -1472,8 +1633,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -1529,8 +1692,10 @@ Options:
       --tail <N>
           Only the last N lines
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --since <DURATION>
           Only lines from this long ago, like 15m
@@ -1593,8 +1758,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -1645,8 +1812,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -1702,8 +1871,10 @@ Options:
       --wait
           Wait for the new job to finish; exit 1 if it fails
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --timeout <DURATION>
           With --wait: give up after this long (exit 9)
@@ -1762,8 +1933,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -1811,8 +1984,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -1863,8 +2038,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -1919,8 +2096,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -1972,8 +2151,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -2032,13 +2213,15 @@ Options:
       --timeout <DURATION>
           Give up after this long (30s, 10m, 2h) and exit 9. Nothing is cancelled. Default: no limit
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
-
       --interval <DURATION>
           How often to check, like 5s. Default 2s
           
           [default: 2s]
+
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -2090,11 +2273,13 @@ Options:
       --name <NAME>
           Only jobs with this name
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
-
       --pipeline <PIPELINE>
           Only jobs of this pipeline
+
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -2160,8 +2345,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -2218,11 +2405,13 @@ Options:
       --name <NAME>
           A name for people. Lowercase letters, digits and hyphens. Many jobs may share one
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
-
       --image <IMAGE>
           The image: ada/train:1 is in Quark's registry; ghcr.io/org/app:1 is pulled from there
+
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -2377,8 +2566,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -2439,11 +2630,13 @@ Options:
       --name <NAME>
           Unique among your services; part of its hostname, <name>-<you>
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
-
       --image <IMAGE>
           The image: ada/demo:1 is in Quark's registry; ghcr.io/org/app:1 is pulled from there
+
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -2593,8 +2786,10 @@ Options:
       --pipeline <PIPELINE>
           Only services of this pipeline
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --user <USER>
           Another user's services (admins)
@@ -2659,8 +2854,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -2715,8 +2912,10 @@ Options:
       --tail <N>
           Only the last N lines
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --since <DURATION>
           Only lines from this long ago, like 15m
@@ -2774,8 +2973,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -2829,11 +3030,13 @@ Options:
       --replicas <N>
           Replicas
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
-
       --cpu <CPU>
           CPU per replica
+
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -2913,8 +3116,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -2962,8 +3167,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -3010,8 +3217,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -3060,8 +3269,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -3112,8 +3323,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -3168,11 +3381,13 @@ Options:
       --private
           Take it off its public hostname; it stays on the private gateway
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
-
       --hostname <HOSTNAME>
           The public hostname to use instead of <name>-<you>.<domain>
+
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --access <ACCESS>
           Who may open it: quark, password or open
@@ -3249,8 +3464,10 @@ Options:
       --private
           Only the private URL
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -3306,8 +3523,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -3357,8 +3576,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -3411,8 +3632,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --replace
           First cancel and remove what an earlier apply of this pipeline left unfinished
@@ -3482,8 +3705,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -3540,8 +3765,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -3589,8 +3816,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -3641,8 +3870,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -3693,8 +3924,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -3750,8 +3983,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -3804,8 +4039,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -3873,11 +4110,13 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
-
       --force
           Push even if no node of the cluster can run the image's platforms
+
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -3946,11 +4185,13 @@ Options:
           anywhere else every page is fetched, so nothing is cut off silently. When items are left
           behind, the JSON output carries next_cursor.
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
-
       --cursor <CURSOR>
           Start after this cursor, from the next_cursor of an earlier list
+
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -3998,8 +4239,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -4047,8 +4290,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -4100,8 +4345,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -4157,11 +4404,13 @@ Options:
       --keep-within <DURATION>
           Keep tags pushed or pulled within this long, like 14d
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
-
       --keep-tag <PATTERN>
           Always keep tags matching this pattern (`*` matches anything). Repeat for several
+
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -4216,8 +4465,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -4262,8 +4513,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -4307,8 +4560,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -4355,8 +4610,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -4407,8 +4664,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -4467,11 +4726,13 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
-
       --keep-newline
           Keep a trailing newline read from stdin or a file (it is dropped by default)
+
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -4517,8 +4778,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -4569,8 +4832,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -4616,8 +4881,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -4662,8 +4929,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -4714,8 +4983,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -4768,8 +5039,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -4826,8 +5099,10 @@ Options:
       --name <NAME>
           Unique among your dashboards
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --title <TITLE>
           The heading people see. Default: the name
@@ -4895,8 +5170,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -4943,8 +5220,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -4995,8 +5274,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -5046,8 +5327,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -5097,8 +5380,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -5144,8 +5429,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -5203,11 +5490,13 @@ Options:
       --start <TIME>
           Range start, RFC 3339
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
-
       --end <TIME>
           Range end, RFC 3339
+
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -5273,8 +5562,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -5329,8 +5620,10 @@ Options:
       --name <NAME>
           Unique among your control pages
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --title <TITLE>
           The heading people see. Default: the name
@@ -5420,8 +5713,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -5469,8 +5764,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -5520,8 +5817,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -5568,8 +5867,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -5620,8 +5921,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -5671,8 +5974,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -5720,8 +6025,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -5770,8 +6077,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -5822,8 +6131,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -5868,8 +6179,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -5921,8 +6234,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --zone <ZONE>
           The zone (domain) its DNS records go in, like example.com
@@ -5992,8 +6307,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -6045,11 +6362,13 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
-
       --platform
           For every user (admins). Default: your own
+
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -6116,8 +6435,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -6164,8 +6485,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -6214,8 +6537,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -6272,8 +6597,10 @@ Options:
           
           [possible values: true, false]
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --reserve-cpu <CPU>
           CPU held back from Quark on this node
@@ -6327,8 +6654,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -6379,11 +6708,13 @@ Options:
       --users
           Every user's usage (admins)
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
-
       --nodes
           Every node's usage
+
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -6456,8 +6787,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -6515,8 +6848,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -6572,8 +6907,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --role <ROLE>
           admin, member (default) or viewer
@@ -6638,8 +6975,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -6692,8 +7031,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --role <ROLE>
           admin, member or viewer
@@ -6748,8 +7089,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -6796,8 +7139,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -6851,8 +7196,10 @@ Options:
   -y, --yes
           Do it without asking. Required when no one is at a terminal to answer
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -6905,8 +7252,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -6951,8 +7300,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -6998,8 +7349,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -7048,8 +7401,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -7106,11 +7461,13 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
-
       --max-priority <PRIORITY>
           The highest priority they may use: low, normal, high or urgent
+
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -7213,8 +7570,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -7268,8 +7627,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -7319,8 +7680,10 @@ Options:
   -y, --yes
           Do it without asking. Required when no one is at a terminal to answer
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -7372,8 +7735,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -7423,8 +7788,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -7480,8 +7847,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -7527,8 +7896,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -7581,8 +7952,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -7632,8 +8005,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -7684,8 +8059,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -7744,8 +8121,10 @@ Options:
       --access-key-id <ACCESS_KEY_ID>
           The IAM user's access key ID
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -7813,11 +8192,13 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
-
       --port <PORT>
           The port: 587 by default, 465 for --security tls
+
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -7883,8 +8264,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -7931,8 +8314,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -7981,8 +8366,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --target <TARGET>
           Only what was done to this, like j-4kz7n2qf8m or a username
@@ -8053,8 +8440,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -8113,11 +8502,13 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
-
       --input <FILE>
           The body from a file, or - for stdin
+
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -8178,8 +8569,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -8227,8 +8620,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -8276,8 +8671,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -8328,8 +8725,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -8385,8 +8784,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -8448,8 +8849,10 @@ Options:
       --project-dir <DIR>
           The project root for --scope project. Default: the current directory
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -8500,8 +8903,10 @@ Options:
       --json
           Shorthand for --output json
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -8562,8 +8967,10 @@ Options:
       --project-dir <DIR>
           The project root for --scope project. Default: the current directory
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --skill <NAME>
           Only this skill. Repeat for several. Default: all
@@ -8632,8 +9039,10 @@ Options:
       --project-dir <DIR>
           The project root for --scope project. Default: the current directory
 
-      --context <NAME>
-          Use this context (a server and its credentials) instead of the current one
+      --profile <NAME>
+          Use this profile (a server and the sign-in to it) instead of the current one.
+          
+          Also QUARK_PROFILE. `quark profile list` shows the profiles.
 
       --skill <NAME>
           Only this skill. Repeat for several. Default: all

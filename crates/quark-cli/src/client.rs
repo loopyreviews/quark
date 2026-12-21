@@ -428,7 +428,7 @@ impl Client {
             e
         } else {
             CliError::unavailable(format!("Could not reach the Quark server at {} ({cause}).", self.base)).hint(
-                "Check the address (quark context list, QUARK_SERVER) and that the server is up; quark doctor checks everything.",
+                "Check the address (quark profile list, QUARK_SERVER) and that the server is up; quark doctor checks everything.",
             )
         }
     }

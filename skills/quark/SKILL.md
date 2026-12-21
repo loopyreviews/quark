@@ -19,10 +19,14 @@ quark whoami --json    # .user.username, .user.policy (limits), .usage.week / .u
 ```
 
 - `quark doctor` exits with the code of its first failure; each failed check has a `hint`.
-- Exit 5 means not signed in. If `.items` in `quark context list --json` is empty, ask the person for the
+- Exit 5 means not signed in. If `.items` in `quark profile list --json` is empty, ask the person for the
   server's address once, then run `quark auth login --server https://quark.example.com
   --no-browser`. It prints a URL and a code and waits until the person confirms them in the
   browser: give both to the person and keep the command running. Never ask for their password.
+- A person can be signed in to several servers, each a profile; `quark profile current` prints
+  the one in use. Work on that one. When they name another server, add `--profile NAME` to each
+  command (names are in `quark profile list --json`). Do not run `quark profile use` unless
+  asked: it changes the server for their other terminals too.
 - Remember the username: images are `<username>/<name>:<tag>` and names in skills use `ada`.
 - In `quark version --json`, check `.server.features.metrics` for queries and
   `.server.features.grafana` for embedded dashboard charts.

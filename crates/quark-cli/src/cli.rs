@@ -91,9 +91,12 @@ pub struct Global {
     /// Shorthand for --output json.
     #[arg(long, global = true)]
     pub json: bool,
-    /// Use this context (a server and its credentials) instead of the current one.
-    #[arg(long, global = true, value_name = "NAME")]
-    pub context: Option<String>,
+    /// Use this profile (a server and the sign-in to it) instead of the current one.
+    ///
+    /// Also QUARK_PROFILE. `quark profile list` shows the profiles.
+    // `--context` is the flag's older name: still read, no longer shown.
+    #[arg(long, global = true, value_name = "NAME", alias = "context")]
+    pub profile: Option<String>,
     /// Name the coding agent running this command, for the audit log. Detected when left out.
     ///
     /// Also QUARK_AGENT. Claude Code, Codex and Muse are detected from the variables they set.
@@ -110,7 +113,9 @@ pub enum Command {
     Auth(AuthCmd),
     Whoami(WhoamiArgs),
     Token(TokenCmd),
-    Context(ContextCmd),
+    // `context` is what a profile was called before 0.2; scripts written then keep working.
+    #[command(alias = "context")]
+    Profile(ProfileCmd),
     Job(JobCmd),
     /// List jobs: the same as `quark job list`.
     ///
@@ -230,13 +235,14 @@ pub enum AccessArg {
 }
 
 // ---------------------------------------------------------------------------------------------
-// auth, whoami, token, context
+// auth, whoami, token, profile
 // ---------------------------------------------------------------------------------------------
 
 /// Sign in and out, and show who you are.
 ///
-/// Credentials are API tokens kept per context in the configuration file (mode 0600).
-/// QUARK_SERVER and QUARK_TOKEN override the file for one command.
+/// Credentials are API tokens kept per profile in the configuration file (mode 0600): one
+/// profile for each server you sign in to. QUARK_SERVER and QUARK_TOKEN override the file for
+/// one command.
 #[derive(Args, Debug)]
 #[command(
     after_help = "Examples:\n  quark auth login --server https://quark.example.com\n  printf '%s' \"$TOKEN\" | quark auth login --server https://quark.example.com --token-stdin\n  quark auth status\n  quark auth token | docker login quark.example.com -u ada --password-stdin"
@@ -255,24 +261,31 @@ pub enum AuthSub {
     Setup(SetupArgs),
 }
 
-/// Sign in to a server and save the token in a context.
+/// Sign in to a server and save the token in a profile.
 ///
 /// By default this is the device flow: it prints a short code and a URL, opens the browser when
 /// a person is at a terminal, and waits while you confirm the code there. Without a terminal it
 /// prints the same and waits, so an agent can pass the URL to its person. `--token-stdin` saves
 /// an existing API token instead; `--username` with `--password-stdin` signs in with a password
 /// and mints a token. The token is checked against the server before it is saved.
+///
+/// Each server gets its own profile, so signing in to a second server never replaces the first.
+/// A server you have signed in to before keeps its profile. A new server gets a new profile
+/// named after its host (https://quark.example.com becomes example; a taken name gets -2), and
+/// it becomes the current profile unless `--no-use`. `--profile NAME` saves under a name of your
+/// choosing instead, replacing what that profile held. A line on stderr says which profile the
+/// sign-in went to.
 #[derive(Args, Debug)]
 #[command(
-    after_help = "Examples:\n  quark auth login --server https://quark.example.com\n  quark auth login --server http://localhost:8080 --context local --no-browser\n  printf '%s' \"$QUARK_TOKEN\" | quark auth login --server https://quark.example.com --token-stdin\n  printf '%s' \"$PASSWORD\" | quark auth login --server https://quark.example.com --username ada --password-stdin"
+    after_help = "Examples:\n  quark auth login --server https://quark.example.com\n  quark auth login --server http://localhost:8080 --profile local --no-browser\n  printf '%s' \"$QUARK_TOKEN\" | quark auth login --server https://quark.example.com --token-stdin\n  printf '%s' \"$PASSWORD\" | quark auth login --server https://quark.example.com --username ada --password-stdin"
 )]
 pub struct LoginArgs {
-    /// The server's address. Default: the context's server.
+    /// The server's address. Default: the profile's server.
     #[arg(long, value_name = "URL")]
     pub server: Option<String>,
-    /// Save under this context name. Default: the current context, or "default".
-    #[arg(long = "name", value_name = "CONTEXT")]
-    pub context_name: Option<String>,
+    // The older spelling of --profile on this command. (A plain comment: it is hidden.)
+    #[arg(long = "name", value_name = "PROFILE", hide = true)]
+    pub profile_name: Option<String>,
     /// Read an API token from stdin instead of signing in.
     #[arg(long, conflicts_with_all = ["username", "password_stdin"])]
     pub token_stdin: bool,
@@ -291,20 +304,21 @@ pub struct LoginArgs {
     /// What to call the token, shown in the dashboard. Default: quark on <hostname>.
     #[arg(long, value_name = "NAME")]
     pub client_name: Option<String>,
-    /// Do not make this the current context.
+    /// Do not make this the current profile.
     #[arg(long)]
     pub no_use: bool,
 }
 
-/// Forget the token of a context and revoke it on the server.
+/// Forget the token of a profile and revoke it on the server.
 ///
 /// The token is revoked first; if the server cannot be reached it is still forgotten here and a
-/// warning says it was not revoked.
+/// warning says it was not revoked. The profile stays, signed out, so quark auth login signs in
+/// to the same server again; quark profile remove forgets the server too.
 #[derive(Args, Debug)]
-#[command(after_help = "Examples:\n  quark auth logout\n  quark auth logout --context staging")]
+#[command(after_help = "Examples:\n  quark auth logout\n  quark auth logout --profile staging")]
 pub struct LogoutArgs {}
 
-/// Show the server, the context and who the token belongs to.
+/// Show the server, the profile and who the token belongs to.
 #[derive(Args, Debug)]
 #[command(after_help = "Examples:\n  quark auth status\n  quark auth status --json")]
 pub struct AuthStatusArgs {}
@@ -320,7 +334,8 @@ pub struct AuthTokenArgs {}
 ///
 /// Only works while the server says setup is required. The setup token is in the server's log
 /// at first start, or in the quark-setup secret of the Helm chart. Neither it nor the password
-/// is ever read from the command line.
+/// is ever read from the command line. The sign-in is saved as a profile and made current, as
+/// quark auth login does: named after the server's host, or by --profile.
 #[derive(Args, Debug)]
 #[command(
     after_help = "Examples:\n  printf '%s' \"$ADMIN_PASSWORD\" | quark auth setup --server http://localhost:8080 \\\n      --username ada --setup-token-file ./setup-token --password-stdin"
@@ -329,9 +344,9 @@ pub struct SetupArgs {
     /// The new server's address.
     #[arg(long, value_name = "URL")]
     pub server: Option<String>,
-    /// Save under this context name. Default: "default".
-    #[arg(long = "name", value_name = "CONTEXT")]
-    pub context_name: Option<String>,
+    // The older spelling of --profile on this command. (A plain comment: it is hidden.)
+    #[arg(long = "name", value_name = "PROFILE", hide = true)]
+    pub profile_name: Option<String>,
     /// The admin's username.
     #[arg(long)]
     pub username: String,
@@ -409,51 +424,66 @@ pub struct TokenDeleteArgs {
     pub yes: YesArgs,
 }
 
-/// Manage contexts: servers this machine talks to, each with its own token.
+/// Manage profiles: the servers this machine is signed in to.
 ///
-/// The configuration lives in the platform's config directory (QUARK_CONFIG_DIR overrides it),
-/// readable by you alone. --context picks one for a single command; QUARK_SERVER and
-/// QUARK_TOKEN override it.
+/// A profile is a server and the token for it. quark auth login makes one for each server,
+/// named after the server's host, and one of them is the current profile: the one commands use.
+/// --profile (or QUARK_PROFILE) picks another for a single command or shell; QUARK_SERVER and
+/// QUARK_TOKEN override both. Profiles live in the platform's config directory (QUARK_CONFIG_DIR
+/// overrides it), readable by you alone. `quark context` is the older name of this command and
+/// still works.
 #[derive(Args, Debug)]
 #[command(
-    after_help = "Examples:\n  quark context list\n  quark context add staging --server https://quark.staging.example.com\n  quark context use staging\n  quark job list --context prod\n  quark context remove staging"
+    after_help = "Examples:\n  quark profile list\n  quark profile use staging\n  quark job list --profile example\n  quark profile add staging --server https://quark.staging.example.com\n  quark profile rename staging lab\n  quark profile remove lab"
 )]
-pub struct ContextCmd {
+pub struct ProfileCmd {
     #[command(subcommand)]
-    pub command: ContextSub,
+    pub command: ProfileSub,
 }
 
 #[derive(Subcommand, Debug)]
-pub enum ContextSub {
-    /// List contexts. Tokens are never shown.
+pub enum ProfileSub {
+    /// List profiles. Tokens are never shown.
     #[command(visible_alias = "ls")]
     List,
-    /// Make a context the current one.
-    Use(ContextNameArg),
-    /// Add or change a context.
-    Add(ContextAddArgs),
-    /// Remove a context and the token stored with it.
+    /// Print the name of the profile in use.
+    Current,
+    /// Make a profile the current one.
+    Use(ProfileNameArg),
+    /// Add or change a profile.
+    Add(ProfileAddArgs),
+    /// Give a profile another name.
+    Rename(ProfileRenameArgs),
+    /// Remove a profile and the token stored with it.
     #[command(visible_alias = "rm")]
-    Remove(ContextNameArg),
+    Remove(ProfileNameArg),
 }
 
 #[derive(Args, Debug)]
-pub struct ContextNameArg {
+pub struct ProfileNameArg {
     pub name: String,
 }
 
 #[derive(Args, Debug)]
-pub struct ContextAddArgs {
+pub struct ProfileAddArgs {
     pub name: String,
     /// The server's address, like https://quark.example.com.
     #[arg(long, value_name = "URL")]
     pub server: String,
-    /// Read an API token for this context from stdin.
+    /// Read an API token for this profile from stdin.
     #[arg(long)]
     pub token_stdin: bool,
-    /// Also make it the current context.
+    /// Also make it the current profile.
     #[arg(long = "use")]
     pub use_it: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct ProfileRenameArgs {
+    /// The profile's name now.
+    pub old: String,
+    /// The name to give it.
+    pub new: String,
 }
 
 // ---------------------------------------------------------------------------------------------

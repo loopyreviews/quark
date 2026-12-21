@@ -52,8 +52,8 @@ pub const TOPICS: &[Topic] = &[
     },
     Topic {
         name: "environment",
-        aliases: &["env", "config", "contexts"],
-        summary: "Environment variables, contexts and the configuration file.",
+        aliases: &["env", "config", "profiles", "profile", "contexts"],
+        summary: "Environment variables, profiles and the configuration file.",
         body: ENVIRONMENT,
     },
     Topic {
@@ -387,17 +387,22 @@ retries those itself (QUARK_RETRIES times, honouring Retry-After) before giving 
 ";
 
 const ENVIRONMENT: &str = "\
-ENVIRONMENT AND CONTEXTS
+ENVIRONMENT AND PROFILES
 
-A context is a server and a token, saved by quark auth login in config.json under the
+A profile is a server and the token for it, saved by quark auth login in config.json under the
 configuration directory (~/.config/quark on Linux, ~/Library/Application Support/quark on
-macOS), readable by you alone. `quark context list|use|add|remove` manage them.
+macOS), readable by you alone. Each server you sign in to gets a profile of its own, named
+after its host (https://quark.example.com is example), and one profile is the current one.
+`quark profile list|current|use|add|rename|remove` manage them.
 
-  QUARK_SERVER           Server address for this command; wins over the context.
-  QUARK_TOKEN            API token for this command. A context's token is never sent to a
+Which profile a command uses: --profile, then QUARK_PROFILE, then the current profile.
+QUARK_SERVER and QUARK_TOKEN override the profile's server and token for one command.
+
+  QUARK_SERVER           Server address for this command; wins over the profile.
+  QUARK_TOKEN            API token for this command. A profile's token is never sent to a
                          different QUARK_SERVER.
   QUARK_TOKEN_FILE       Read the token from this file instead.
-  QUARK_CONTEXT          Context to use (like --context).
+  QUARK_PROFILE          Profile to use (like --profile).
   QUARK_CONFIG_DIR       Directory for config.json, skills.json and push state.
   QUARK_AGENT            The coding agent running the command (like --agent). Detected for
                          Claude Code, Codex and Muse; sent as X-Quark-Agent for the audit log.
@@ -408,6 +413,11 @@ macOS), readable by you alone. `quark context list|use|add|remove` manage them.
 
 Secrets are never read from the command line: tokens, passwords and secret values come from
 stdin, a file, or a named environment variable.
+
+Profiles were called contexts before 0.2. `quark context`, --context and QUARK_CONTEXT still
+work (QUARK_PROFILE wins when both variables are set), config.json keeps its `contexts` key so
+an older quark can read it, and JSON output that had a `context` field still has it beside
+`profile`.
 ";
 
 const OUTPUT: &str = "\

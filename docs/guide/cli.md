@@ -18,21 +18,16 @@ quark doctor
 `quark doctor` checks the configuration, the server, your token, the clock, that the command and
 the server are versions that work together, and the registry login.
 
-## Contexts
+## Profiles
 
-A context is a server and a token. `quark auth login` saves one, in a file only you can read, and
-makes it the current one. Several servers are several contexts:
+A profile is a server and the token for it. `quark auth login` saves one for each server you sign
+in to, in a file only you can read, names it after the server's host
+(`https://quark.example.com` becomes `example`) and makes it the current profile: the one
+commands use. `quark auth status` shows the server, the profile and the user you are on.
 
-```sh
-quark auth login --server https://quark.staging.example.com --name staging
-quark context list
-quark context use staging
-quark job list --context default        # one command against another context
-```
-
-Variables win over the context for one command: `QUARK_SERVER`, `QUARK_TOKEN` (or
-`QUARK_TOKEN_FILE`) and `QUARK_CONTEXT`. A context's token is never sent to a different
-`QUARK_SERVER`. In CI, sign in with a token made in the dashboard:
+Variables win over the profile for one command: `QUARK_SERVER` and `QUARK_TOKEN` (or
+`QUARK_TOKEN_FILE`). A profile's token is never sent to a different `QUARK_SERVER`. In CI, sign in
+with a token made in the dashboard:
 
 ```sh
 printf '%s' "$QUARK_TOKEN" | quark auth login --server https://quark.example.com --token-stdin
@@ -40,6 +35,55 @@ printf '%s' "$QUARK_TOKEN" | quark auth login --server https://quark.example.com
 
 Tokens, passwords and secret values are never read from the command line: they come from stdin,
 a file, or a named environment variable. `quark explain environment` lists every variable.
+
+## More than one server
+
+Signing in to a second server adds a second profile and leaves the first one signed in:
+
+```sh
+quark auth login --server https://quark.staging.example.com   # a new profile, staging, now current
+quark profile list
+quark profile use example               # back to the first server
+quark job list --profile staging        # one command against another profile
+```
+
+The sign-in says where it went, and the list marks the profile in use:
+
+```text
+Signed in as ada on https://quark.staging.example.com (new profile staging, now current).
+
+    NAME      SERVER                              USER   SIGNED IN
+    example   https://quark.example.com           ada    yes
+*   staging   https://quark.staging.example.com   ada    yes
+```
+
+A command uses the profile named by `--profile`, else by `QUARK_PROFILE`, else the current one.
+Set `QUARK_PROFILE` to keep one shell on one server while another works elsewhere.
+
+- **Names.** A new profile is named after the first part of the host that tells servers apart:
+  `quark.staging.example.com` is `staging`, `localhost:8080` is `localhost`, and a name that is
+  taken gets `-2`. Choose your own with `quark auth login --profile work`, or change it later
+  with `quark profile rename staging lab`.
+- **Signing in again.** A server you have signed in to before keeps its profile, whichever is
+  current. Only `--profile` with the name of an existing profile replaces a sign-in. For two
+  accounts on one server, give the second its own name.
+- **In a prompt or a script.** `quark profile current` prints the name of the profile in use and
+  nothing else.
+- **Leaving.** `quark auth logout` revokes the token and keeps the profile; `quark profile remove`
+  forgets the server too. Removing the current profile leaves none current, rather than moving
+  you to another server: choose one with `quark profile use`.
+
+```sh
+quark auth login --server https://quark.example.com --profile admin   # a second account
+quark profile rename staging lab
+quark profile current
+quark profile remove lab
+```
+
+> [!NOTE]
+> A profile was called a context before 0.2. `quark context`, `--context` and `QUARK_CONTEXT`
+> still work, the configuration file is unchanged, and JSON that had a `context` field still has
+> it next to `profile`.
 
 ## Output
 
@@ -119,7 +163,7 @@ guess a field:
 | `compute-units` | how compute units are charged and reserved, and how to read an estimate |
 | `queue` | job states, why a job waits or failed, and what to do about each |
 | `exit-codes` | exit codes, the error document, and which errors to retry |
-| `environment` | variables, contexts and the configuration file |
+| `environment` | variables, profiles and the configuration file |
 | `output` | output formats, waiting, retries and idempotency |
 | `policy` | roles, permissions and limits, and the platform settings |
 | `images` | pushing images without Docker, references, platforms and retention |

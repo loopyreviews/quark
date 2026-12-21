@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use quark_model::{ErrorCode, exit};
 use serde_json::{Value, json};
-use support::{Fake, Quark, Reply, estimate, info, job, me, page};
+use support::{Fake, Quark, Reply, Run, estimate, info, job, me, page};
 
 const JOB: &str = "j-4kz7n2qf8m";
 const OTHER: &str = "j-7hd2k9xw3p";
@@ -1370,15 +1370,27 @@ fn following_a_named_attempt_ends_with_that_attempt() {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Contexts, sign-in
+// Profiles, sign-in
 // ---------------------------------------------------------------------------------------------
 
+/// The configuration file as it is on disk. Its keys are the ones it had when a profile was
+/// called a context (`current`, `contexts`), so an older command can still read it.
 fn config(q: &Quark) -> Value {
     serde_json::from_slice(&std::fs::read(q.config_dir().join("config.json")).unwrap()).unwrap()
 }
 
+/// The name a first sign-in to a fake server gives its profile: the server's host.
+const LOCAL: &str = "127.0.0.1";
+
+/// Signs in to a fake with a token on stdin, as a person with no profile flags would.
+fn sign_in(q: &Quark, server: &str, token: &str, extra: &[&str]) -> Run {
+    let mut args = vec!["auth", "login", "--server", server, "--token-stdin"];
+    args.extend_from_slice(extra);
+    q.run_with_stdin(&args, token)
+}
+
 #[test]
-fn login_with_a_token_from_stdin_saves_a_private_context() {
+fn login_with_a_token_from_stdin_saves_a_private_profile() {
     let fake = Fake::start();
     fake.ok("GET", "/auth/me", me("ada", &["read", "write", "registry"]));
     fake.ok("GET", "/queue", json!([]));
@@ -1400,16 +1412,25 @@ fn login_with_a_token_from_stdin_saves_a_private_context() {
         Some("Bearer qk_from_stdin")
     );
 
-    let c = config(&q);
-    assert_eq!(c["current"], "default");
     assert_eq!(
-        c["contexts"]["default"]["server"],
+        r.stderr.trim_end(),
+        format!(
+            "Signed in as ada on {} (new profile {LOCAL}, now current).",
+            fake.url()
+        ),
+        "one line says where the sign-in went"
+    );
+
+    let c = config(&q);
+    assert_eq!(c["current"], LOCAL, "named after the server's host");
+    assert_eq!(
+        c["contexts"][LOCAL]["server"],
         fake.url(),
         "the trailing slash is dropped"
     );
-    assert_eq!(c["contexts"]["default"]["token"], "qk_from_stdin");
-    assert_eq!(c["contexts"]["default"]["username"], "ada");
-    assert_eq!(c["contexts"]["default"]["token_id"], "t-4kz7n2qf8m");
+    assert_eq!(c["contexts"][LOCAL]["token"], "qk_from_stdin");
+    assert_eq!(c["contexts"][LOCAL]["username"], "ada");
+    assert_eq!(c["contexts"][LOCAL]["token_id"], "t-4kz7n2qf8m");
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -1420,7 +1441,7 @@ fn login_with_a_token_from_stdin_saves_a_private_context() {
         assert_eq!(mode & 0o777, 0o600);
     }
 
-    // Later commands use the context.
+    // Later commands use the profile.
     assert_eq!(q.run(&["queue"]).code, 0);
     assert_eq!(
         fake.requests("GET", "/queue")[0].header("authorization"),
@@ -1442,18 +1463,21 @@ fn login_with_a_token_from_stdin_saves_a_private_context() {
             "login",
             "--server",
             &fake2.url(),
-            "--name",
+            "--profile",
             "other",
             "--token-stdin",
         ],
         "qk_bad",
     );
     assert_eq!(r.code, exit::UNAUTHENTICATED);
-    assert!(config(&q)["contexts"].get("other").is_none());
+    let c = config(&q);
+    assert!(c["contexts"].get("other").is_none());
+    assert_eq!(c["contexts"].as_object().unwrap().len(), 1);
+    assert_eq!(c["current"], LOCAL);
 }
 
 #[test]
-fn a_contexts_token_never_goes_to_another_server() {
+fn a_profiles_token_never_goes_to_another_server() {
     let home_fake = Fake::start();
     home_fake.ok("GET", "/auth/me", me("ada", &["read"]));
     let q = Quark::bare();
@@ -1491,10 +1515,44 @@ fn a_contexts_token_never_goes_to_another_server() {
         elsewhere.requests("GET", "/queue")[0].header("authorization"),
         Some("Bearer qk_env")
     );
+
+    // Naming the profile changes nothing: its token still belongs to its own server only.
+    q2.unset("QUARK_TOKEN");
+    for selector in [
+        &["queue", "--profile", LOCAL][..],
+        &["queue", "--context", LOCAL][..],
+    ] {
+        let r = q2.run(selector);
+        assert_eq!(r.code, exit::UNAUTHENTICATED, "{}", r.stderr);
+    }
+    q2.set("QUARK_PROFILE", LOCAL);
+    assert_eq!(q2.run(&["queue"]).code, exit::UNAUTHENTICATED);
+    assert_eq!(
+        elsewhere.requests("GET", "/queue").len(),
+        1,
+        "only the request that carried QUARK_TOKEN was sent"
+    );
+    assert!(
+        elsewhere
+            .seen()
+            .iter()
+            .all(|r| r.header("authorization") != Some("Bearer qk_home")),
+        "the profile's token never left for another server"
+    );
+
+    // The same address from the environment is the profile's own server, so the token goes.
+    home_fake.ok("GET", "/queue", json!([]));
+    q2.unset("QUARK_PROFILE");
+    q2.set("QUARK_SERVER", &home_fake.url());
+    assert_eq!(q2.run(&["queue"]).code, 0);
+    assert_eq!(
+        home_fake.requests("GET", "/queue")[0].header("authorization"),
+        Some("Bearer qk_home")
+    );
 }
 
 #[test]
-fn contexts_can_be_added_used_and_removed() {
+fn profiles_can_be_added_used_and_removed() {
     let a = Fake::start();
     a.ok("GET", "/queue", json!(["a"]));
     let b = Fake::start();
@@ -1504,19 +1562,19 @@ fn contexts_can_be_added_used_and_removed() {
     q.set("QUARK_TOKEN", "qk_env_for_a");
 
     assert_eq!(
-        q.run(&["context", "add", "a", "--server", &a.url()]).code,
+        q.run(&["profile", "add", "a", "--server", &a.url()]).code,
         0
     );
     q.unset("QUARK_TOKEN");
     assert_eq!(
         q.run_with_stdin(
-            &["context", "add", "b", "--server", &b.url(), "--token-stdin"],
+            &["profile", "add", "b", "--server", &b.url(), "--token-stdin"],
             "qk_b"
         )
         .code,
         0
     );
-    let list = q.run(&["context", "list"]);
+    let list = q.run(&["profile", "list"]);
     let items = list.json()["items"].clone();
     assert_eq!(items.as_array().unwrap().len(), 2);
     assert_eq!(
@@ -1526,22 +1584,707 @@ fn contexts_can_be_added_used_and_removed() {
     );
     assert!(!list.stdout.contains("qk_b"), "tokens are never listed");
 
-    assert_eq!(q.run(&["queue", "--context", "b"]).json(), json!(["b"]));
-    assert_eq!(q.run(&["context", "use", "b"]).code, 0);
+    assert_eq!(q.run(&["queue", "--profile", "b"]).json(), json!(["b"]));
+    let used = q.run(&["profile", "use", "b"]);
+    assert_eq!(used.code, 0);
+    assert_eq!(
+        used.json(),
+        json!({"profile": "b", "context": "b", "current": "b"})
+    );
     assert_eq!(q.run(&["queue"]).json(), json!(["b"]));
+    q.set("QUARK_PROFILE", "b");
+    assert_eq!(q.run(&["queue"]).json(), json!(["b"]));
+    q.unset("QUARK_PROFILE");
+
+    // A name that is no profile: the error says so, lists the ones there are and how to add it.
+    for r in [
+        q.run(&["profile", "use", "nope"]),
+        q.run(&["queue", "--profile", "nope"]),
+    ] {
+        assert_eq!(r.code, exit::NOT_FOUND);
+        let e = r.error();
+        assert_eq!(e["message"], "There is no profile named \"nope\".");
+        assert_eq!(
+            e["hint"],
+            "Known profiles: a, b. Add one with quark profile add nope --server <url>."
+        );
+    }
+    assert_eq!(
+        q.run(&["profile", "add", "bad", "--server", "not a url"])
+            .code,
+        exit::USAGE
+    );
+    for name in ["Bad", "-bad", "bad-", "has space", "a/b"] {
+        let r = q.run(&["profile", "add", name, "--server", &a.url()]);
+        assert_eq!(r.code, exit::USAGE, "{name}: {}", r.stderr);
+    }
+    // Changing a profile's server forgets its token: it belongs to the server that issued it.
+    assert_eq!(
+        q.run(&["profile", "add", "b", "--server", &a.url()]).code,
+        0
+    );
+    let c = config(&q);
+    assert_eq!(c["contexts"]["b"]["server"], a.url());
+    assert!(c["contexts"]["b"].get("token").is_none());
+
+    assert_eq!(q.run(&["profile", "remove", "a"]).code, 0);
+    let c = config(&q);
+    assert!(c["contexts"].get("a").is_none());
+    assert_eq!(
+        c["current"], "b",
+        "removing another profile changes nothing"
+    );
+}
+
+/// The profile a command uses: `--profile`, then `QUARK_PROFILE`, then `QUARK_CONTEXT` (its
+/// older name), then the current profile.
+#[test]
+fn the_profile_is_chosen_by_flag_then_environment_then_the_current_one() {
+    let fakes: Vec<(&str, Fake)> = ["flag", "env", "old-env", "saved"]
+        .into_iter()
+        .map(|name| {
+            let fake = Fake::start();
+            fake.ok("GET", "/queue", json!([name]));
+            (name, fake)
+        })
+        .collect();
+    let mut q = Quark::bare();
+    // The profiles are added signed out; the token comes from the environment for all of them.
+    q.set("QUARK_TOKEN", "qk_env");
+    for (name, fake) in &fakes {
+        let r = q.run(&["profile", "add", name, "--server", &fake.url()]);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+    }
+    assert_eq!(q.run(&["profile", "use", "saved"]).code, 0);
+    let who = |q: &Quark, args: &[&str]| {
+        let r = q.run(args);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        r.json()[0].as_str().unwrap().to_string()
+    };
+
+    assert_eq!(who(&q, &["queue"]), "saved");
+    assert_eq!(q.run(&["profile", "current"]).stdout, "saved\n");
+
+    q.set("QUARK_CONTEXT", "old-env");
+    assert_eq!(
+        who(&q, &["queue"]),
+        "old-env",
+        "the older variable still counts"
+    );
+
+    q.set("QUARK_PROFILE", "env");
+    assert_eq!(
+        who(&q, &["queue"]),
+        "env",
+        "QUARK_PROFILE wins over QUARK_CONTEXT"
+    );
+    let current = q.run(&["profile", "current"]);
+    assert_eq!(current.stdout, "env\n");
+
+    assert_eq!(who(&q, &["queue", "--profile", "flag"]), "flag");
+    assert_eq!(who(&q, &["--profile", "flag", "queue"]), "flag");
+    assert_eq!(
+        q.run(&["profile", "current", "--profile", "flag"]).stdout,
+        "flag\n"
+    );
+
+    // An empty variable is as good as unset.
+    q.set("QUARK_PROFILE", "");
+    assert_eq!(who(&q, &["queue"]), "old-env");
+    q.set("QUARK_CONTEXT", "");
+    assert_eq!(who(&q, &["queue"]), "saved");
+
+    // A name from the environment that is no profile is an error, not a fall back to another
+    // server.
+    q.set("QUARK_PROFILE", "typo");
+    let r = q.run(&["queue"]);
+    assert_eq!(r.code, exit::NOT_FOUND);
+    assert_eq!(r.error()["message"], "There is no profile named \"typo\".");
+    assert!(
+        fakes
+            .iter()
+            .all(|(_, f)| f.requests("GET", "/queue").len() <= 3)
+    );
+}
+
+/// What a profile was called before 0.2 keeps working: the command, the flag, the variable, the
+/// sign-in's `--name`, and the `context` field of the JSON.
+#[test]
+fn the_older_words_for_a_profile_still_work() {
+    let a = Fake::start();
+    a.ok("GET", "/queue", json!(["a"]));
+    a.ok("GET", "/auth/me", me("ada", &["read"]));
+    let b = Fake::start();
+    b.ok("GET", "/queue", json!(["b"]));
+    b.ok("GET", "/auth/me", me("grace", &["read"]));
+    let mut q = Quark::bare();
+
+    let added = q.run(&["context", "add", "a", "--server", &a.url()]);
+    assert_eq!(added.code, 0, "{}", added.stderr);
+    assert_eq!(added.json()["context"], "a");
+    assert_eq!(added.json()["profile"], "a");
+    // `--name` was how a sign-in named its context.
+    let r = sign_in(&q, &b.url(), "qk_b", &["--name", "b", "--no-use"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(config(&q)["contexts"]["b"]["token"], "qk_b");
+
+    let list = q.run(&["context", "list"]);
+    assert_eq!(list.code, 0, "{}", list.stderr);
+    assert_eq!(list.json()["current"], "a");
+    assert_eq!(list.json()["items"].as_array().unwrap().len(), 2);
+    assert_eq!(q.run(&["context", "ls"]).json(), list.json());
+
+    assert_eq!(q.run(&["queue", "--context", "b"]).json(), json!(["b"]));
+    assert_eq!(q.run(&["--context=b", "queue"]).json(), json!(["b"]));
     q.set("QUARK_CONTEXT", "b");
     assert_eq!(q.run(&["queue"]).json(), json!(["b"]));
     q.unset("QUARK_CONTEXT");
 
-    assert_eq!(q.run(&["context", "use", "nope"]).code, exit::NOT_FOUND);
-    assert_eq!(q.run(&["queue", "--context", "nope"]).code, exit::NOT_FOUND);
-    assert_eq!(
-        q.run(&["context", "add", "bad", "--server", "not a url"])
-            .code,
-        exit::USAGE
-    );
+    assert_eq!(q.run(&["context", "use", "b"]).code, 0);
+    assert_eq!(config(&q)["current"], "b");
+    let status = q.run(&["auth", "status"]);
+    assert_eq!(status.code, 0, "{}", status.stderr);
+    assert_eq!(status.json()["context"], "b");
+    assert_eq!(status.json()["profile"], "b");
+    // What scripts compare the sources against has not changed either.
+    assert_eq!(status.json()["server_source"], "context");
+    assert_eq!(status.json()["token_source"], "context");
+
     assert_eq!(q.run(&["context", "remove", "b"]).code, 0);
     assert!(config(&q)["contexts"].get("b").is_none());
+
+    // The old words are understood, not advertised.
+    let help = q.run(&["--help"]);
+    assert!(help.stdout.contains("--profile"), "{}", help.stdout);
+    assert!(!help.stdout.contains("--context"), "{}", help.stdout);
+    assert!(help.stdout.contains("\n  profile "), "{}", help.stdout);
+    assert!(!help.stdout.contains("\n  context "), "{}", help.stdout);
+    let login = q.run(&["auth", "login", "--help"]);
+    assert!(!login.stdout.contains("--name"), "{}", login.stdout);
+}
+
+/// The reason profiles exist: signing in to a second server must leave the first one signed in.
+#[test]
+fn signing_in_to_a_second_server_makes_a_second_profile() {
+    let first = Fake::start();
+    first.ok("GET", "/auth/me", me("ada", &["read"]));
+    first.ok("GET", "/queue", json!(["first"]));
+    let second = Fake::start();
+    second.ok("GET", "/auth/me", me("grace", &["read"]));
+    second.ok("GET", "/queue", json!(["second"]));
+    let third = Fake::start();
+    third.ok("GET", "/auth/me", me("linus", &["read"]));
+    let q = Quark::bare();
+
+    assert_eq!(sign_in(&q, &first.url(), "qk_first", &[]).code, 0);
+    let r = sign_in(&q, &second.url(), "qk_second", &[]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let second_name = format!("{LOCAL}-2");
+    assert_eq!(
+        r.stderr.trim_end(),
+        format!(
+            "Signed in as grace on {} (new profile {second_name}, now current).",
+            second.url()
+        )
+    );
+
+    let c = config(&q);
+    assert_eq!(c["contexts"].as_object().unwrap().len(), 2);
+    assert_eq!(c["current"], second_name.as_str());
+    assert_eq!(
+        c["contexts"][LOCAL],
+        json!({"server": first.url(), "token": "qk_first", "username": "ada", "token_id": "t-4kz7n2qf8m"}),
+        "the first sign-in is untouched"
+    );
+    assert_eq!(c["contexts"][&second_name]["server"], second.url());
+    assert_eq!(c["contexts"][&second_name]["token"], "qk_second");
+    assert_eq!(c["contexts"][&second_name]["username"], "grace");
+
+    // Both stay usable, each with its own token.
+    assert_eq!(q.run(&["queue"]).json(), json!(["second"]));
+    assert_eq!(
+        q.run(&["queue", "--profile", LOCAL]).json(),
+        json!(["first"])
+    );
+    assert_eq!(
+        first.requests("GET", "/queue")[0].header("authorization"),
+        Some("Bearer qk_first")
+    );
+    assert_eq!(
+        second.requests("GET", "/queue")[0].header("authorization"),
+        Some("Bearer qk_second")
+    );
+
+    // --no-use still makes the profile, and leaves the current one alone.
+    let r = sign_in(&q, &third.url(), "qk_third", &["--no-use"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(
+        r.stderr.trim_end(),
+        format!(
+            "Signed in as linus on {} (new profile {LOCAL}-3; the current profile is still {second_name}).",
+            third.url()
+        )
+    );
+    let c = config(&q);
+    assert_eq!(c["current"], second_name.as_str());
+    assert_eq!(c["contexts"][format!("{LOCAL}-3")]["token"], "qk_third");
+
+    // A host with a name gives the profile that name.
+    let named = Fake::start();
+    named.ok("GET", "/auth/me", me("ada", &["read"]));
+    let by_name = named.url().replace(LOCAL, "localhost");
+    let r = sign_in(&q, &by_name, "qk_named", &[]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let c = config(&q);
+    assert_eq!(c["current"], "localhost");
+    assert_eq!(c["contexts"]["localhost"]["server"], by_name.as_str());
+    assert_eq!(c["contexts"].as_object().unwrap().len(), 4);
+}
+
+#[test]
+fn signing_in_again_to_a_known_server_reuses_its_profile() {
+    let first = Fake::start();
+    first.ok("GET", "/auth/me", me("ada", &["read"]));
+    let second = Fake::start();
+    second.ok("GET", "/auth/me", me("grace", &["read"]));
+    let q = Quark::bare();
+    assert_eq!(sign_in(&q, &first.url(), "qk_old", &[]).code, 0);
+    assert_eq!(sign_in(&q, &second.url(), "qk_second", &[]).code, 0);
+    let second_name = format!("{LOCAL}-2");
+    assert_eq!(config(&q)["current"], second_name.as_str());
+
+    // The first server again, while the other profile is current, and spelt with a slash.
+    let r = sign_in(&q, &format!("{}/", first.url()), "qk_new", &[]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(
+        r.stderr.trim_end(),
+        format!(
+            "Signed in as ada on {} (profile {LOCAL}, now current).",
+            first.url()
+        )
+    );
+    let c = config(&q);
+    assert_eq!(
+        c["contexts"].as_object().unwrap().len(),
+        2,
+        "no third profile"
+    );
+    assert_eq!(c["contexts"][LOCAL]["token"], "qk_new");
+    assert_eq!(c["contexts"][&second_name]["token"], "qk_second");
+    assert_eq!(c["current"], LOCAL);
+
+    // With no --server, a sign-in is to the current profile's server.
+    let r = q.run_with_stdin(&["auth", "login", "--token-stdin"], "qk_newer");
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(
+        r.stderr.trim_end(),
+        format!("Signed in as ada on {} (profile {LOCAL}).", first.url())
+    );
+    assert_eq!(config(&q)["contexts"][LOCAL]["token"], "qk_newer");
+
+    // A profile renamed by its owner is still the one its server signs in to.
+    assert_eq!(q.run(&["profile", "rename", &second_name, "lab"]).code, 0);
+    let r = sign_in(&q, &second.url(), "qk_second_again", &["--no-use"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let c = config(&q);
+    assert_eq!(c["contexts"].as_object().unwrap().len(), 2);
+    assert_eq!(c["contexts"]["lab"]["token"], "qk_second_again");
+    assert_eq!(c["current"], LOCAL);
+}
+
+/// A name the person gives is obeyed, and only that can point a profile at another server.
+#[test]
+fn a_sign_in_with_a_named_profile_goes_there() {
+    let first = Fake::start();
+    first.ok("GET", "/auth/me", me("ada", &["read"]));
+    let second = Fake::start();
+    second.ok("GET", "/auth/me", me("grace", &["read"]));
+    let mut q = Quark::bare();
+
+    let r = sign_in(&q, &first.url(), "qk_work", &["--profile", "work"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(
+        r.stderr.trim_end(),
+        format!(
+            "Signed in as ada on {} (new profile work, now current).",
+            first.url()
+        )
+    );
+    // Two accounts on one server: a second name for the same address.
+    let r = sign_in(
+        &q,
+        &first.url(),
+        "qk_admin",
+        &["--profile", "admin", "--no-use"],
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let c = config(&q);
+    assert_eq!(c["contexts"]["work"]["token"], "qk_work");
+    assert_eq!(c["contexts"]["admin"]["token"], "qk_admin");
+    assert_eq!(c["current"], "work");
+
+    // Naming an existing profile for another server replaces it, and the line says so.
+    let r = sign_in(&q, &second.url(), "qk_moved", &["--profile", "admin"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(
+        r.stderr.trim_end(),
+        format!(
+            "Signed in as grace on {} (profile admin, now current). The profile pointed at {} before; the token for it was forgotten here, not revoked.",
+            second.url(),
+            first.url()
+        )
+    );
+    let c = config(&q);
+    assert_eq!(c["contexts"]["admin"]["server"], second.url());
+    assert_eq!(c["contexts"]["admin"]["token"], "qk_moved");
+    assert_eq!(c["contexts"]["work"]["token"], "qk_work");
+
+    // A name that cannot be a profile's is refused before anything is sent.
+    let before = second.seen().len();
+    let r = sign_in(&q, &second.url(), "qk_x", &["--profile", "Not A Name"]);
+    assert_eq!(r.code, exit::USAGE, "{}", r.stderr);
+    assert_eq!(second.seen().len(), before);
+
+    // QUARK_PROFILE is where this shell works, not an order to overwrite: a profile it names
+    // that belongs to another server is left alone, and the new server gets its own.
+    let third = Fake::start();
+    third.ok("GET", "/auth/me", me("linus", &["read"]));
+    q.set("QUARK_PROFILE", "work");
+    let r = sign_in(&q, &third.url(), "qk_third", &[]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let c = config(&q);
+    assert_eq!(c["contexts"]["work"]["server"], first.url());
+    assert_eq!(c["contexts"]["work"]["token"], "qk_work");
+    assert_eq!(c["contexts"][LOCAL]["token"], "qk_third");
+    assert_eq!(c["current"], LOCAL);
+    assert!(
+        r.stderr.contains(
+            "warning: QUARK_PROFILE is set to work, so commands in this shell still use profile work."
+        ),
+        "{}",
+        r.stderr
+    );
+    // When it names a profile that is not there yet, the sign-in makes it.
+    q.set("QUARK_PROFILE", "fresh");
+    let fourth = Fake::start();
+    fourth.ok("GET", "/auth/me", me("ada", &["read"]));
+    let r = sign_in(&q, &fourth.url(), "qk_fresh", &[]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(config(&q)["contexts"]["fresh"]["token"], "qk_fresh");
+}
+
+/// What `current` becomes when the current profile is renamed or removed.
+#[test]
+fn renaming_and_removing_the_current_profile() {
+    let a = Fake::start();
+    a.ok("GET", "/queue", json!(["a"]));
+    let b = Fake::start();
+    b.ok("GET", "/queue", json!(["b"]));
+    let mut q = Quark::bare();
+    q.set("QUARK_TOKEN", "qk_env");
+    assert_eq!(
+        q.run(&["profile", "add", "a", "--server", &a.url()]).code,
+        0
+    );
+    assert_eq!(
+        q.run(&["profile", "add", "b", "--server", &b.url()]).code,
+        0
+    );
+    assert_eq!(config(&q)["current"], "a");
+
+    // Renamed, the current profile is still the current profile.
+    let r = q.run(&["profile", "rename", "a", "work"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(
+        r.json(),
+        json!({"profile": "work", "context": "work", "current": "work"})
+    );
+    let c = config(&q);
+    assert_eq!(c["current"], "work");
+    assert_eq!(c["contexts"]["work"]["server"], a.url());
+    assert!(c["contexts"].get("a").is_none());
+    assert_eq!(q.run(&["queue"]).json(), json!(["a"]));
+
+    // Renaming another profile leaves the current one alone.
+    assert_eq!(q.run(&["profile", "rename", "b", "lab"]).code, 0);
+    assert_eq!(config(&q)["current"], "work");
+
+    let taken = q.run(&["profile", "rename", "lab", "work"]);
+    assert_eq!(taken.code, exit::CONFLICT, "{}", taken.stderr);
+    assert_eq!(
+        taken.error()["message"],
+        "There is already a profile named \"work\"."
+    );
+    assert_eq!(
+        q.run(&["profile", "rename", "gone", "x"]).code,
+        exit::NOT_FOUND
+    );
+    assert_eq!(
+        q.run(&["profile", "rename", "lab", "Lab"]).code,
+        exit::USAGE
+    );
+    assert_eq!(
+        q.run(&["profile", "rename", "lab", "lab"]).code,
+        exit::USAGE
+    );
+    let c = config(&q);
+    assert_eq!(
+        c["contexts"]
+            .as_object()
+            .unwrap()
+            .keys()
+            .collect::<Vec<_>>(),
+        ["lab", "work"],
+        "a refused rename changes nothing"
+    );
+
+    // Removed, the current profile leaves no profile current: the command does not move to
+    // another server by itself.
+    let r = q.run(&["profile", "remove", "work", "-o", "table"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(
+        r.stdout,
+        "Removed profile work. Its token was not revoked; quark token delete does that. No profile is current now: choose one with quark profile use <name>.\n"
+    );
+    let c = config(&q);
+    assert!(c.get("current").is_none(), "{c}");
+    assert!(c["contexts"].get("lab").is_some());
+
+    let r = q.run(&["queue"]);
+    assert_eq!(r.code, exit::UNAUTHENTICATED);
+    assert_eq!(r.error()["message"], "No profile is selected.");
+    assert_eq!(
+        r.error()["hint"],
+        "Choose one with quark profile use <name>, or pass --profile <name>. Known profiles: lab."
+    );
+    assert!(
+        b.seen().is_empty(),
+        "nothing went to the profile that was left"
+    );
+    let r = q.run(&["profile", "current"]);
+    assert_eq!(r.code, exit::NOT_FOUND);
+    assert_eq!(r.stdout, "");
+    let list = q.run(&["profile", "list"]);
+    assert_eq!(list.json()["current"], Value::Null);
+    assert_eq!(list.json()["items"][0]["current"], false);
+
+    // Choosing again is one command; naming a profile for one command works without it.
+    assert_eq!(q.run(&["queue", "--profile", "lab"]).json(), json!(["b"]));
+    assert_eq!(q.run(&["profile", "use", "lab"]).code, 0);
+    assert_eq!(q.run(&["queue"]).json(), json!(["b"]));
+
+    // Removing the last profile says nothing about choosing another.
+    let r = q.run(&["profile", "remove", "lab", "-o", "table"]);
+    assert_eq!(
+        r.stdout,
+        "Removed profile lab. Its token was not revoked; quark token delete does that.\n"
+    );
+    assert_eq!(q.run(&["profile", "remove", "lab"]).code, exit::NOT_FOUND);
+}
+
+#[test]
+fn listing_profiles_never_shows_a_token() {
+    let a = Fake::start();
+    a.ok("GET", "/auth/me", me("ada", &["read"]));
+    let b = Fake::start();
+    let mut q = Quark::bare();
+
+    let empty = q.run(&["profile", "list"]);
+    assert_eq!(empty.json(), json!({"current": null, "items": []}));
+    assert_eq!(
+        q.run(&["profile", "list", "-o", "table"]).stdout,
+        "No profiles. Add one with quark auth login --server <url>.\n"
+    );
+
+    assert_eq!(
+        sign_in(&q, &a.url(), "qk_secret_token", &["--profile", "work"]).code,
+        0
+    );
+    assert_eq!(
+        q.run(&["profile", "add", "lab", "--server", &b.url()]).code,
+        0
+    );
+
+    let list = q.run(&["profile", "list"]);
+    assert_eq!(list.code, 0, "{}", list.stderr);
+    assert_eq!(
+        list.json(),
+        json!({"current": "work", "items": [
+            {"name": "lab", "server": b.url(), "username": null, "current": false, "signed_in": false},
+            {"name": "work", "server": a.url(), "username": "ada", "current": true, "signed_in": true},
+        ]})
+    );
+    let table = q.run(&["profile", "list", "-o", "table"]);
+    let rows: Vec<Vec<&str>> = table
+        .stdout
+        .lines()
+        .map(|l| l.split_whitespace().collect())
+        .collect();
+    assert_eq!(rows[0], ["NAME", "SERVER", "USER", "SIGNED", "IN"]);
+    assert_eq!(rows[1], ["lab", b.url().as_str(), "-", "no"]);
+    assert_eq!(rows[2], ["*", "work", a.url().as_str(), "ada", "yes"]);
+    for format in ["json", "yaml", "table", "name"] {
+        let r = q.run(&["profile", "list", "-o", format]);
+        assert_eq!(r.code, 0, "{format}: {}", r.stderr);
+        assert!(
+            !r.stdout.contains("qk_secret_token") && !r.stderr.contains("qk_secret_token"),
+            "{format}: {}",
+            r.stdout
+        );
+    }
+    assert_eq!(
+        q.run(&["profile", "list", "-o", "name"]).stdout,
+        "lab\nwork\n"
+    );
+
+    // The list marks the profile in use here, which the environment can change.
+    q.set("QUARK_PROFILE", "lab");
+    let list = q.run(&["profile", "list"]);
+    assert_eq!(list.json()["current"], "lab");
+    assert_eq!(list.json()["items"][0]["current"], true);
+    assert_eq!(list.json()["items"][1]["current"], false);
+    q.set("QUARK_PROFILE", "typo");
+    let list = q.run(&["profile", "list"]);
+    assert_eq!(list.code, 0);
+    assert_eq!(list.json()["current"], Value::Null);
+    assert!(
+        list.stderr
+            .contains("QUARK_PROFILE names \"typo\", which is not a profile."),
+        "{}",
+        list.stderr
+    );
+}
+
+#[test]
+fn the_current_profile_prints_as_one_bare_line() {
+    let a = Fake::start();
+    a.ok("GET", "/auth/me", me("ada", &["read"]));
+    let mut q = Quark::bare();
+
+    let none = q.run(&["profile", "current"]);
+    assert_eq!(none.code, exit::NOT_FOUND);
+    assert_eq!(none.stdout, "");
+    assert_eq!(none.error()["message"], "No profile is selected.");
+
+    assert_eq!(
+        sign_in(&q, &a.url(), "qk_a", &["--profile", "work"]).code,
+        0
+    );
+    assert_eq!(
+        q.run(&[
+            "profile",
+            "add",
+            "lab",
+            "--server",
+            "https://quark.example.com"
+        ])
+        .code,
+        0
+    );
+    // Through a pipe, where other commands print JSON, this one still prints the name.
+    let r = q.run(&["profile", "current"]);
+    assert_eq!(
+        (r.code, r.stdout.as_str(), r.stderr.as_str()),
+        (0, "work\n", "")
+    );
+    assert_eq!(
+        q.run(&["profile", "current", "-o", "name"]).stdout,
+        "work\n"
+    );
+    assert_eq!(
+        q.run(&["profile", "current", "--json"]).json(),
+        json!({"name": "work", "server": a.url(), "username": "ada", "signed_in": true})
+    );
+    q.set("QUARK_PROFILE", "lab");
+    assert_eq!(q.run(&["profile", "current"]).stdout, "lab\n");
+    q.set("QUARK_PROFILE", "typo");
+    assert_eq!(q.run(&["profile", "current"]).code, exit::NOT_FOUND);
+}
+
+/// `auth status`, `whoami` and `doctor` name the profile.
+#[test]
+fn status_whoami_and_doctor_say_which_profile() {
+    let fake = Fake::start();
+    fake.ok("GET", "/auth/me", me("ada", &["read", "write", "registry"]));
+    fake.ok("GET", "/healthz", json!({"status": "ok"}));
+    fake.ok("GET", "/info", info());
+    let q = Quark::bare();
+    assert_eq!(
+        sign_in(&q, &fake.url(), "qk_a", &["--profile", "work"]).code,
+        0
+    );
+
+    // A table's rows, with the padding between key and value squeezed to one space.
+    let rows = |text: &str| -> Vec<String> {
+        text.lines()
+            .map(|l| l.split_whitespace().collect::<Vec<_>>().join(" "))
+            .collect()
+    };
+    let status = q.run(&["auth", "status", "-o", "table"]);
+    assert_eq!(status.code, 0, "{}", status.stderr);
+    let status_rows = rows(&status.stdout);
+    assert_eq!(
+        status_rows[..4],
+        [
+            format!("server: {} (from profile work)", fake.url()),
+            "profile: work".to_string(),
+            "user: ada (member)".to_string(),
+            "token: from profile work".to_string(),
+        ],
+        "{}",
+        status.stdout
+    );
+    assert!(!status.stdout.contains("context"), "{}", status.stdout);
+
+    let whoami = q.run(&["whoami", "-o", "table"]);
+    assert_eq!(whoami.code, 0, "{}", whoami.stderr);
+    assert_eq!(
+        rows(&whoami.stdout)[..3],
+        [
+            format!("server: {}", fake.url()),
+            "profile: work".to_string(),
+            "user: ada (Ada)".to_string(),
+        ],
+        "{}",
+        whoami.stdout
+    );
+    // JSON stays the API's own document.
+    assert_eq!(
+        q.run(&["whoami"]).json(),
+        me("ada", &["read", "write", "registry"])
+    );
+
+    let doctor = q.run(&["doctor"]);
+    let checks = doctor.json()["checks"].clone();
+    let message = |name: &str| {
+        checks
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["name"] == name)
+            .unwrap_or_else(|| panic!("no {name} check in {checks}"))["message"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    assert_eq!(
+        message("server"),
+        format!("{} is up (from profile work).", fake.url())
+    );
+    assert_eq!(
+        message("auth"),
+        "Signed in as ada (token from profile work)."
+    );
+    assert!(!doctor.stdout.contains("context"), "{}", doctor.stdout);
+
+    // From the environment, the words are the variables', and no profile is claimed.
+    let env = Quark::new(&fake);
+    let whoami = env.run(&["whoami", "-o", "table"]);
+    assert!(!whoami.stdout.contains("profile:"), "{}", whoami.stdout);
+    let status = env.run(&["auth", "status"]);
+    assert_eq!(status.json()["profile"], Value::Null);
+    assert_eq!(status.json()["context"], Value::Null);
+    assert_eq!(status.json()["server_source"], "QUARK_SERVER");
 }
 
 #[test]
@@ -1567,6 +2310,7 @@ fn device_flow_signs_in_once_the_code_is_confirmed() {
     fake.ok("GET", "/auth/me", me("ada", &["read", "write", "registry"]));
     let mut q = Quark::bare();
     q.set("QUARK_RETRIES", "0");
+    // `--name` is the older spelling of `--profile` here, kept working.
     let r = q.run(&["auth", "login", "--server", &fake.url(), "--name", "lab"]);
     assert_eq!(r.code, 0, "{}", r.stderr);
     let device_line: Value =
@@ -1654,7 +2398,7 @@ fn password_login_turns_the_session_into_a_token() {
     );
     assert_eq!(mint.header("x-quark-csrf"), Some("csrf456"));
     assert_eq!(mint.header("authorization"), None);
-    assert_eq!(config(&q)["contexts"]["default"]["token"], "qk_minted");
+    assert_eq!(config(&q)["contexts"][LOCAL]["token"], "qk_minted");
 }
 
 /// Over HTTPS the server binds its cookies to its host with the `__Host-` prefix. The sign-in
@@ -1697,7 +2441,7 @@ fn password_login_reads_the_cookies_a_server_sets_over_https() {
             .contains("__Host-quark_session=sess123")
     );
     assert_eq!(mint.header("x-quark-csrf"), Some("csrf456"));
-    assert_eq!(config(&q)["contexts"]["default"]["token"], "qk_minted");
+    assert_eq!(config(&q)["contexts"][LOCAL]["token"], "qk_minted");
 }
 
 /// A second sign-in from the same machine finds the first one's token still there under the
@@ -1750,7 +2494,7 @@ fn signing_in_again_from_one_machine_takes_the_next_token_name() {
     assert_eq!(names.len(), 3, "{names:?}");
     assert_eq!(names[1], format!("{}-2", names[0]));
     assert_eq!(names[2], format!("{}-3", names[0]));
-    assert_eq!(config(&q)["contexts"]["default"]["token"], "qk_minted");
+    assert_eq!(config(&q)["contexts"][LOCAL]["token"], "qk_minted");
 
     // A name the person chose is theirs to change: that conflict is reported.
     let fake = Fake::start();
@@ -1800,10 +2544,29 @@ fn logout_revokes_and_forgets() {
     );
     let r = q.run(&["auth", "logout"]);
     assert_eq!(r.code, 0, "{}", r.stderr);
-    assert_eq!(r.json()["revoked"], true);
+    assert_eq!(
+        r.json(),
+        json!({"profile": LOCAL, "context": LOCAL, "server": fake.url(), "revoked": true})
+    );
     assert_eq!(fake.requests("DELETE", "/tokens/t-4kz7n2qf8m").len(), 1);
-    assert!(config(&q)["contexts"]["default"].get("token").is_none());
+    let c = config(&q);
+    assert!(c["contexts"][LOCAL].get("token").is_none());
+    assert_eq!(
+        c["contexts"][LOCAL]["server"],
+        fake.url(),
+        "the profile stays, signed out"
+    );
     assert_eq!(q.run(&["auth", "token"]).code, exit::UNAUTHENTICATED);
+    // Signed out, there is nothing left to sign out of.
+    let again = q.run(&["auth", "logout"]);
+    assert_eq!(again.code, exit::USAGE);
+    assert_eq!(
+        again.error()["message"],
+        format!(
+            "No sign-in to {} is saved here, so there is nothing to sign out of.",
+            fake.url()
+        )
+    );
 
     // A token from the environment is not this command's to sign out of.
     let r = Quark::new(&fake).run(&["auth", "logout"]);

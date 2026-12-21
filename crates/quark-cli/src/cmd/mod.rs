@@ -28,7 +28,7 @@ pub fn run(ctx: &Ctx, command: Command) -> Result<i32> {
         Command::Auth(a) => auth::run(ctx, a.command),
         Command::Whoami(_) => auth::whoami(ctx),
         Command::Token(a) => auth::token(ctx, a.command),
-        Command::Context(a) => auth::context(ctx, a.command),
+        Command::Profile(a) => auth::profile(ctx, a.command),
         Command::Job(a) => job::run(ctx, a.command),
         Command::Jobs(a) => job::list(ctx, a),
         Command::Queue(a) => job::queue(ctx, a),

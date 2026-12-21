@@ -1458,8 +1458,20 @@ pub fn policy_table(color: bool, p: &Policy, overrides: &PolicyPatch) -> String 
 }
 
 pub fn me(color: bool, v: &Value) -> Result<String> {
-    let me: Me = parse(v)?;
+    me_rows(Details::new(color), v)
+}
+
+/// [`me`] with the server it is about, and the profile when the sign-in is a profile's: with
+/// more than one server, who you are depends on where.
+pub fn me_on(color: bool, v: &Value, server: &str, profile: Option<&str>) -> Result<String> {
     let mut d = Details::new(color);
+    d.add("server", server);
+    d.opt("profile", profile);
+    me_rows(d, v)
+}
+
+fn me_rows(mut d: Details, v: &Value) -> Result<String> {
+    let me: Me = parse(v)?;
     d.add(
         "user",
         format!("{} ({})", me.user.username, me.user.display_name),

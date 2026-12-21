@@ -5,7 +5,7 @@
 //!
 //! - [`cli`]: every command and flag, with help text.
 //! - [`client`]: the HTTP client with retries and idempotency keys.
-//! - [`config`]: contexts and credentials on disk.
+//! - [`config`]: profiles (servers and their credentials) on disk.
 //! - [`output`] and [`render`]: tables for people, the API's JSON for programs.
 //! - [`spec`]: job and service specs from flags and files.
 //! - [`push`]: `quark image push`, a registry client that needs no Docker daemon.
@@ -66,7 +66,7 @@ impl Ctx {
 
     /// The server and token to use, from flags, environment and the configuration file.
     pub fn resolved(&self) -> Result<Resolved> {
-        config::resolve(&self.config()?, self.global.context.as_deref())
+        config::resolve(&self.config()?, self.global.profile.as_deref())
     }
 
     /// A client for the resolved server; it may have no token.

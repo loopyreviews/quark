@@ -473,7 +473,7 @@ fn the_tokenizer_reads_shell_like_a_shell() {
         "printf '%s' \"$PW\" | quark secret set demo-password   # a comment\n\
          quark dashboard get train -o yaml > train.yaml\n\
          quark job wait train --timeout 2h; echo $?\n\
-         QUARK_CONTEXT=staging quark job list --state 'queued' 2>&1\n\
+         QUARK_PROFILE=staging quark job list --state 'queued' 2>&1\n\
          (umask 077; quark job get j-1 --json)\n\
          curl -H \"Authorization: Bearer $(quark auth token)\" https://quark.example.com\n\
          quark estimate --name x \\\n    --cpu 2 && quark queue",
