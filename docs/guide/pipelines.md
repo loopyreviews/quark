@@ -48,8 +48,10 @@ quark apply -f nightly.yaml --dry-run
 ```
 
 The plan lists each job's and service's estimate, the most the jobs can cost together
-(`max_cost`), what the services cost per hour (`service_rate`), and anything that would be
-refused, with the field it is about. Nothing is created. For the file above, with the default
+(`max_cost`), what the services cost per hour (`service_rate`), the dashboards and control pages
+it would make or replace, the address each service and page would get, any secret the file
+names that you have not set, and anything that would be refused, with the field it is about.
+Nothing is created. For the file above, with the default
 weights: prepare 2 CU/h for at most 30 minutes (1 CU), train 8 CU/h for at most 4 hours (32 CU),
 report 1 CU/h for 15 minutes (0.25 CU): at most 33.25 CU, usually far less, since a job pays
 only for the time it runs.
@@ -74,10 +76,12 @@ is checked first, with the plan and every problem under the line it is about, th
 - A finished pipeline can be applied again as it is: new jobs, same name. The pipeline is then
   the new jobs, so one that failed, was fixed and applied again succeeds when they do. The jobs
   of the earlier run stay as jobs with their logs: `quark job list --pipeline nightly`.
-- One stage again: `quark job retry JOB`. The new job takes that stage's place in the pipeline,
-  on its control pages and on the dashboards its manifest made. If the stage had failed or was
-  stopped, the stages that failed waiting for it run again after it, so there is nothing to
-  retry one by one.
+- One stage again: `quark job retry nightly/train`. `PIPELINE/STAGE` names a stage's current
+  job in every job command; its earlier runs keep their ids. The new job takes that stage's
+  place in the pipeline, on its control pages and on the dashboards its manifest made. If the
+  stage had failed or was stopped, the stages that failed waiting for it run again after it, so
+  there is nothing to retry one by one. A stage that had succeeded runs again alone: retry the
+  stages after it yourself if they should run again too.
 - While it is still running, applying the same name again is refused. `--replace` cancels what
   is unfinished and applies the file again.
 - `quark pipeline cancel nightly --yes` cancels its unfinished jobs and stops its services;

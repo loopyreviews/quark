@@ -84,6 +84,10 @@ prints the log from its first line. `quark job submit -f train.yaml --follow` do
 one step and exits with the job's outcome. Logs are kept after a job ends, so
 `quark job logs train` reads them later.
 
+A job is named by its id or its name. A name that several of your jobs share is refused, with
+their ids. A [pipeline's](pipelines.md) stage is `PIPELINE/STAGE`, as in
+`quark job logs nightly/train`: its newest run.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/screens/job-logs-dark.webp">
   <img alt="A running job's page, its log following the newest line" src="../images/screens/job-logs-light.webp">

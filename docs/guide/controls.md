@@ -22,6 +22,8 @@ quark control url demo
   of your [secrets](volumes-and-secrets.md#secrets). A control page is never open to everyone.
 - `--ttl` removes the page after that long. Without it, the page stays until you delete it.
 - `--public` also publishes it on a public hostname, like a service; see [domains](domains.md).
+  On a server without private addresses it is the only way to give the page a link, and
+  `quark control create` says so when a page ends up without one.
 - `--title` is the heading people see. It defaults to the name.
 
 The same in a file, for `quark control create -f demo-control.yaml`:
@@ -50,7 +52,8 @@ until when, and **New control** makes one.
   one's place on the page: the run a button started is the one the page shows and can stop. A
   job run again another way (`quark job retry`, its pipeline applied again) takes its place too.
 - **In a pipeline**, the stages that waited for a stopped job fail with it, and start brings them
-  back after it.
+  back after it. Start on a stage that had succeeded runs that stage alone: what came after it
+  and succeeded stays as it is.
 - **On a service**, stop and start keep its spec and address, and restart replaces its replicas.
 - **Logs** shows the target's recent log lines.
 

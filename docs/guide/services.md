@@ -34,10 +34,11 @@ expose:
 
 ## Who can open it
 
-Every service has a private URL on Quark's gateway. `--public` also publishes it on a public
-hostname, `<name>-<you>.<domain>`, under a domain connected to Quark; that needs the
-`public_services` permission and an integration (`quark integration list`). [Domains](domains.md)
-says how both addresses are made.
+A service has a private URL on Quark's gateway, where the server gives those. `--public` also
+publishes it on a public hostname, `<name>-<you>.<domain>`, under a domain connected to Quark;
+that needs the `public_services` permission and an integration (`quark integration list`). On a
+server without private addresses, publishing is the only way to give it a link.
+[Domains](domains.md) says how both addresses are made.
 
 | `--access` | who gets in |
 |---|---|

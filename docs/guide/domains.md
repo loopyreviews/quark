@@ -1,8 +1,8 @@
 # Domains
 
-Every service and control page has an address on Quark's gateway. Some also have a public one,
-under a domain connected to Quark. This page says how both are made and where the domains come
-from.
+A service or a control page is reached through Quark's gateway: at a private address, at a
+public one under a domain connected to Quark, or at both. This page says how both are made and
+where the domains come from.
 
 ## Two addresses
 
@@ -12,9 +12,11 @@ quark service url demo --public    # only the public one
 ```
 
 - **The private URL** is on Quark's own gateway, reachable wherever the gateway is: inside your
-  network, a VPN, the cluster. Every service and control has one. Its shape is set by whoever runs
-  the server, usually `https://<name>-<owner>.apps.example.com`, or a port of the server's own
-  host when there is no wildcard DNS (`http://quark.example.com:31007`).
+  network, a VPN, the cluster. Its shape is set by whoever runs the server, usually
+  `https://<name>-<owner>.apps.example.com`, or a port of the server's own host when there is no
+  wildcard DNS (`http://quark.example.com:31007`). A server set up with neither gives no private
+  URL: `quark version` shows what its gateway offers, and creating a service or a control that
+  ends up without an address says so.
 - **The public URL** is `<name>-<owner>.<domain>`, under the domain of an integration:
   `demo-ada.apps.example.com`. A service gets one with `--public`, which needs the
   `public_services` permission (`quark whoami` lists yours). `--hostname` picks a full hostname

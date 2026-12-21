@@ -58,6 +58,11 @@ quark whoami --json | jq -r .user.username
 quark job list -o name
 ```
 
+Two exceptions keep scripts short. `quark service url`, `quark control url` and
+`quark dashboard url` print plain addresses, one per line, wherever they run; ask for `--json`
+to get the API's shape. And a create or apply that leaves a service or a control page without an
+address adds a `warnings` array to its result.
+
 The JSON is a compatibility promise: its shapes are the [API's](../api.md). Off a terminal, list
 commands page through everything; `--limit` caps them.
 
