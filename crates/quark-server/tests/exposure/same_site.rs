@@ -146,3 +146,38 @@ async fn a_service_never_sees_or_sets_quarks_cookies() {
     assert_eq!(set.len(), 1, "{set:?}");
     assert!(set[0].starts_with("theme="), "{set:?}");
 }
+
+#[tokio::test]
+async fn another_origin_cannot_send_the_csrf_header() {
+    let e = Edge::start().await;
+    let ada = e.setup().await;
+    // A page on another port of the dashboard's host can read quark_csrf, since browsers do not
+    // keep cookies apart by port. Sending it needs a custom header, which a browser sends to
+    // another origin only after a preflight the API never grants.
+    for origin in [
+        "http://quark.example.com:31000",
+        "https://demo-ada.example.com",
+    ] {
+        let r = e
+            .api(Method::OPTIONS, "/api/v1/tokens")
+            .header("origin", origin)
+            .header("access-control-request-method", "POST")
+            .header("access-control-request-headers", "x-quark-csrf, content-type")
+            .send()
+            .await;
+        assert!(
+            r.header("access-control-allow-origin").is_none()
+                && r.header("access-control-allow-headers").is_none(),
+            "{origin}: {:?}",
+            r.headers
+        );
+        let r = e
+            .api(Method::GET, "/api/v1/auth/me")
+            .session(&ada)
+            .header("origin", origin)
+            .send()
+            .await;
+        assert_eq!(r.status, 200);
+        assert!(r.header("access-control-allow-origin").is_none(), "{origin}");
+    }
+}

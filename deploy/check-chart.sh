@@ -21,6 +21,7 @@ kubeconform -strict -summary -kubernetes-version 1.32.0 deploy/maintenance.yaml
 validate_quark_chart
 validate_quark_chart -f deploy/examples/minimal.yaml
 validate_quark_chart -f deploy/examples/node-port.yaml
+validate_quark_chart -f deploy/examples/node-port.yaml --set nodePort.gatewayPorts=31000-31099
 validate_quark_chart --set ingress.enabled=true,ingress.host=quark.example.com,ingress.tlsSecret=quark-tls \
   --set prometheus.separateClaim=true,grafana.separateClaim=true,existingSecret=provided
 reject_quark_values --set nodePort.enabled=true,nodePort.api=30081
@@ -28,6 +29,19 @@ reject_quark_values --set config.QUARK_CLUSTER=kubeconfig
 reject_quark_values --set config.QUARK_LISTEN=0.0.0.0:3000
 reject_quark_values --set config.QUARK_LOG_FORMAT=invalid
 reject_quark_values --set config.QUARK_CLOUDFLARED_PROTOCOL=udp
+reject_quark_values --set nodePort.gatewayPorts=31000-31099
+reject_quark_values -f deploy/examples/node-port.yaml --set nodePort.gatewayPorts=29000-29010
+reject_quark_values -f deploy/examples/node-port.yaml --set nodePort.gatewayPorts=31000-31300
+reject_quark_values -f deploy/examples/node-port.yaml --set nodePort.gatewayPorts=30070-30090
+reject_quark_values -f deploy/examples/node-port.yaml --set nodePort.gatewayPorts=31099-31000
+reject_quark_values -f deploy/examples/node-port.yaml --set nodePort.gatewayPorts=31000
+# Port mode reaches the pod through every port of the range, and tells the server the range.
+ports=$(render_quark_chart -f deploy/examples/node-port.yaml --set nodePort.gatewayPorts=31000-31099)
+if [ "$(grep -c 'nodePort: 31' <<<"$ports")" != 100 ] \
+  || ! grep -A1 'name: QUARK_GATEWAY_PORTS' <<<"$ports" | grep -q '"31000-31099"'; then
+  echo "Port mode must expose every port of the range and set QUARK_GATEWAY_PORTS." >&2
+  exit 1
+fi
 # Offline upgrades cannot look up the original key and must fail closed.
 reject_quark_values --is-upgrade
 # Quark writes services and secrets with server-side apply. Without the create verb the first

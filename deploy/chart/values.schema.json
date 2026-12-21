@@ -104,7 +104,11 @@
       "properties": {
         "enabled": {"type": "boolean"},
         "api": {"$ref": "#/definitions/port"},
-        "gateway": {"$ref": "#/definitions/port"}
+        "gateway": {"$ref": "#/definitions/port"},
+        "gatewayPorts": {
+          "type": "string",
+          "pattern": "^$|^[0-9]{5}-[0-9]{5}$"
+        }
       }
     },
     "ingress": {

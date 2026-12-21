@@ -119,6 +119,32 @@ as an insecure registry when using this example.
    Workloads still reach the API by Service DNS. The private gateway routes by Host,
    for example `http://train-ada.apps.example.com:30081`. No inbound public route is needed.
 
+### No wildcard DNS
+
+Where the nodes are reached by one machine name and nothing resolves `*.apps.example.com`, give
+each service a port instead. Set `nodePort.gatewayPorts` to a range within 30000-32767, at most
+300 wide, that `nodePort.api` and `nodePort.gateway` are not in:
+
+```yaml
+nodePort:
+  enabled: true
+  api: 30080
+  gateway: 30081
+  gatewayPorts: "31000-31099"
+config:
+  QUARK_BASE_URL: http://quark.example.com:30080
+```
+
+The chart exposes every port of the range on the `quark-node` service and sets
+`QUARK_GATEWAY_PORTS` to it. Each service and control then gets a port of its own and is reached
+at `http://quark.example.com:31000`, `http://quark.example.com:31001` and so on, on the host of
+`QUARK_BASE_URL`. A service keeps its port for its whole life and the port is given to the next
+one when it is deleted. When every port is taken, new services are still made, and their
+`message` says they have no address yet. Allow the range through any firewall between people and
+the nodes, and read what tenants can do to each other in this mode in
+[architecture](architecture.md#tenants-and-the-edge) before choosing it for people who do not
+trust each other.
+
 ## Upgrade and remove
 
 Back up first. Preserve the release name, namespace, claim layout, storage class and

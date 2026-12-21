@@ -122,6 +122,32 @@ Tests in `crates/quark-server/tests/exposure/same_site.rs` and
 `crates/quark-gateway/tests/edge.rs` check each of these claims, except the last, which is a
 known gap until the session cookie is renamed.
 
+**Port mode** (`QUARK_GATEWAY_PORTS`) puts every service and control on the dashboard's own host,
+one port each. Each port is its own origin, so a page on one cannot read another's responses or
+the dashboard's, but browsers do not keep cookies apart by port: every port sees, and its script
+can read and write, the cookies of the host.
+
+- **Quark's cookies still never reach a service.** The gateway strips them on every port, as on
+  hostnames.
+- **A sign-in on one port opens no other.** The gateway's cookie on a port is named for that
+  port (`quark_gateway_<port>`) and its grant names the route; one route's cookie sent to another
+  port is no sign-in there. Single sign-on comes back to the port it started from.
+- **Reading the CSRF cookie is not enough to act as the dashboard.** A page on another port can
+  read `quark_csrf`, but sending it takes the `X-Quark-CSRF` header, which a browser sends to
+  another origin only after a CORS preflight that the API never grants.
+- **Tossing a session cookie is easier.** A page can set `quark_session` for the host itself,
+  with no `Domain` needed, and `__Host-` names do not help over plain HTTP, which port mode
+  usually is. As on hostnames, it can sign the visitor in to the dashboard as someone else; it
+  cannot take over the visitor's own session. Serve the dashboard over HTTPS on a host other
+  than the one the ports are on, or keep port mode to people who trust each other.
+- **Pages can make requests to each other's services with the visitor's cookies**, as any two
+  sites can. A service that changes things on a request must check where the request came from,
+  in either mode.
+
+Tests in `crates/quark-server/tests/exposure/ports.rs` and `crates/quark-gateway/tests/ports.rs`
+check the first two claims, and `another_origin_cannot_send_the_csrf_header` in `same_site.rs`
+the third.
+
 **How the gateway decides where a request came from.** The host is the request's `Host` header
 (or the authority of an absolute URI), never `X-Forwarded-Host`. On the private listener, the
 scheme is `http`, since the gateway serves no TLS itself, and the client is the TCP peer:
