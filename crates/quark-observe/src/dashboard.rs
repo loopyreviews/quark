@@ -77,16 +77,23 @@ pub fn dashboard(uid: &str, spec: &DashboardSpec) -> Result<Value, DashboardErro
             ChartKind::Bar => "barchart",
             ChartKind::Table => "table",
         };
-        let instant = !matches!(chart.kind, ChartKind::Timeseries);
+        // A figure or a gauge shows the last value in the dashboard's range, not the value now:
+        // a workload's series end with it, and a job that is over still has a final reading.
+        // Bars and tables are one row per series, which Grafana builds from an instant answer.
         let table = matches!(chart.kind, ChartKind::Bar | ChartKind::Table);
-        panels.push(json!({
+        let mut panel = json!({
             "id":i+1,"title":chart.title,"type":kind,"datasource":datasource,
             "gridPos":{"x":x,"y":y,"w":width,"h":8},
             "fieldConfig":{"defaults":{"unit":chart.unit.as_deref().unwrap_or("short")},"overrides":[]},
             "targets":[{"refId":"A","datasource":datasource,"expr":substitute(&spec.target,&chart.query)?,
                 "legendFormat":chart.legend.as_deref().unwrap_or("__auto"),
-                "instant":instant,"range":!instant,"format":if table{"table"}else{"time_series"}}]
-        }));
+                "instant":table,"range":!table,"format":if table{"table"}else{"time_series"}}]
+        });
+        if matches!(chart.kind, ChartKind::Stat | ChartKind::Gauge) {
+            panel["options"] =
+                json!({"reduceOptions":{"calcs":["lastNotNull"],"fields":"","values":false}});
+        }
+        panels.push(panel);
         x += width;
     }
     Ok(
@@ -390,6 +397,16 @@ mod tests {
             assert_eq!(panels[i]["type"], kind);
             assert_eq!(panels[i]["gridPos"]["x"], x);
             assert_eq!(panels[i]["gridPos"]["y"], y);
+            // Bars and tables ask about now; a line, a figure and a gauge ask across the range,
+            // and the last two keep the last value in it.
+            let now = matches!(kind, "barchart" | "table");
+            assert_eq!(panels[i]["targets"][0]["instant"], now, "{kind}");
+            assert_eq!(panels[i]["targets"][0]["range"], !now, "{kind}");
+            assert_eq!(
+                panels[i]["options"]["reduceOptions"]["calcs"][0] == "lastNotNull",
+                matches!(kind, "stat" | "gauge"),
+                "{kind}"
+            );
         }
         spec.target.pipeline = Some("x\"}".into());
         assert!(dashboard("test", &spec).is_err());
