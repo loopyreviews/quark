@@ -13,10 +13,10 @@ Read the `quark` skill first for the loop, output and exit codes.
 
 ```sh
 quark whoami --json        # .user.policy: max_cpu, max_memory, max_gpu, max_workers, max_runtime,
-                           #   max_priority; .usage.week/.month: used, reserved, limit, remaining
+                           #   max_priority; .usage.week and .usage.month: used, reserved, limit, remaining
                            #   (limit and remaining are null when there is no limit)
 quark capacity --json      # .free and .largest_free: the biggest single worker that fits now
-quark node list --json     # per node: .free, .pool, .info.arch, .ready, .schedulable
+quark node list --json     # per node: .free, .pool, .info.arch (when reported), .ready, .schedulable
 ```
 
 - **Rate.** By default one worker costs the largest of cores x 1, GiB x 0.5 and GPUs x 10 CU per
@@ -103,7 +103,7 @@ example's `python /app/train.py`, use `--arg train` (in a file, `args: [train]`)
 ```sh
 quark job wait JOB --until running --timeout 30m --json   # exit 0 once it runs
 quark job get JOB --json          # .state, .reason, .message, .queue.position, .queue.estimated_start, .cu
-quark queue --json                # .running and .waiting, in start order, each with its reason
+quark queue --json                # .running[].spec.name, .waiting[].job.spec.name and .waiting[].job.reason
 quark job logs JOB --tail 200     # plain text; --follow streams from the first line until it ends, retries included
 quark job events JOB --json       # what happened, oldest first
 quark job wait JOB --timeout 2h --json   # 0 succeeded, 1 failed, 9 still going

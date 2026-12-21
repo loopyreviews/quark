@@ -591,6 +591,8 @@ export interface RegistryInfo {
 /** `private_url` is empty without a private gateway address, and for a caller who is not signed in. */
 export interface GatewayInfo {
   private_url: string;
+  /** Private gateway port range, when configured and signed in. */
+  ports?: string;
   public_domains: string[];
 }
 

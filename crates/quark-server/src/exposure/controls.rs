@@ -29,7 +29,7 @@ use crate::auth::{Auth, Reader, Writer};
 use crate::error::{ApiResult, AppError, Body, Path, Query};
 use crate::seams::{ApplyContext, ManifestPart};
 use crate::state::AppState;
-use crate::work::exposure::{self as routes_of, insert_routes, plan_routes_for, url_of};
+use crate::work::exposure::{self as routes_of, insert_routes, plan_routes_for};
 
 /// How often expired controls are looked for.
 const EXPIRY_EVERY: Duration = Duration::from_secs(30);
@@ -420,13 +420,16 @@ impl ControlsPart {
         state: &AppState,
         cx: &ApplyContext<'_>,
         name: &str,
-    ) -> anyhow::Result<(String, bool)> {
+    ) -> anyhow::Result<(String, Option<quark_model::PlanAction>)> {
         match state.store.control_by_name(&cx.owner.id, name).await? {
             Some(c) if cx.pipeline.is_some() && c.pipeline.as_deref() == cx.pipeline => {
-                Ok((c.id, true))
+                Ok((c.id, cx.replace.then_some(quark_model::PlanAction::Replace)))
             }
-            Some(c) => Ok((c.id, false)),
-            None => Ok((ids::new_id(IdKind::Control), true)),
+            Some(c) => Ok((c.id, None)),
+            None => Ok((
+                ids::new_id(IdKind::Control),
+                Some(quark_model::PlanAction::Create),
+            )),
         }
     }
 }
@@ -441,6 +444,7 @@ impl ManifestPart for ControlsPart {
         &self,
         state: &AppState,
         cx: &ApplyContext<'_>,
+        preview: &mut quark_model::Plan,
     ) -> anyhow::Result<Vec<Violation>> {
         let mut out = Vec::new();
         let mut names = std::collections::HashSet::new();
@@ -460,15 +464,30 @@ impl ManifestPart for ControlsPart {
             let resolved = resolve(state, cx.owner, spec, cx.jobs, cx.services)
                 .await
                 .map_err(|e| anyhow::anyhow!("{}", e.api().message))?;
+            if let Access::Password { secret } = &spec.expose.access
+                && resolved
+                    .problems
+                    .iter()
+                    .any(|v| v.code == "secret_not_found")
+            {
+                preview.missing_secrets.push(secret.clone());
+            }
             out.extend(resolved.problems.into_iter().map(|v| v.under(&prefix)));
-            let (id, ours) = Self::id_for(state, cx, &spec.name).await?;
-            if !ours {
+            let (id, action) = Self::id_for(state, cx, &spec.name).await?;
+            let mut urls = Vec::new();
+            if action.is_none() {
                 out.push(name_taken(&spec.name).under(&prefix));
-                continue;
+            } else {
+                match plan(state, cx.owner, spec, &id).await {
+                    Ok(routes) => urls = routes_of::route_urls(state, &routes, cx.ports),
+                    Err(e) => out.extend(as_violations(&e, &prefix)),
+                }
             }
-            if let Err(e) = plan(state, cx.owner, spec, &id).await {
-                out.extend(as_violations(&e, &prefix));
-            }
+            preview.controls.push(quark_model::PlannedPage {
+                name: spec.name.clone(),
+                action: action.unwrap_or(quark_model::PlanAction::Create),
+                urls: Some(urls),
+            });
         }
         Ok(out)
     }
@@ -491,7 +510,10 @@ impl ManifestPart for ControlsPart {
             let (id, _) = Self::id_for(state, cx, &spec.name)
                 .await
                 .map_err(AppError::internal)?;
-            let routes = plan(state, cx.owner, &spec, &id).await?;
+            let mut routes = plan(state, cx.owner, &spec, &id).await?;
+            for route in &mut routes {
+                route.created_at = cx.now;
+            }
             insert(tx, cx.owner, &id, &spec, cx.pipeline, cx.now).await?;
             insert_routes(tx, &routes).await?;
             // In port mode the routes get their ports in this transaction, so the answer can
@@ -507,25 +529,7 @@ impl ManifestPart for ControlsPart {
                 }
                 None => HashMap::new(),
             };
-            let by_host =
-                state.config.gateway.private_url.is_some() || super::ports::range(state).is_none();
-            let mut routes = routes;
-            routes.sort_by_key(|r| (r.public, r.hostname.clone()));
-            let mut urls = Vec::new();
-            for r in &routes {
-                if r.public || by_host {
-                    urls.push(quark_model::ServiceUrl {
-                        url: url_of(state, r),
-                        public: r.public,
-                    });
-                }
-                if let Some(p) = ports.get(&r.hostname) {
-                    urls.push(quark_model::ServiceUrl {
-                        url: super::ports::url(state, *p),
-                        public: false,
-                    });
-                }
-            }
+            let urls = routes_of::route_urls(state, &routes, &ports);
             applied.controls.push(Control {
                 id,
                 owner: cx.owner.username.clone(),

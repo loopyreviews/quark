@@ -83,7 +83,7 @@ The platform adds figures about the work itself:
 `$service` (the id, for `quark_id`) and `$pipeline`, so no id needs looking up:
 
 ```sh
-quark metrics query 'rate(pod_cpu_usage_seconds_total{quark_id="$job"}[5m])' --job train --since 30m --json
+quark metrics query 'rate(pod_cpu_usage_seconds_total{quark_id="$job"}[5m])' --job moons/train --since 30m --json
 quark metrics query 'quark_workload_cu_used{quark_pipeline="$pipeline"}' --pipeline moons --json
 ```
 
@@ -96,7 +96,7 @@ then there is nothing left to read, so an instant query about a finished job is 
 a range, or for the last value in one:
 
 ```sh
-quark metrics query 'train_loss{quark_id="$job"}' --job train --since 2h --json
+quark metrics query 'train_loss{quark_id="$job"}' --job moons/train --since 2h --json
 quark metrics query 'last_over_time(eval_accuracy{quark_pipeline="$pipeline"}[2h])' --pipeline moons --json
 ```
 
@@ -139,16 +139,17 @@ dashboards:
       - {title: Compute units per hour held, query: quark_owner_cu_rate, kind: stat, width: 6}
 ```
 
-Outside a manifest:
+Outside a manifest, supply at least one chart. Choose one create command. For the file
+form put a single dashboard spec in `dashboard.yaml`, with `name: train` and target
+`{job: moons/train}`. To edit, save only the spec:
 
 ```sh
-quark dashboard create --name train --job train --json        # the default charts for a job
 quark dashboard create -f dashboard.yaml --idempotency-key train-dash-2026-12-20 --json
-quark dashboard create --name train --job train \
+quark dashboard create --name train --job moons/train \
     --chart 'title=Loss;query=train_loss{quark_id="$job"}' \
     --chart 'title=Accuracy;query=train_accuracy{quark_id="$job"};kind=stat;unit=percentunit'
-quark dashboard get train -o yaml > train.yaml     # edit, then:
-quark dashboard update train -f train.yaml
+quark dashboard get train --json | jq .spec > train.json     # edit, then:
+quark dashboard update train -f train.json
 ```
 
 ## The link to send

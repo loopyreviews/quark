@@ -2,7 +2,7 @@
 // integrations, mirrored by hand from `crates/quark-model` (service.rs and platform.rs). They sit
 // beside types.ts rather than in it so the dashboard's two halves could be built side by side; the
 // same rule holds: when a type changes in the crate, change it here in the same commit.
-import type { CuInfo, Dashboard, DashboardSpec, Estimate, Expose, Job, Memory, Resources, Seconds, Service, Timestamp, Violation } from "./types.ts";
+import type { CuInfo, Dashboard, DashboardSpec, Estimate, Expose, Job, Memory, Resources, Seconds, Service, ServiceUrl, Timestamp, Violation } from "./types.ts";
 
 // ---------------------------------------------------------------------------- service.rs
 
@@ -190,11 +190,21 @@ export interface Manifest {
 export interface PlannedItem {
   name: string;
   estimate: Estimate;
+  urls?: ServiceUrl[];
+}
+
+export interface PlannedPage {
+  name: string;
+  action: "create" | "replace";
+  urls?: ServiceUrl[];
 }
 
 export interface Plan {
   jobs: PlannedItem[];
   services: PlannedItem[];
+  dashboards: PlannedPage[];
+  controls: PlannedPage[];
+  missing_secrets: string[];
   max_cost: number;
   service_rate: number;
   violations?: Violation[];

@@ -15,20 +15,26 @@ all of it with the `quark` command; never use `kubectl` against a Quark cluster.
 ```sh
 quark doctor --json    # config, server, token, clock: {"ok": true, "checks": [...]}
 quark version --json   # what this server offers: .server.features, .server.gateway, .server.registry
-quark whoami --json    # .user.username, .user.policy (limits), .usage.week / .month
+quark whoami --json    # .user.username, .user.policy (limits), .usage.week / .usage.month
 ```
 
 - `quark doctor` exits with the code of its first failure; each failed check has a `hint`.
-- Exit 5 means not signed in. If `quark context list --json` is empty, ask the person for the
+- Exit 5 means not signed in. If `.items` in `quark context list --json` is empty, ask the person for the
   server's address once, then run `quark auth login --server https://quark.example.com
   --no-browser`. It prints a URL and a code and waits until the person confirms them in the
   browser: give both to the person and keep the command running. Never ask for their password.
 - Remember the username: images are `<username>/<name>:<tag>` and names in skills use `ada`.
-- Read what the server offers before planning: `.server.features.metrics` (false: no metrics
-  and no dashboards), `.server.features.public_services`, and `.server.gateway.private_url`
-  (empty: services and control pages get no URL to send). A command that exits 10
-  (`not_configured`) asked for a part this server runs without. Tell the person up front what
-  this server cannot do instead of discovering it halfway.
+- In `quark version --json`, check `.server.features.metrics` for queries and
+  `.server.features.grafana` for embedded dashboard charts.
+  Exit 10 (`not_configured`) means a part is unavailable. Tell the person what is missing.
+- For a service or control, check `.server.gateway`. A private address needs a `private_url`
+  pattern or a free port in `ports`. Check the actual `urls` in the dry-run plan.
+  If the person asks for a link others can open, use `expose.public: true` (`--public`) with
+  password access. This needs a domain in `.server.gateway.public_domains` and
+  `.user.policy.public_services` in `quark whoami --json`. Without a private address this
+  is the only way to give them a link. **Never publish unless they asked to share.** If they
+  did not, use the private address. If neither address is available, tell them and ask an
+  admin for a private gateway address.
 
 ## Every task follows the same loop
 
@@ -37,7 +43,9 @@ quark whoami --json    # .user.username, .user.policy (limits), .usage.week / .m
    `quark pipeline list --json`, `quark service list --json`. Reuse what is there.
 2. **Estimate.** `quark estimate` with the job's flags and `--json` for one job, `--compare` to choose a shape,
    `quark apply -f FILE --dry-run --json` for a pipeline. Read `max_cost` (the most it can cost),
-   `within_limits`, `fits_now`, `violations`, `warnings` and `suggestions`.
+   `within_limits`, `fits_now`, `violations`, `warnings` and `suggestions` on an estimate.
+   In a plan read `.jobs[].estimate` and `.services[].estimate`. In a real apply read
+   `.jobs[].spec.name` and `.jobs[].id`.
 3. **Create once, with a key.** Pass `--idempotency-key` with a stable key you make up for this
    piece of work (`moons-2026-12-20`) on `job submit`, `apply`, `service create`,
    `dashboard create` and `control create`. Re-running the same command with the same key never
@@ -50,8 +58,9 @@ quark whoami --json    # .user.username, .user.policy (limits), .usage.week / .m
 
 ## Reading output
 
-- Pass `--json` to everything you parse. stdout then holds exactly the API's JSON; notes and
-  progress go to stderr.
+- Pass `--json` to everything you parse. Read JSON on stdout and progress on stderr.
+  A create or apply can add `.warnings` when a service or control has no address.
+  Without a format flag, URL commands print one address per line even through a pipe.
 - On failure stderr has one line, `{"error": {"code", "message", "hint", "retryable",
   "violations": [{"field", "code", "message"}], "request_id"}}`. Do what `hint` says.
 - `retryable: true` was already retried by the command; try once more later at most.
@@ -72,9 +81,9 @@ quark whoami --json    # .user.username, .user.policy (limits), .usage.week / .m
 | 10 | this server runs without that part (registry, metrics, dashboards, integrations, control pages) | retrying will not help: plan without it and tell the person what is missing |
 
 Destructive commands need `--yes` when no one is at a terminal. A name several jobs share is
-refused (exit 2, `ambiguous_name`): use the id. A pipeline's stage that was run again is not
-such a case: its name is the newest job of that stage. Full detail: `quark explain exit-codes`,
-`quark explain output`.
+refused (exit 2, `ambiguous_name` in the violations). Use `PIPELINE/STAGE` for the current
+job or the id for a particular run. Earlier runs of that same stage alone do not clash.
+Full detail: `quark explain exit-codes`, `quark explain output`.
 
 ## Never
 

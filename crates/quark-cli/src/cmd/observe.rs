@@ -149,10 +149,13 @@ pub fn dashboard(ctx: &Ctx, cmd: DashboardSub) -> Result<i32> {
         }
         DashboardSub::Update(a) => {
             let c = ctx.authed()?;
-            let s: DashboardSpec = decode(read_document(&a.file)?, "The dashboard spec")?;
+            let mut s: DashboardSpec = decode(read_document(&a.file)?, "The dashboard spec")?;
             let v = s.validate();
             if !v.is_empty() {
                 return Err(spec::violations_error(v));
+            }
+            if let Some(j) = &s.target.job {
+                s.target.job = Some(resolve_job(&c, j)?);
             }
             let body = serde_json::to_value(&s)
                 .map_err(|e| CliError::local(format!("Could not encode the dashboard: {e}.")))?;
@@ -203,7 +206,7 @@ fn print_url(ctx: &Ctx, c: &Client, raw: &str) -> Result<i32> {
     } else {
         format!("{}/{}", c.base, raw.trim_start_matches('/'))
     };
-    match ctx.out.format {
+    match super::url_format(ctx) {
         Format::Json | Format::Yaml => ctx.out.emit(&Value::String(url), |_| Ok(String::new()))?,
         _ => print_stdout(&format!("{url}\n"))?,
     }
@@ -244,11 +247,12 @@ pub fn metrics(ctx: &Ctx, cmd: MetricsSub) -> Result<i32> {
         step,
     };
     let c = ctx.authed()?;
+    let job = a.job.as_deref().map(|j| resolve_job(&c, j)).transpose()?;
     let body = serde_json::to_value(&q)
         .map_err(|e| CliError::local(format!("Could not encode the query: {e}.")))?;
     let v = c.send(
         Call::post("/metrics/query")
-            .query_opt("job", a.job.as_deref())
+            .query_opt("job", job.as_deref())
             .query_opt("service", a.service.as_deref())
             .query_opt("pipeline", a.pipeline.as_deref())
             .json(body),
@@ -344,7 +348,7 @@ pub fn control(ctx: &Ctx, cmd: ControlSub) -> Result<i32> {
                     .key(Some(key))
                     .action(format!("create the control {}", s.name)),
             )?;
-            show(ctx, &v, render::control)
+            super::show_created(ctx, v, "Control", render::control)
         }
         ControlSub::List(a) => show(
             ctx,
@@ -375,12 +379,10 @@ pub fn control(ctx: &Ctx, cmd: ControlSub) -> Result<i32> {
                 })
                 .unwrap_or_default();
             if urls.is_empty() {
-                return Err(CliError::not_found(format!(
-                    "Control {} has no URL yet.",
-                    a.control
-                )));
+                return Err(CliError::not_found(format!("Control {} has no gateway URL.", a.control))
+                    .hint("Check the private gateway settings. Only for requested sharing, create a password-protected control with --public."));
             }
-            match ctx.out.format {
+            match super::url_format(ctx) {
                 Format::Json | Format::Yaml => ctx.out.emit(&v["urls"], |_| Ok(String::new()))?,
                 _ => print_stdout(&urls.iter().map(|u| format!("{u}\n")).collect::<String>())?,
             }

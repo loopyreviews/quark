@@ -147,6 +147,9 @@ pub struct GatewayInfo {
     /// The private address pattern, with `{label}` standing for `<service>-<owner>`. Empty when the
     /// platform has no private gateway address, and for a caller who is not signed in.
     pub private_url: String,
+    /// Private gateway port range, when configured and signed in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ports: Option<String>,
     /// Domains public services can be published on, one per ready integration the caller may use.
     pub public_domains: Vec<String>,
 }

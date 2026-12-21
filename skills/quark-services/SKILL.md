@@ -33,10 +33,13 @@ quark service create -f service.yaml --wait --timeout 10m --json   # spec fields
 
 ## Who can open it
 
-Every service has a **private URL** on the gateway; `--public` also publishes it on
-`<name>-<you>.<domain>` through Cloudflare. Public needs the `public_services` permission
-(`quark whoami --json`, `.user.policy.public_services`) and a ready integration
-(`quark integration list --json`). If either is missing, use the private URL and say so.
+Check `quark version --json` first. Under `.server.gateway`, a `private_url` pattern or a free
+port in `ports` gives services and controls a private address. Check `.urls` after creation.
+If the person asks for a link others can open, use `--public` (`expose.public: true`) with
+password access. This needs `.user.policy.public_services` in `quark whoami --json` and a
+ready domain in `.server.gateway.public_domains`. Without a private address, publishing is
+the only way to get a link. Never publish unless the person asked to share. If neither is
+possible, tell them there is no link and ask for a private gateway address.
 
 | access | who gets in | when |
 |---|---|---|
@@ -55,8 +58,9 @@ quark secret set demo-password --from-file ~/.config/quark/demo.password
 quark service expose demo --access password --password-secret demo-password --json
 ```
 
-If the person wants to choose it, they run `quark secret set demo-password` at their own
-terminal and type it there, out of your sight. `quark service expose demo --access password
+For requested sharing, add `--public` to that expose command. If the person wants to choose
+the password, they run `quark secret set demo-password` at their own terminal and type it
+there, out of your sight. `quark service expose demo --access password
 --password-stdin` also takes it on stdin and stores it in `demo-password`. Never `cat` the file,
 `echo` the password or put it in a manifest. To change it, set the secret again and
 `quark service restart demo`.
@@ -71,16 +75,21 @@ is always behind `quark` or `password` access and costs nothing.
 
 A control follows its jobs: one that is run again (start on the page, `quark job retry`, its
 pipeline applied again) is a new job with a new id, and the page shows and stops that one.
-`quark control get demo --json` lists the ids it looks after now, so read them from there
-rather than keeping the id you made it with. In a pipeline, stopping a stage fails the stages
-that wait for it, and starting it again brings them back after it: a page for the training
-stage alone is enough to stop and resume the whole run.
+`quark control get demo-control --json` lists current ids in `.spec.jobs` and `.spec.services`.
+After Stop or failure, Start submits that stage again and brings back stages that failed
+waiting for it or still need its success. Held and cancelled stages stay put, as do stages
+blocked by another failure. After success, Start runs that stage alone. A successful
+evaluation stays as it was. To run it again, retry it directly with
+`quark job retry moons/evaluate`. A stage still blocked on an older failed run can also return.
+
+For an existing service `demo` and stage `moons/train`, use a distinct name for the page
+so their hostnames differ. Add `--public` to the create command only for requested sharing.
 
 ```sh
-quark control create --name demo --service demo --job train --action start --action stop \
+quark control create --name demo-control --service demo --job moons/train --action start --action stop \
     --action restart --action logs --access password --password-secret demo-password --ttl 1d \
     --idempotency-key demo-control-2026-12-20 --json
-quark control url demo
+quark control url demo-control
 ```
 
 Grant only the actions the person asked for; `--ttl` removes the page after that long. In a
@@ -91,7 +100,7 @@ secret: NAME}}, ttl}]`.
 
 ```sh
 quark service update demo --image ada/demo:2 --dry-run --json   # new image, resources or env roll the replicas
-quark service extend demo 4h        # expiry 4h from now, within max_temporary_ttl
+quark service extend demo 4h        # add 4h to the lifetime, within max_temporary_ttl
 quark service stop demo             # replicas and charge stop; spec and URL stay
 quark service start demo            # back, with a fresh lifetime if temporary
 quark service delete demo --yes     # gone, with its URL; its volumes stay

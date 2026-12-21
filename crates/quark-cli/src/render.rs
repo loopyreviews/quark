@@ -264,6 +264,11 @@ pub fn comparison(color: bool, v: &Value) -> Result<String> {
             .map(|o| {
                 o.iter()
                     .map(|(k, v)| {
+                        if k == "max_runtime"
+                            && let Some(seconds) = v.as_u64()
+                        {
+                            return format!("{k}={}", DurationSecs(seconds));
+                        }
                         format!(
                             "{k}={}",
                             v.as_str().map(str::to_string).unwrap_or(v.to_string())
@@ -554,6 +559,40 @@ pub fn plan(color: bool, v: &Value) -> Result<String> {
         }
     }
     let mut s = t.render();
+    let address = |urls: &[quark_model::ServiceUrl]| {
+        if urls.is_empty() {
+            return "no gateway address".to_string();
+        }
+        urls.iter()
+            .map(|u| format!("{} {}", if u.public { "public" } else { "private" }, u.url))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    for item in &p.services {
+        if let Some(urls) = &item.urls {
+            s.push_str(&format!("Service {} — {}\n", item.name, address(urls)));
+        }
+    }
+    for (kind, items) in [("dashboard", &p.dashboards), ("control", &p.controls)] {
+        for item in items {
+            let action = match item.action {
+                quark_model::PlanAction::Create => "Create",
+                quark_model::PlanAction::Replace => "Replace",
+            };
+            let suffix = item
+                .urls
+                .as_ref()
+                .map(|u| format!(" — {}", address(u)))
+                .unwrap_or_default();
+            s.push_str(&format!("{action} {kind} {}{suffix}\n", item.name));
+        }
+    }
+    if !p.missing_secrets.is_empty() {
+        s.push_str(&format!(
+            "Missing secrets — {}\n",
+            p.missing_secrets.join(", ")
+        ));
+    }
     s.push_str(&format!(
         "\nJobs can cost at most {}; services hold {} while they run.\n",
         cu(p.max_cost),

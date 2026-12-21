@@ -36,6 +36,11 @@ services:
 
 type Checked = { text: string; parsed: ParsedManifest; plan: Plan; replace: boolean };
 
+function addresses(urls?: PlannedItem["urls"]) {
+  if (!urls) return "";
+  return " · " + (urls.map((u) => `${u.public ? "Public" : "Private"} ${u.url}`).join(" · ") || "No gateway address");
+}
+
 function itemLine(item: PlannedItem, kind: "job" | "service") {
   const e = item.estimate;
   const start = !e.schedulable ? "can't start: no node is big enough" : e.fits_now && e.queue_ahead === 0 ? "starts now" : "waits for room";
@@ -57,7 +62,7 @@ function PlanItems({ title, items, kind, problems }: { title: string; items: Pla
               {it.name}
             </span>
             <span className="plan-item-cost">{kind === "job" ? `${cu(it.estimate.max_cost)} CU` : rate(it.estimate.rate)}</span>
-            <span className="plan-item-line">{itemLine(it, kind)}</span>
+            <span className="plan-item-line">{itemLine(it, kind)}{addresses(it.urls)}</span>
           </li>
         ))}
       </ul>
@@ -107,6 +112,14 @@ function PlanPanel({ checked }: { checked: Checked | null }) {
         </div>
         <PlanItems title="Jobs" items={plan.jobs} kind="job" problems={bad} />
         <PlanItems title="Services" items={plan.services} kind="service" problems={bad} />
+        {(["dashboards", "controls"] as const).map((kind) =>
+          (plan[kind] ?? []).map((item) => (
+            <p className="text-small" key={`${kind}-${item.name}`}>
+              {item.action === "replace" ? "Replace" : "Create"} {kind === "dashboards" ? "dashboard" : "control"} {item.name}{addresses(item.urls)}
+            </p>
+          )),
+        )}
+        {plan.missing_secrets?.length ? <p className="text-small tone-wait">Missing secrets · {plan.missing_secrets.join(", ")}</p> : null}
         {(plan.warnings ?? []).map((w) => (
           <p key={w} className="icon-line text-small">
             <span className="icon-line-icon tone-wait">

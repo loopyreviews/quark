@@ -98,9 +98,9 @@ pub fn run(ctx: &Ctx, cmd: ServiceSub) -> Result<i32> {
                     a.service,
                     if a.public { "public " } else if a.private { "private " } else { "" }
                 ))
-                .hint("Publish it with quark service expose --public, or check the platform's gateway settings with an admin."));
+                .hint("Check the gateway settings. Only for requested sharing, use quark service expose with --public and password access."));
             }
-            match ctx.out.format {
+            match super::url_format(ctx) {
                 Format::Json | Format::Yaml => {
                     let list: Vec<&Value> = v["urls"]
                         .as_array()
@@ -183,7 +183,7 @@ fn create(ctx: &Ctx, a: ServiceCreateArgs) -> Result<i32> {
             Duration::from_secs(2),
         );
     }
-    show(ctx, &v, render::service)
+    super::show_created(ctx, v, "Service", render::service)
 }
 
 fn update(ctx: &Ctx, a: ServiceUpdateArgs) -> Result<i32> {
@@ -364,7 +364,7 @@ pub fn wait_running(
         },
     )?;
     let (v, s) = result;
-    show(ctx, &v, render::service)?;
+    super::show_created(ctx, v, "Service", render::service)?;
     if s.state == ServiceState::Running {
         return Ok(exit::OK);
     }

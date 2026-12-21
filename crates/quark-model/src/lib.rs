@@ -39,7 +39,8 @@ pub use platform::{
     Applied, AuditEvent, AuditOutcome, Change, Chart, ChartKind, CloudflareSetup, Dashboard,
     DashboardSpec, DashboardTarget, DomainSetup, GcReport, ImageTag, Integration, IntegrationScope,
     IntegrationStatus, Manifest, MetricQuery, MetricResult, MetricSeries, Pipeline, Plan,
-    PlannedItem, RegistryUsage, Repository, Retention, Secret, SetSecret, Volume,
+    PlanAction, PlannedItem, PlannedPage, RegistryUsage, Repository, Retention, Secret, SetSecret,
+    Volume,
 };
 pub use policy::{Policy, PolicyPatch, Role};
 pub use resources::{Cpu, DurationSecs, Memory, QuantityError, Resources};

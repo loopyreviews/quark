@@ -54,7 +54,7 @@ Exit codes:
 /// Quark's own registry.
 ///
 /// Output: on a terminal you get tables. Anywhere else (a pipe, a script, a coding agent),
-/// stdout carries exactly the API's JSON and nothing else; force either with `-o table` or
+/// stdout normally carries JSON. URL commands print one address per line. Choose a format with `-o table` or
 /// `--json`. Errors go to stderr, as {"error": {...}} in the API's shape whenever the output is
 /// not a table. Every command that creates something is safe to retry: it sends an
 /// Idempotency-Key, and `--idempotency-key` makes a retried command safe too. `--dry-run` shows
@@ -464,9 +464,8 @@ pub struct ContextAddArgs {
 ///
 /// A job waits in the queue (priority, then submission time), starts when there is room and its
 /// owner's compute-unit limits allow, and is charged its rate for as long as it holds its
-/// resources. A job is named by its id (j-...) or by its name; a name that several of your jobs
-/// share is refused with the list of their ids, unless they are one stage of one pipeline run
-/// several times, where the name is the newest of them.
+/// resources. Use a job id (j-...), a unique name or PIPELINE/STAGE for the current job of a
+/// stage. A bare stage name works across retries if no other job or pipeline shares the name.
 #[derive(Args, Debug)]
 #[command(
     after_help = "Examples:\n  quark job submit --name train --image ada/train:1 --cpu 4 --memory 16Gi -- python train.py --epochs 10\n  quark job submit -f train.yaml --priority high --wait\n  quark job list --state active\n  quark job logs train --follow\n  quark job wait j-4kz7n2qf8m --timeout 2h\n  quark job cancel train --yes\n\nSpec fields: quark explain job-spec"
@@ -478,6 +477,7 @@ pub struct JobCmd {
 
 #[derive(Subcommand, Debug)]
 pub enum JobSub {
+    Estimate(EstimateArgs),
     Submit(JobSubmitArgs),
     #[command(visible_alias = "ls")]
     List(JobListArgs),
@@ -821,7 +821,7 @@ pub struct EstimateArgs {
 ///
 /// A service is temporary unless --persistent: it gets a lifetime (--ttl, default the
 /// platform's, one hour) and is removed when it runs out; extend it with `quark service extend`.
-/// Every service has a private URL on Quark's gateway; `expose --public` also publishes it on a
+/// A private URL needs a gateway address pattern or free port. `expose --public` publishes on a
 /// public hostname. Access is quark (signed-in users), password (from one of your secrets) or
 /// open. A service is named by its id (s-...) or its name.
 #[derive(Args, Debug)]

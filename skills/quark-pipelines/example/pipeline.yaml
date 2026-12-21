@@ -68,6 +68,8 @@ services:
     port: 8080
     resources: {cpu: 250m, memory: 256Mi}
     ttl: 4h
+    # To share the status page on request, uncomment both lines. This needs public_services.
+    # expose: {public: true, access: {mode: password, secret: moons-control-password}}
     health: {path: /healthz}
     metrics: {port: 8080, path: /metrics}
     volumes:
@@ -93,6 +95,7 @@ dashboards:
 controls:
   # Stop cancels the training job (it checkpoints first), and the evaluation that waits for it
   # fails with it; start submits it again, it resumes, and the evaluation runs after it.
+  # After success, Start runs training alone. Retry moons/evaluate to evaluate again.
   # Restart restarts the status page. Behind a password kept in a secret, never in this file.
   - name: moons
     title: Moons training
@@ -100,5 +103,8 @@ controls:
     services: [moons-status]
     actions: [start, stop, restart, logs]
     expose:
+      # Set true only for requested sharing, with public_services and a ready domain.
+      # With no private gateway URL or free port, false leaves the page without an address.
+      public: false
       access: {mode: password, secret: moons-control-password}
     ttl: 1d

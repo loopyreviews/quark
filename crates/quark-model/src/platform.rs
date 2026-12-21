@@ -9,7 +9,7 @@ use crate::cu::Cu;
 use crate::ids::validate_name;
 use crate::job::{Estimate, Job, JobSpec};
 use crate::resources::{DurationSecs, Memory};
-use crate::service::{Control, ControlSpec, Service, ServiceSpec};
+use crate::service::{Control, ControlSpec, Service, ServiceSpec, ServiceUrl};
 
 // ---------------------------------------------------------------------------------------------
 // Images
@@ -589,6 +589,13 @@ pub struct Plan {
     pub jobs: Vec<PlannedItem>,
     /// One per service of the manifest, in order.
     pub services: Vec<PlannedItem>,
+    #[serde(default)]
+    pub dashboards: Vec<PlannedPage>,
+    #[serde(default)]
+    pub controls: Vec<PlannedPage>,
+    /// Missing references, once per name, without secret values.
+    #[serde(default)]
+    pub missing_secrets: Vec<String>,
     /// The most the jobs can cost together, one attempt each. Services are not in it.
     pub max_cost: Cu,
     /// Units per hour the services hold while they run. What a service can cost over its
@@ -607,6 +614,25 @@ pub struct Plan {
 pub struct PlannedItem {
     pub name: String,
     pub estimate: Estimate,
+    /// Only services have gateway addresses. An empty list means no address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub urls: Option<Vec<ServiceUrl>>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PlanAction {
+    Create,
+    Replace,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PlannedPage {
+    pub name: String,
+    pub action: PlanAction,
+    /// Only controls have gateway addresses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub urls: Option<Vec<ServiceUrl>>,
 }
 
 /// What applying a manifest created.

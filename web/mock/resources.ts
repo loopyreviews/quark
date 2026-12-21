@@ -26,7 +26,7 @@ import type {
   ServicePatch,
   Volume,
 } from "../src/api/resource-types.ts";
-import { addDashboards } from "./part2.ts";
+import { addDashboards, removeDashboards } from "./part2.ts";
 import { iso, rateOf, type World } from "./world.ts";
 
 const MIN = 60_000;
@@ -72,6 +72,7 @@ interface Store {
   tags: Map<string, ImageTag[]>;
   lastGc: RegistryUsage["last_gc"];
   controls: Control[];
+  controlPipelines: WeakMap<Control, string>;
   integrations: Integration[];
   dashboards: Dashboard[];
   pipelines: Map<string, { name: string; owner: string; created_at: string }>;
@@ -97,7 +98,7 @@ function store(world: World): Store {
 const host = (name: string, owner: string) => `${name}-${owner}`;
 const privateUrl = (name: string, owner: string) => `https://${host(name, owner)}.internal.example.com`;
 
-function urlsOf(spec: ServiceSpec, owner: string): Service["urls"] {
+function urlsOf(spec: ServiceSpec | ControlSpec, owner: string): Service["urls"] {
   const urls = [{ url: privateUrl(spec.name, owner), public: false }];
   if (spec.expose?.public) {
     urls.push({ url: `https://${spec.expose.hostname ?? `${host(spec.name, owner)}.example.com`}`, public: true });
@@ -115,6 +116,7 @@ function seed(world: World): Store {
     tags: new Map(),
     lastGc: undefined,
     controls: [],
+    controlPipelines: new WeakMap(),
     integrations: [],
     dashboards: [],
     pipelines: new Map(),
@@ -580,6 +582,7 @@ function seed(world: World): Store {
       created_at: iso(t - 3 * DAY),
     },
   ];
+  s.controlPipelines.set(s.controls[0], "moons");
 
   // ------------------------------------------------------------------------------- Integrations
   s.integrations = [
@@ -852,7 +855,7 @@ function streamServiceLogs(ctx: ResourceCtx, s: Service) {
 
 // ------------------------------------------------------------------------------------- Manifests
 
-function plan(world: World, st: Store, m: Manifest, owner: User): Plan {
+function plan(world: World, st: Store, m: Manifest, owner: User, replace: boolean): Plan {
   const violations: Violation[] = [];
   const warnings: string[] = [];
   if (!m || typeof m !== "object" || (!m.jobs?.length && !m.services?.length && !m.dashboards?.length && !m.controls?.length)) {
@@ -879,23 +882,43 @@ function plan(world: World, st: Store, m: Manifest, owner: User): Plan {
       }
     });
   });
+  const previous = replace && m.pipeline ? pipelineOf(world, st, owner.username, m.pipeline) : null;
+  const missing = new Set<string>();
+  const checkSecret = (name: string, field: string) => {
+    if (!st.secrets.some((x) => x.owner === owner.username && x.name === name)) {
+      missing.add(name);
+      if (!violations.some((v) => v.field === field)) {
+        violations.push({ field, code: "secret_not_found", message: `You have no secret called ${name}.` });
+      }
+    }
+  };
+  jobs.forEach((j, i) => j.secrets?.forEach((s, k) => checkSecret(s.name, `jobs[${i}].secrets[${k}].name`)));
   const svcNames = new Set<string>();
   (m.services ?? []).forEach((s, i) => {
-    const r = serviceViolations(world, st, { ...s, replicas: s.replicas ?? 1, expose: s.expose ?? {} }, owner);
+    const r = serviceViolations(world, st, { ...s, replicas: s.replicas ?? 1, expose: s.expose ?? {} }, owner, previous?.services.find((x) => x.spec.name === s.name));
     for (const v of [...r.validation, ...r.policy]) {
       violations.push({ ...v, field: v.field ? `services[${i}].${v.field}` : `services[${i}]` });
     }
+    s.secrets?.forEach((ref, k) => checkSecret(ref.name, `services[${i}].secrets[${k}].name`));
+    if (s.expose?.access?.mode === "password") checkSecret(s.expose.access.secret, `services[${i}].expose.access.secret`);
     if (svcNames.has(s.name)) {
       violations.push({ field: `services[${i}].name`, code: "duplicate_name", message: `Two services in the manifest are named "${s.name}".` });
     }
     svcNames.add(s.name);
   });
   (m.dashboards ?? []).forEach((d, i) => {
+    if (st.dashboards.some((x) => x.owner === owner.username && x.spec.name === d.name && !previous?.dashboards.includes(x))) {
+      violations.push({ field: `dashboards[${i}].name`, code: "name_taken", message: `A dashboard named ${d.name} already exists.` });
+    }
     if (!d.charts?.length) {
       violations.push({ field: `dashboards[${i}].charts`, code: "no_charts", message: "A dashboard needs at least one chart." });
     }
   });
   (m.controls ?? []).forEach((c, i) => {
+    if (st.controls.some((x) => x.owner === owner.username && x.spec.name === c.name && !previous?.controls.includes(x))) {
+      violations.push({ field: `controls[${i}].name`, code: "name_taken", message: `A control named ${c.name} already exists.` });
+    }
+    if (c.expose?.access?.mode === "password") checkSecret(c.expose.access.secret, `controls[${i}].expose.access.secret`);
     if (!(c.jobs?.length || c.services?.length)) {
       violations.push({ field: `controls[${i}]`, code: "no_targets", message: "A control needs at least one job or service to act on." });
     }
@@ -903,16 +926,19 @@ function plan(world: World, st: Store, m: Manifest, owner: User): Plan {
       violations.push({ field: `controls[${i}].expose.access`, code: "open_control", message: "A control cannot be open to everyone. Protect it with a password or Quark sign-in." });
     }
   });
-  if (m.pipeline && world.jobs.some((j) => j.owner === owner.username && j.spec.pipeline === m.pipeline && !["succeeded", "failed", "cancelled", "timed_out"].includes(j.state))) {
+  if (!replace && m.pipeline && world.jobs.some((j) => j.owner === owner.username && j.spec.pipeline === m.pipeline && !["succeeded", "failed", "cancelled", "timed_out"].includes(j.state))) {
     warnings.push(`The pipeline ${m.pipeline} still has unfinished work from an earlier apply. Applying again is refused unless you replace it.`);
   }
   // The server fills in gpu: 0 when a spec leaves it out; the estimate needs it.
   const gpu0 = <T extends { resources: ServiceSpec["resources"] }>(x: T): T => ({ ...x, resources: { ...x.resources, gpu: x.resources.gpu ?? 0 } });
   const plannedJobs = jobs.filter((j) => j?.resources).map((j) => ({ name: j.name, estimate: world.estimate(gpu0(j as JobSpec), owner.username) }));
-  const plannedSvcs = (m.services ?? []).filter((s) => s?.resources).map((s) => ({ name: s.name, estimate: serviceEstimate(world, gpu0({ ...s, replicas: s.replicas ?? 1 }), owner, []) }));
+  const plannedSvcs = (m.services ?? []).filter((s) => s?.resources).map((s) => ({ name: s.name, urls: urlsOf(s, owner.username), estimate: serviceEstimate(world, gpu0({ ...s, replicas: s.replicas ?? 1 }), owner, []) }));
   return {
     jobs: plannedJobs,
     services: plannedSvcs,
+    dashboards: (m.dashboards ?? []).map(({ name }) => ({ name, action: previous?.dashboards.some((d) => d.spec.name === name) ? "replace" : "create" })),
+    controls: (m.controls ?? []).map((c) => ({ name: c.name, action: previous?.controls.some((x) => x.spec.name === c.name) ? "replace" : "create", urls: urlsOf(c, owner.username) })),
+    missing_secrets: [...missing].sort(),
     max_cost: round(
       plannedJobs.reduce((a, j) => a + j.estimate.max_cost, 0),
       2,
@@ -968,7 +994,7 @@ function pipelineOf(world: World, st: Store, owner: string, name: string): Pipel
     jobs: [...jobs].sort((a, b) => Date.parse(a.submitted_at) - Date.parse(b.submitted_at)),
     services,
     dashboards: st.dashboards.filter((d) => d.owner === owner && d.spec.target?.pipeline === name),
-    controls: st.controls.filter((c) => c.owner === owner && [...(c.spec.jobs ?? []), ...(c.spec.services ?? [])].some((id) => jobs.some((j) => j.id === id) || services.some((s) => s.id === id))),
+    controls: st.controls.filter((c) => c.owner === owner && st.controlPipelines.get(c) === name),
     cu: { rate: sum("rate"), used: sum("used"), reserved: sum("reserved") },
     created_at: meta?.created_at ?? jobs[0]?.submitted_at ?? services[0]?.created_at,
   };
@@ -1255,8 +1281,8 @@ export async function resourceRoutes(ctx: ResourceCtx): Promise<boolean> {
     if (unknown) {
       throw new Fail("invalid_request", `The request body does not match what this route takes: unknown field \`${unknown}\`, expected one of ${MANIFEST_KEYS.map((k) => `\`${k}\``).join(", ")}.`);
     }
-    const p = plan(world, st, manifest, u);
     const replace = query.get("replace") === "true";
+    const p = plan(world, st, manifest, u, replace);
     if (query.get("dry_run") === "true") {
       send(res, 200, p);
       return true;
@@ -1271,6 +1297,13 @@ export async function resourceRoutes(ctx: ResourceCtx): Promise<boolean> {
       const name = manifest.pipeline;
       const ids = new Map<string, string>();
       if (name && replace) {
+        const old = pipelineOf(world, st, u.username, name);
+        if (old) {
+          st.controls = st.controls.filter((c) => !old.controls.includes(c));
+          st.dashboards = st.dashboards.filter((d) => !old.dashboards.includes(d));
+          removeDashboards(world, old.dashboards);
+          world.services = world.services.filter((s) => !old.services.includes(s));
+        }
         for (const j of world.jobs.filter((x) => x.owner === u.username && x.spec.pipeline === name)) {
           world.cancel(j, u.username);
         }
@@ -1327,9 +1360,10 @@ export async function resourceRoutes(ctx: ResourceCtx): Promise<boolean> {
           id: `c-${randomBytes(4).toString("hex")}`,
           owner: u.username,
           spec: { ...c, jobs: c.jobs?.map((x) => ids.get(x) ?? x), services: c.services?.map((x) => ids.get(x) ?? x) },
-          urls: [{ url: privateUrl(c.name, u.username), public: false }],
+          urls: urlsOf(c, u.username),
           created_at: iso(Date.now()),
         };
+        if (name) st.controlPipelines.set(ctl, name);
         st.controls.push(ctl);
         return ctl;
       });
