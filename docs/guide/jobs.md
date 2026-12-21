@@ -86,9 +86,14 @@ ended, however they ended.
 ```sh
 quark queue                           # what runs, what waits and why, in start order
 quark job get train                   # state, reason, place in the queue, cost so far
-quark job logs train --follow
+quark job logs train --follow         # from its first line to its last, retries included
 quark job wait train --timeout 3h     # exit 0 succeeded, 1 failed, 9 still running
 ```
+
+`--follow` can be asked before the job has started: it waits in the queue with the job, and
+prints the log from its first line. `quark job submit -f train.yaml --follow` does the same in
+one step and exits with the job's outcome. Logs are kept after a job ends, so
+`quark job logs train` reads them later.
 
 When a job waits, its reason says why: `capacity` (no room yet), `quota` (it would pass your
 limit), `behind` (jobs ahead go first), `dependency`, `concurrency`, `held`. When it fails:

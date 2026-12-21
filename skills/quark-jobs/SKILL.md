@@ -104,7 +104,7 @@ example's `python /app/train.py`, use `--arg train` (in a file, `args: [train]`)
 quark job wait JOB --until running --timeout 30m --json   # exit 0 once it runs
 quark job get JOB --json          # .state, .reason, .message, .queue.position, .queue.estimated_start, .cu
 quark queue --json                # .running and .waiting, in start order, each with its reason
-quark job logs JOB --tail 200     # plain text; --follow streams until it ends
+quark job logs JOB --tail 200     # plain text; --follow streams from the first line until it ends, retries included
 quark job events JOB --json       # what happened, oldest first
 quark job wait JOB --timeout 2h --json   # 0 succeeded, 1 failed, 9 still going
 ```

@@ -945,6 +945,121 @@ fn following_logs_stops_when_nobody_reads_them() {
     assert_eq!(fake.requests("GET", &format!("/jobs/{JOB}/logs")).len(), 1);
 }
 
+/// A job that takes a second can be over before its log was ever followed: the followed stream
+/// closes with nothing in it. The log is kept, so it is read once before the outcome is printed.
+#[test]
+fn a_job_over_before_it_was_followed_still_shows_its_log() {
+    let fake = Fake::start();
+    fake.on(
+        "GET",
+        &format!("/jobs/{JOB}/logs"),
+        vec![Reply::text(200, ""), Reply::text(200, "one\ntwo\n")],
+    );
+    fake.ok(
+        "GET",
+        &format!("/jobs/{JOB}"),
+        job(JOB, "train", "succeeded"),
+    );
+    let r = Quark::new(&fake).run(&["job", "logs", JOB, "--follow", "--tail", "50"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.starts_with("one\ntwo\n"), "{}", r.stdout);
+    let asked = fake.requests("GET", &format!("/jobs/{JOB}/logs"));
+    assert_eq!(asked.len(), 2);
+    assert_eq!(asked[0].param("follow").as_deref(), Some("true"));
+    assert_eq!(asked[1].param("follow"), None);
+    assert_eq!(asked[1].param("tail").as_deref(), Some("50"));
+
+    // With its lines already printed, nothing is read a second time.
+    let fake = Fake::start();
+    fake.on(
+        "GET",
+        &format!("/jobs/{JOB}/logs"),
+        vec![Reply::text(200, "one\ntwo\n")],
+    );
+    fake.ok("GET", &format!("/jobs/{JOB}"), job(JOB, "train", "failed"));
+    let r = Quark::new(&fake).run(&["job", "logs", JOB, "--follow"]);
+    assert_eq!(r.code, 1, "{}", r.stderr);
+    assert!(r.stdout.starts_with("one\ntwo\n"), "{}", r.stdout);
+    assert_eq!(r.stdout.matches("one\n").count(), 1, "{}", r.stdout);
+    assert_eq!(fake.requests("GET", &format!("/jobs/{JOB}/logs")).len(), 1);
+}
+
+/// Coming back after a stream closed early asks for new lines only, so nothing is printed
+/// twice. With nothing printed yet there is nothing to repeat, and asking for new lines only
+/// would skip whatever the job wrote in between: the first question is asked again.
+#[test]
+fn coming_back_to_a_log_asks_for_new_lines_only_once_some_were_printed() {
+    let logs = format!("/jobs/{JOB}/logs");
+    let quiet = Fake::start();
+    quiet.on(
+        "GET",
+        &logs,
+        vec![Reply::text(200, ""), Reply::text(200, "one\n")],
+    );
+    quiet.on(
+        "GET",
+        &format!("/jobs/{JOB}"),
+        vec![
+            Reply::ok(job(JOB, "train", "running")),
+            Reply::ok(job(JOB, "train", "succeeded")),
+        ],
+    );
+    let printed = Fake::start();
+    printed.on(
+        "GET",
+        &logs,
+        vec![Reply::text(200, "one\n"), Reply::text(200, "two\n")],
+    );
+    printed.on(
+        "GET",
+        &format!("/jobs/{JOB}"),
+        vec![
+            Reply::ok(job(JOB, "train", "running")),
+            Reply::ok(job(JOB, "train", "succeeded")),
+        ],
+    );
+    let args = ["job", "logs", JOB, "--follow", "--tail", "5"];
+    let (a, b) = std::thread::scope(|s| {
+        let a = s.spawn(|| Quark::new(&quiet).run(&args));
+        let b = s.spawn(|| Quark::new(&printed).run(&args));
+        (a.join().unwrap(), b.join().unwrap())
+    });
+
+    assert_eq!(a.code, 0, "{}", a.stderr);
+    assert!(a.stdout.starts_with("one\n"), "{}", a.stdout);
+    let asked = quiet.requests("GET", &logs);
+    assert_eq!(asked.len(), 2);
+    assert_eq!(asked[1].param("tail").as_deref(), Some("5"));
+    assert_eq!(asked[1].param("follow").as_deref(), Some("true"));
+
+    assert_eq!(b.code, 0, "{}", b.stderr);
+    assert!(b.stdout.starts_with("one\ntwo\n"), "{}", b.stdout);
+    let asked = printed.requests("GET", &logs);
+    assert_eq!(asked.len(), 2);
+    assert_eq!(asked[1].param("tail").as_deref(), Some("0"));
+}
+
+/// `--attempt 1 --follow` on a job that has gone on to its second attempt prints the first and
+/// stops. It used to come back every two seconds until the whole job ended.
+#[test]
+fn following_a_named_attempt_ends_with_that_attempt() {
+    let fake = Fake::start();
+    fake.on(
+        "GET",
+        &format!("/jobs/{JOB}/logs"),
+        vec![Reply::text(200, "try 1\n")],
+    );
+    let mut again = job(JOB, "train", "running");
+    again["attempt"] = json!(2);
+    fake.ok("GET", &format!("/jobs/{JOB}"), again);
+    let r = Quark::new(&fake).run(&["job", "logs", JOB, "--follow", "--attempt", "1"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(r.stdout, "try 1\n");
+    let asked = fake.requests("GET", &format!("/jobs/{JOB}/logs"));
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].param("attempt").as_deref(), Some("1"));
+}
+
 // ---------------------------------------------------------------------------------------------
 // Contexts, sign-in
 // ---------------------------------------------------------------------------------------------

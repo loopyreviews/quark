@@ -265,3 +265,46 @@ async fn service_logs_are_prefixed_by_replica() {
         .await;
     assert_eq!(r.text(), "GET /health\n");
 }
+
+#[tokio::test]
+async fn a_followed_service_log_goes_on_when_its_container_starts_again() {
+    let s = Server::start().await;
+    let ada = s.setup().await;
+    let grace = s.user(&ada, "grace", "member").await;
+    let svc = create(&s, &grace, web("web")).await;
+    let id = svc["id"].as_str().unwrap().to_string();
+    s.settle().await;
+    s.run_pods("grace", &id).await;
+    let pod = format!("{id}-1-0");
+    s.cluster.log("quark-grace", &pod, "GET /\n").unwrap();
+    let mut stream = s
+        .get("/api/v1/services/web/logs?follow=true")
+        .session(&grace)
+        .stream()
+        .await;
+    assert_eq!(stream.status, 200);
+    assert_eq!(
+        stream.read_until("GET /", Duration::from_secs(5)).await,
+        "GET /\n"
+    );
+
+    // The container crashes, and the node starts it again a moment later with a new log.
+    s.cluster.finish("quark-grace", &pod, 1).unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    s.cluster.set_running("quark-grace", &pod).unwrap();
+    s.cluster.log("quark-grace", &pod, "up again\n").unwrap();
+    assert_eq!(
+        stream.read_until("up again", Duration::from_secs(10)).await,
+        "GET /\nup again\n"
+    );
+
+    // The stream ends when the service does.
+    let r = s
+        .req(Method::DELETE, "/api/v1/services/web")
+        .session(&grace)
+        .send()
+        .await;
+    assert!(r.status < 300, "{}", r.text());
+    s.settle().await;
+    assert!(stream.ends_within(Duration::from_secs(10)).await);
+}

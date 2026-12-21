@@ -270,22 +270,29 @@ pub(crate) enum Piped {
 }
 
 /// Copies a text stream (logs) to stdout as it arrives.
-pub(crate) fn pipe_stream(mut resp: reqwest::blocking::Response) -> Result<Piped> {
+pub(crate) fn pipe_stream(resp: reqwest::blocking::Response) -> Result<Piped> {
+    copy_stream(resp).map(|(how, _)| how)
+}
+
+/// [`pipe_stream`], and how many bytes it wrote.
+pub(crate) fn copy_stream(mut resp: reqwest::blocking::Response) -> Result<(Piped, u64)> {
     let mut out = std::io::stdout().lock();
     let mut buf = [0u8; 16 * 1024];
+    let mut written = 0u64;
     loop {
         use std::io::Read;
         match resp.read(&mut buf) {
-            Ok(0) => return Ok(Piped::Ended),
+            Ok(0) => return Ok((Piped::Ended, written)),
             Ok(n) => {
                 if let Err(e) = out.write_all(&buf[..n]).and_then(|()| out.flush()) {
                     if e.kind() == std::io::ErrorKind::BrokenPipe {
-                        return Ok(Piped::Unread);
+                        return Ok((Piped::Unread, written));
                     }
                     return Err(CliError::local(format!("Could not write to stdout: {e}.")));
                 }
+                written += n as u64;
             }
-            Err(_) => return Ok(Piped::Broke),
+            Err(_) => return Ok((Piped::Broke, written)),
         }
     }
 }
