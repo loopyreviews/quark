@@ -98,9 +98,8 @@ impl ErrorCode {
                 exit::USAGE
             }
             ErrorCode::Forbidden | ErrorCode::PolicyDenied => exit::FORBIDDEN,
-            ErrorCode::Unavailable | ErrorCode::Internal | ErrorCode::NotConfigured => {
-                exit::UNAVAILABLE
-            }
+            ErrorCode::Unavailable | ErrorCode::Internal => exit::UNAVAILABLE,
+            ErrorCode::NotConfigured => exit::NOT_CONFIGURED,
             ErrorCode::Unauthenticated | ErrorCode::SetupRequired => exit::UNAUTHENTICATED,
             ErrorCode::NotFound => exit::NOT_FOUND,
             ErrorCode::Conflict => exit::CONFLICT,
@@ -136,6 +135,9 @@ pub mod exit {
     pub const LIMIT: i32 = 8;
     /// A `wait` reached its deadline before the thing finished. Nothing was cancelled.
     pub const TIMEOUT: i32 = 9;
+    /// This server does not offer what was asked for: the part that serves it is switched off.
+    /// Nothing happened and trying again will not help; an admin switches it on.
+    pub const NOT_CONFIGURED: i32 = 10;
     /// Interrupted from the keyboard. Nothing was cancelled.
     pub const INTERRUPTED: i32 = 130;
 }

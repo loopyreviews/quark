@@ -29,3 +29,10 @@ reject_quark_values --set config.QUARK_LISTEN=0.0.0.0:3000
 reject_quark_values --set config.QUARK_LOG_FORMAT=invalid
 # Offline upgrades cannot look up the original key and must fail closed.
 reject_quark_values --is-upgrade
+# Quark writes services and secrets with server-side apply. Without the create verb the first
+# job or service on a real cluster is refused, and nothing short of a real cluster shows it.
+if ! render_quark_chart --show-only templates/rbac.yaml \
+  | grep -A1 'resources: \[services, secrets\]' | grep -q 'verbs: \[create, patch, delete\]'; then
+  echo "The cluster role must let Quark create, patch and delete services and secrets." >&2
+  exit 1
+fi

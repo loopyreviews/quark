@@ -109,7 +109,9 @@ impl Settings {
     }
 }
 
-/// What a client learns before signing in.
+/// What a server says about itself. Anyone may ask, signed in or not: the name, the version, the
+/// setup state, the address and the features are for everyone, while the registry's and the
+/// gateway's addresses are left empty for a caller who is not signed in.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServerInfo {
     /// Always `quark`.
@@ -124,7 +126,8 @@ pub struct ServerInfo {
     pub features: Features,
 }
 
-/// Where images go and where the cluster pulls them from.
+/// Where images go and where the cluster pulls them from. Both hosts are empty for a caller who
+/// is not signed in.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RegistryInfo {
     /// Architectures available to the signed-in caller, for push preflight.
@@ -142,7 +145,7 @@ pub struct RegistryInfo {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GatewayInfo {
     /// The private address pattern, with `{label}` standing for `<service>-<owner>`. Empty when the
-    /// platform has no private gateway address.
+    /// platform has no private gateway address, and for a caller who is not signed in.
     pub private_url: String,
     /// Domains public services can be published on, one per ready integration the caller may use.
     pub public_domains: Vec<String>,
