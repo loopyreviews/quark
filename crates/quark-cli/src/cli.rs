@@ -465,7 +465,8 @@ pub struct ContextAddArgs {
 /// A job waits in the queue (priority, then submission time), starts when there is room and its
 /// owner's compute-unit limits allow, and is charged its rate for as long as it holds its
 /// resources. A job is named by its id (j-...) or by its name; a name that several of your jobs
-/// share is refused with the list of their ids.
+/// share is refused with the list of their ids, unless they are one stage of one pipeline run
+/// several times, where the name is the newest of them.
 #[derive(Args, Debug)]
 #[command(
     after_help = "Examples:\n  quark job submit --name train --image ada/train:1 --cpu 4 --memory 16Gi -- python train.py --epochs 10\n  quark job submit -f train.yaml --priority high --wait\n  quark job list --state active\n  quark job logs train --follow\n  quark job wait j-4kz7n2qf8m --timeout 2h\n  quark job cancel train --yes\n\nSpec fields: quark explain job-spec"

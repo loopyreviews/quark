@@ -403,6 +403,8 @@ Lists: off a terminal, list commands page through everything; --limit N caps the
 
 Names: jobs may be named by id or name. A name several jobs share is refused (exit 2, code
 invalid_request) with one violation per job, code ambiguous_name, giving its id; use an id.
+The exception is a pipeline's stage: jobs of one name in one pipeline are the same stage run
+again, and the name is the newest of them.
 
 Writes: every creating command sends an Idempotency-Key and reuses it on its own retries, so a
 retry never creates twice. Pass --idempotency-key to make a whole command safe to repeat.

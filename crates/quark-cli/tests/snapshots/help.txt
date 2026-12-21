@@ -984,7 +984,8 @@ Submit, watch and change jobs: work that runs to completion.
 A job waits in the queue (priority, then submission time), starts when there is room and its owner's
 compute-unit limits allow, and is charged its rate for as long as it holds its resources. A job is
 named by its id (j-...) or by its name; a name that several of your jobs share is refused with the
-list of their ids.
+list of their ids, unless they are one stage of one pipeline run several times, where the name is
+the newest of them.
 
 Usage: quark job [OPTIONS] <COMMAND>
 

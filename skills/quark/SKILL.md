@@ -72,7 +72,8 @@ quark whoami --json    # .user.username, .user.policy (limits), .usage.week / .m
 | 10 | this server runs without that part (registry, metrics, dashboards, integrations, control pages) | retrying will not help: plan without it and tell the person what is missing |
 
 Destructive commands need `--yes` when no one is at a terminal. A name several jobs share is
-refused (exit 2, `ambiguous_name`): use the id. Full detail: `quark explain exit-codes`,
+refused (exit 2, `ambiguous_name`): use the id. A pipeline's stage that was run again is not
+such a case: its name is the newest job of that stage. Full detail: `quark explain exit-codes`,
 `quark explain output`.
 
 ## Never

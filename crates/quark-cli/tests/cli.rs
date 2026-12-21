@@ -663,6 +663,50 @@ fn a_shared_name_is_refused_with_the_ids() {
 }
 
 #[test]
+fn a_stage_s_name_is_its_newest_job_in_the_pipeline() {
+    // A pipeline that was run again has two jobs of every name. The stage is the newer one.
+    let stage = |id: &str, pipeline: &str, at: &str| {
+        let mut j = job(id, "train", "succeeded");
+        j["spec"]["pipeline"] = json!(pipeline);
+        j["submitted_at"] = json!(at);
+        j
+    };
+    let fake = Fake::start();
+    fake.ok(
+        "GET",
+        "/jobs",
+        page(
+            vec![
+                stage(OTHER, "moons", "2026-01-05T09:00:00Z"),
+                stage(JOB, "moons", "2026-01-05T10:00:00Z"),
+            ],
+            None,
+        ),
+    );
+    fake.ok("GET", &format!("/jobs/{JOB}"), job(JOB, "train", "running"));
+    let r = Quark::new(&fake).run(&["job", "get", "train"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(r.json()["id"], JOB);
+
+    // Two pipelines with a stage of the same name are two different jobs: still a question.
+    let fake = Fake::start();
+    fake.ok(
+        "GET",
+        "/jobs",
+        page(
+            vec![
+                stage(OTHER, "moons", "2026-01-05T09:00:00Z"),
+                stage(JOB, "stars", "2026-01-05T10:00:00Z"),
+            ],
+            None,
+        ),
+    );
+    let r = Quark::new(&fake).run(&["job", "get", "train"]);
+    assert_eq!(r.code, exit::USAGE);
+    assert_eq!(r.error()["violations"].as_array().unwrap().len(), 2);
+}
+
+#[test]
 fn an_unknown_name_is_not_found() {
     let fake = Fake::start();
     fake.ok(

@@ -93,6 +93,11 @@ pub(crate) fn list_limit(ctx: &Ctx, l: &ListArgs) -> Option<usize> {
 
 /// The id of a job named by id or by name. A name that several of the caller's jobs share is
 /// refused with the list of them, because acting on the wrong one cannot be undone.
+///
+/// Within one pipeline a name is a stage, and the newest job of that name holds the stage: the
+/// ones before it were replaced by a retry or by a new apply, which is how the server reads the
+/// pipeline too. Jobs that share a name inside one pipeline are therefore not ambiguous, and a
+/// pipeline that was run again still answers to `quark job logs train`.
 pub(crate) fn resolve_job(client: &Client, reference: &str) -> Result<String> {
     let r = reference.trim();
     if is_id(IdKind::Job, r) {
@@ -114,6 +119,16 @@ pub(crate) fn resolve_job(client: &Client, reference: &str) -> Result<String> {
                 .hint("List your jobs with quark job list, or name the job by its id (j-...)."),
         ),
         [one] => Ok(one.id.clone()),
+        many if many[0].spec.pipeline.is_some()
+            && many
+                .iter()
+                .all(|j| j.spec.pipeline == many[0].spec.pipeline) =>
+        {
+            let newest = many
+                .iter()
+                .max_by(|a, b| (a.submitted_at, &a.id).cmp(&(b.submitted_at, &b.id)));
+            Ok(newest.map(|j| j.id.clone()).unwrap_or_default())
+        }
         many => Err(
             CliError::usage(format!("{} of your jobs are named \"{r}\".", many.len()))
                 .with_violations(
