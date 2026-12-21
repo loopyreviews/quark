@@ -230,15 +230,71 @@ pub(super) async fn inventory(
 }
 
 async fn find(s: &AppState, a: &Auth, key: &str) -> ApiResult<Dashboard> {
-    let mut all = inventory(s, &a.user, a.is_admin()).await?;
-    if let Some(i) = all
-        .iter()
-        .position(|d| d.id == key || (!d.builtin && d.spec.name == key))
-    {
-        return Ok(all.swap_remove(i));
-    }
-    Err(ApiError::not_found(format!("dashboard {key}")).into())
+    let u = &a.user;
+    let missing = || ApiError::not_found(format!("dashboard {key}"));
+    let (spec, at) = match key {
+        "my-work" => (personal_dashboard(&u.username), u.created_at),
+        "platform" if a.is_admin() => (platform_dashboard(), DateTime::UNIX_EPOCH),
+        id if is_id(IdKind::Job, id) => {
+            let j = s
+                .store
+                .job_by_id(id)
+                .await?
+                .filter(|j| j.user_id == u.id)
+                .ok_or_else(missing)?;
+            (job_dashboard(id), j.submitted_at)
+        }
+        id if is_id(IdKind::Service, id) => {
+            let v = s
+                .store
+                .service_by_id(id)
+                .await?
+                .filter(|v| v.user_id == u.id && v.deleted_at.is_none())
+                .ok_or_else(missing)?;
+            (service_dashboard(id), v.created_at)
+        }
+        _ => {
+            if let Some(p) = key.strip_prefix("pipeline:") {
+                let (_, _, at) = s
+                    .store
+                    .pipelines(Some(&u.id))
+                    .await?
+                    .into_iter()
+                    .find(|(_, name, _)| name == p)
+                    .ok_or_else(missing)?;
+                (pipeline_dashboard(&u.username, p), at)
+            } else {
+                let mut d = s.store.dashboard(&u.id, key).await?.ok_or_else(missing)?;
+                links(s, u, &mut d);
+                return Ok(d);
+            }
+        }
+    };
+    Ok(definition(s, u, spec, at, Some(key.to_owned())))
 }
+
+pub(super) async fn owns_uid(s: &AppState, a: &Auth, id: &str) -> ApiResult<bool> {
+    if id.starts_with("b-") {
+        return Ok(uid(&a.user, "my-work") == id
+            || s.store
+                .pipelines(Some(&a.user.id))
+                .await?
+                .iter()
+                .any(|(_, p, _)| uid(&a.user, &format!("pipeline:{p}")) == id));
+    }
+    if ![IdKind::Job, IdKind::Service, IdKind::Dashboard]
+        .iter()
+        .any(|kind| is_id(*kind, id))
+    {
+        return Ok(false);
+    }
+    match find(s, a, id).await {
+        Ok(d) => Ok(d.id == id),
+        Err(e) if e.code() == quark_model::ErrorCode::NotFound => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
 async fn list(State(s): State<AppState>, Reader(a): Reader) -> ApiResult<Json<Vec<Dashboard>>> {
     Ok(Json(inventory(&s, &a.user, a.is_admin()).await?))
 }
@@ -263,6 +319,31 @@ async fn changed(s: &AppState, a: &Auth, id: &str, action: &str) {
         r.wake.notify_one();
     }
 }
+fn policy(s: &AppState, u: &UserRow) -> Option<Violation> {
+    (!s.policy_of(u).manage_dashboards).then(|| {
+        Violation::new(
+            "",
+            "policy_dashboards_not_allowed",
+            "This account cannot manage dashboards. Ask an admin to enable manage_dashboards.",
+        )
+    })
+}
+
+async fn require_management(s: &AppState, a: &Auth) -> ApiResult<()> {
+    if let Some(v) = policy(s, &a.user) {
+        s.audit(
+            &a.actor(),
+            "access.denied",
+            Some("dashboards"),
+            AuditOutcome::Denied,
+            v.message.clone(),
+        )
+        .await;
+        return Err(ApiError::policy(vec![v]).into());
+    }
+    Ok(())
+}
+
 async fn checked(s: &AppState, u: &UserRow, mut spec: DashboardSpec) -> ApiResult<DashboardSpec> {
     let errors = validate(s, u, &mut spec, None).await?;
     if !errors.is_empty() {
@@ -275,6 +356,7 @@ async fn create(
     Writer(a): Writer,
     Body(spec): Body<DashboardSpec>,
 ) -> ApiResult<(StatusCode, Json<Dashboard>)> {
+    require_management(&s, &a).await?;
     let d = definition(
         &s,
         &a.user,
@@ -287,6 +369,7 @@ async fn create(
     Ok((StatusCode::CREATED, Json(d)))
 }
 async fn editable(s: &AppState, a: &Auth, key: &str) -> ApiResult<Dashboard> {
+    require_management(s, a).await?;
     let d = find(s, a, key).await?;
     if d.builtin {
         return Err(ApiError::forbidden("Built-in dashboards are read-only.").into());
@@ -326,6 +409,9 @@ impl ManifestPart for Dashboards {
         "dashboards"
     }
     async fn check(&self, s: &AppState, cx: &ApplyContext<'_>) -> anyhow::Result<Vec<Violation>> {
+        if let Some(v) = policy(s, cx.owner) {
+            return Ok(vec![v.under("dashboards")]);
+        }
         let mut seen = HashSet::new();
         let mut errors = Vec::new();
         for (i, d) in cx.manifest.dashboards.iter().enumerate() {

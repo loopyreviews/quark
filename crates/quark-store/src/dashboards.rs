@@ -10,25 +10,55 @@ use sqlx::{Row, SqliteConnection};
 
 reads! {
     /// Stored definitions without deployment-specific links. Optionally filter by pipeline.
-    fn dashboards(user:&str,pipeline:Option<&str>)->Vec<Dashboard> = list;
+    fn dashboards(user: &str, pipeline: Option<&str>) -> Vec<Dashboard> = list;
+    /// Fetch one stored dashboard by id or name within its owner's account.
+    fn dashboard(user: &str, key: &str) -> Option<Dashboard> = by_key;
     /// Workload ids, pipeline names and creation times for built-in dashboards.
-    fn dashboard_targets(user:&str)->Vec<DashboardTargetRow> = targets;
+    fn dashboard_targets(user: &str) -> Vec<DashboardTargetRow> = targets;
     /// Job and live service counts by owner and state.
-    fn workload_counts()->Vec<(String,String,String,i64)> = counts;
+    fn workload_counts() -> Vec<(String, String, String, i64)> = counts;
     /// Lifetime ledger totals for closed runs by username.
-    fn settled_units()->Vec<(String,f64)> = settled;
+    fn settled_units() -> Vec<(String, f64)> = settled;
     /// Total across attempts and replicas, only for workloads with admitted pods.
-    fn running_units(now:DateTime<Utc>)->Vec<(String,f64)> = running;
+    fn running_units(now: DateTime<Utc>) -> Vec<(String, f64)> = running;
 }
 writes! {
     /// Add a definition. A duplicate name within an account is a conflict.
-    fn insert_dashboard(user:&str,d:&Dashboard,pipeline:Option<&str>)->() = insert;
+    fn insert_dashboard(user: &str, d: &Dashboard, pipeline: Option<&str>) -> () = insert;
     /// Change a definition, preserving its creation time and manifest membership.
-    fn update_dashboard(user:&str,id:&str,spec:&DashboardSpec,now:DateTime<Utc>)->() = update;
+    fn update_dashboard(user: &str, id: &str, spec: &DashboardSpec, now: DateTime<Utc>) -> () = update;
     /// Delete one stored dashboard.
-    fn delete_dashboard(user:&str,id:&str)->() = delete;
+    fn delete_dashboard(user: &str, id: &str) -> () = delete;
     /// Remove just the dashboards created by this pipeline.
-    fn delete_pipeline_dashboards(user:&str,pipeline:&str)->() = remove;
+    fn delete_pipeline_dashboards(user: &str, pipeline: &str) -> () = remove;
+}
+
+fn definition(r: &sqlx::sqlite::SqliteRow) -> Result<Dashboard> {
+    Ok(Dashboard {
+        id: r.try_get(0)?,
+        owner: r.try_get(1)?,
+        spec: from_json("dashboard", r.try_get(2)?)?,
+        builtin: false,
+        url: String::new(),
+        embed_path: String::new(),
+        created_at: dt(r.try_get(3)?)?,
+        updated_at: dt(r.try_get(4)?)?,
+    })
+}
+
+async fn by_key(c: &mut SqliteConnection, user: &str, key: &str) -> Result<Option<Dashboard>> {
+    sqlx::query(
+        "SELECT d.id,u.username,d.spec,d.created_at,d.updated_at FROM dashboards d
+        JOIN users u ON u.id=d.user_id WHERE d.user_id=?1 AND d.builtin=0
+        AND (d.id=?2 OR d.name=?2)",
+    )
+    .bind(user)
+    .bind(key)
+    .fetch_optional(c)
+    .await?
+    .as_ref()
+    .map(definition)
+    .transpose()
 }
 
 async fn list(
@@ -45,21 +75,9 @@ async fn list(
     .bind(pipeline)
     .fetch_all(c)
     .await?;
-    rows.iter()
-        .map(|r| {
-            Ok(Dashboard {
-                id: r.try_get(0)?,
-                owner: r.try_get(1)?,
-                spec: from_json("dashboard", r.try_get(2)?)?,
-                builtin: false,
-                url: String::new(),
-                embed_path: String::new(),
-                created_at: dt(r.try_get(3)?)?,
-                updated_at: dt(r.try_get(4)?)?,
-            })
-        })
-        .collect()
+    rows.iter().map(definition).collect()
 }
+
 async fn insert(
     c: &mut SqliteConnection,
     user: &str,
@@ -87,8 +105,17 @@ async fn update(
     spec: &DashboardSpec,
     now: DateTime<Utc>,
 ) -> Result<()> {
-    let changed=sqlx::query("UPDATE dashboards SET name=?3,spec=?4,updated_at=?5 WHERE id=?1 AND user_id=?2 AND builtin=0")
-    .bind(id).bind(user).bind(&spec.name).bind(to_json(spec)).bind(ms(now)).execute(c).await?;
+    let changed = sqlx::query(
+        "UPDATE dashboards SET name=?3,spec=?4,updated_at=?5
+         WHERE id=?1 AND user_id=?2 AND builtin=0",
+    )
+    .bind(id)
+    .bind(user)
+    .bind(&spec.name)
+    .bind(to_json(spec))
+    .bind(ms(now))
+    .execute(c)
+    .await?;
     if changed.rows_affected() == 0 {
         return Err(StoreError::NotFound("dashboard"));
     }
@@ -124,8 +151,14 @@ pub struct DashboardTargetRow {
     pub created_at: DateTime<Utc>,
 }
 async fn targets(c: &mut SqliteConnection, user: &str) -> Result<Vec<DashboardTargetRow>> {
-    let rows=sqlx::query("SELECT id,pipeline,submitted_at FROM jobs WHERE user_id=?1 UNION ALL
-        SELECT id,pipeline,created_at FROM services WHERE user_id=?1 AND deleted_at IS NULL ORDER BY 3 DESC").bind(user).fetch_all(c).await?;
+    let rows = sqlx::query(
+        "SELECT id,pipeline,submitted_at FROM jobs WHERE user_id=?1 UNION ALL
+         SELECT id,pipeline,created_at FROM services WHERE user_id=?1 AND deleted_at IS NULL
+         ORDER BY 3 DESC",
+    )
+    .bind(user)
+    .fetch_all(c)
+    .await?;
     rows.iter()
         .map(|r| {
             Ok(DashboardTargetRow {
@@ -137,17 +170,26 @@ async fn targets(c: &mut SqliteConnection, user: &str) -> Result<Vec<DashboardTa
         .collect()
 }
 async fn counts(c: &mut SqliteConnection) -> Result<Vec<(String, String, String, i64)>> {
-    Ok(sqlx::query_as("SELECT 'job',u.username,j.state,count(*) FROM jobs j JOIN users u ON j.user_id=u.id GROUP BY j.user_id,j.state
-        UNION ALL SELECT 'service',u.username,s.state,count(*) FROM services s JOIN users u ON s.user_id=u.id
-        WHERE s.deleted_at IS NULL GROUP BY s.user_id,s.state").fetch_all(c).await?)
+    Ok(sqlx::query_as(
+        "SELECT 'job',u.username,j.state,count(*) FROM jobs j JOIN users u ON j.user_id=u.id
+         GROUP BY j.user_id,j.state UNION ALL
+         SELECT 'service',u.username,s.state,count(*) FROM services s JOIN users u ON s.user_id=u.id
+         WHERE s.deleted_at IS NULL GROUP BY s.user_id,s.state",
+    )
+    .fetch_all(c)
+    .await?)
 }
 async fn settled(c: &mut SqliteConnection) -> Result<Vec<(String, f64)>> {
-    Ok(sqlx::query_as("SELECT username,coalesce(units,0.0) FROM users LEFT JOIN settled_cu ON users.id=settled_cu.user_id").fetch_all(c).await?)
+    Ok(sqlx::query_as(
+        "SELECT username,coalesce(units,0.0) FROM users LEFT JOIN settled_cu ON users.id=settled_cu.user_id",
+    ).fetch_all(c).await?)
 }
 async fn running(c: &mut SqliteConnection, now: DateTime<Utc>) -> Result<Vec<(String, f64)>> {
-    Ok(sqlx::query_as("SELECT workload_id,sum(cu_rate * max(0,coalesce(ended_at,?1)-started_at) / 3600000.0)
+    Ok(sqlx::query_as(
+        "SELECT workload_id,sum(cu_rate * max(0,coalesce(ended_at,?1)-started_at) / 3600000.0)
         FROM usage_intervals WHERE workload_id IN (SELECT workload_id FROM pods WHERE ended_at IS NULL)
-        GROUP BY workload_id").bind(ms(now)).fetch_all(c).await?)
+        GROUP BY workload_id",
+    ).bind(ms(now)).fetch_all(c).await?)
 }
 
 #[cfg(test)]

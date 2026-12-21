@@ -336,6 +336,13 @@ async fn definitions_and_manifests() {
     status(u.get(&path), 404).await;
     status(u.post(QUERY).json(&json!({"query":"bad("})), 400).await;
     status(u.post(QUERY).json(&json!({"query":"up"})), 503).await;
+    success(
+        a.request(Method::PATCH, "/api/v1/users/grace")
+            .json(&json!({"overrides":{"manage_dashboards":false}})),
+    )
+    .await;
+    status(u.post(LIST).json(&dashboard()), 403).await;
+    status(u.post("/api/v1/apply").json(&manifest), 403).await;
 }
 
 async fn fixture(req: axum::extract::Request) -> axum::Json<Value> {

@@ -268,7 +268,8 @@ A volume is created the first time a spec mounts a name that does not exist yet,
 
 Use a dashboard id or name, a job or service id, `pipeline:<name>`, `my-work` or
 `platform` (admins only). Built-ins are read-only. A stored dashboard belongs to its
-creator. Manifest dashboards are removed with their pipeline even if their target changes.
+creator. Dashboard writes also require the effective `manage_dashboards` policy.
+Manifest dashboards are removed with their pipeline even if their target changes.
 A target can refer to a job or service by id or by the owner's name for it, or to a
 pipeline by name. A name from the same apply takes precedence. Job and service targets
 are stored as ids, so a later job with the same name does not move a chart.
@@ -305,7 +306,6 @@ name or pipeline. Use `job="nodes"` to select them. For Quark's ledger metrics u
 | `quark_cu_used`, `quark_cu_limit` | Usage including open intervals and configured limits per `quark_owner` and `window` (`week` or `month`). Unlimited windows omit the limit. |
 | `quark_owner_cu_rate`, `quark_node_cu_rate` | Admitted units per hour by `quark_owner` or `node`. |
 | `quark_workload_cu_used` | Gauge for each running workload across all attempts and replicas. Carries the workload labels above. For example, `quark_workload_cu_used{job="quark",quark_id="$job"}`. |
-
 
 Grafana is served under `/grafana/` behind Quark's sign-in. `Dashboard.embed_path` is the path to
 load in a same-origin frame. It is empty when Grafana is disabled. Dashboard definitions

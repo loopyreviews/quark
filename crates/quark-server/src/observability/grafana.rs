@@ -71,10 +71,7 @@ pub(super) async fn proxy(State(s): State<AppState>, req: Request) -> ApiResult<
         .iter()
         .find_map(|prefix| path.strip_prefix(prefix))
         .and_then(|p| p.split('/').next())
-            && !dashboards::inventory(&s, &a.user, false)
-                .await?
-                .iter()
-                .any(|d| dashboards::uid(&a.user, &d.id) == id)
+            && !dashboards::owns_uid(&s, &a, id).await?
         {
             return Err(ApiError::forbidden("This dashboard is outside your folder.").into());
         }
