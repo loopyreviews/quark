@@ -14,7 +14,7 @@ Nothing in the brand is coloured.
 | `quark-lockup.svg` | The star and the wordmark side by side: the main logo. |
 | `favicon.svg` | The small cut of the star on its own, for 16 to 32 px: ink in a light theme, white in a dark one. |
 | `apple-touch-icon.png` | 180 px: the white star on the night colour. The system rounds the corners. |
-| `og.png` | 1200 × 630: the white lockup on the night colour, for link previews. |
+| `og.png` | 1200 × 630: the white lockup on the night colour: the plain link preview, for a place where the render in `renders/social.jpg` is too much. |
 | `tools/wordmark.py` | Regenerates the wordmark from the font file. |
 | `tools/mark.py` | Generates the star, the icon and the favicon from two numbers. |
 | `tools/lockup.py` | Composes the lockup, touch icon and preview image from the wordmark and the star. |
@@ -27,7 +27,7 @@ the text colour of the surface they sit on: white on night, ink on a light groun
 <span style="color: #181d16; background: #f2f2f1"><!-- quark-lockup.svg, inlined --></span>
 <link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
-<meta property="og:image" content="/brand/og.png">
+<meta property="og:image" content="/brand/social.jpg"><!-- renders/social.jpg -->
 ```
 
 Inline those four SVGs, or use them as a CSS mask: an `<img>` cannot inherit `currentColor` and

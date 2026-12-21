@@ -6,7 +6,7 @@ use quark_model::{Expose, Service, ServicePatch, ServiceState, exit};
 use reqwest::Method;
 use serde_json::{Value, json};
 
-use super::{done, list_limit, pipe_stream, poll, show};
+use super::{Piped, done, list_limit, pipe_stream, poll, show};
 use crate::Ctx;
 use crate::cli::{ServiceCreateArgs, ServiceExposeArgs, ServiceSub, ServiceUpdateArgs};
 use crate::client::{Call, Client, idempotency_key, seg};
@@ -51,7 +51,7 @@ pub fn run(ctx: &Ctx, cmd: ServiceSub) -> Result<i32> {
                 .query_opt("replica", a.replica)
                 .flag("timestamps", a.timestamps);
             let resp = c.stream(call)?;
-            if !pipe_stream(resp)? {
+            if pipe_stream(resp)? == Piped::Broke {
                 return Err(CliError::unavailable("The log stream broke off.").hint(
                     "Run the command again; with --follow add --tail 0 to see only new lines.",
                 ));

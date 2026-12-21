@@ -5,7 +5,9 @@ use std::time::Duration;
 use quark_model::{Estimate, Job, JobState, exit, job::reason};
 use serde_json::{Map, Value, json};
 
-use super::{done, job_path, list_limit, pipe_stream, poll, resolve_job, resolve_jobs, show};
+use super::{
+    Piped, done, job_path, list_limit, pipe_stream, poll, resolve_job, resolve_jobs, show,
+};
 use crate::Ctx;
 use crate::cli::{
     EstimateArgs, JobListArgs, JobSub, JobSubmitArgs, JobWaitTarget, QueueArgs, check_job_states,
@@ -320,7 +322,7 @@ fn to_value<T: serde::Serialize>(v: &T) -> Result<Value> {
 /// Prints logs once (no follow).
 fn stream_once(c: &Client, call: Call) -> Result<i32> {
     let resp = c.stream(call)?;
-    if !pipe_stream(resp)? {
+    if pipe_stream(resp)? == Piped::Broke {
         return Err(
             CliError::unavailable("The log stream broke off before it ended.")
                 .hint("Run the command again; --tail limits how much is sent."),
@@ -343,7 +345,13 @@ fn follow_logs(
     loop {
         let resp = c.stream(call.clone());
         let ended_cleanly = match resp {
-            Ok(r) => pipe_stream(r)?,
+            Ok(r) => match pipe_stream(r)? {
+                Piped::Ended => true,
+                Piped::Broke => false,
+                // The reader left, as `head` does after its lines. The job is not ours to
+                // judge any more: stop without waiting for it.
+                Piped::Unread => return Ok(exit::OK),
+            },
             Err(e) if e.exit == exit::UNAVAILABLE => false,
             Err(e) => return Err(e),
         };

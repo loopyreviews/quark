@@ -253,15 +253,43 @@
 
 /* Signed-out pages and the 404: centred on the ground, the lockup above one card. */
 .standalone {
+  display: grid;
+  min-height: 100dvh;
+  background: var(--ground);
+}
+.standalone-main {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 22px;
-  min-height: 100dvh;
+  min-width: 0;
   padding: 32px 16px;
-  background: var(--ground);
+}
+.standalone-art {
+  display: none;
+}
+/* Wide screens split the pages people arrive at: the card on the left, the tile render as a pane
+   on the right, set in from the edge like every other pane. Narrow screens never fetch it. */
+@media (min-width: 960px) {
+  .standalone.has-art {
+    grid-template-columns: 1fr 1fr;
+    padding: 6px;
+  }
+  .standalone.has-art .standalone-art {
+    display: block;
+    border-radius: var(--radius);
+    background: var(--pane) url("../../../brand/renders/tiles-tall-light.jpg") center / cover no-repeat;
+  }
+  :root[data-theme="dark"] .standalone.has-art .standalone-art {
+    background-image: url("../../../brand/renders/tiles-tall-dark.jpg");
+  }
+}
+@media (min-width: 960px) and (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .standalone.has-art .standalone-art {
+    background-image: url("../../../brand/renders/tiles-tall-dark.jpg");
+  }
 }
 .standalone-corner {
   position: absolute;
@@ -297,6 +325,19 @@
   display: flex;
   flex-direction: column;
   gap: 14px;
+}
+/* The one thing to compare with another screen: the code a terminal is showing. */
+.standalone-code {
+  padding: 14px 12px;
+  border-radius: var(--radius-row);
+  background: var(--card);
+  font-family: var(--font-mono);
+  font-variant-ligatures: none;
+  font-size: 22px;
+  line-height: 28px;
+  letter-spacing: 0.12em;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 .standalone-foot {
   color: var(--ink-soft);
