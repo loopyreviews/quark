@@ -252,7 +252,7 @@ async fn create(
         .await;
     state
         .hub
-        .changed("user", Some(&user.id), Some(&user.username));
+        .changed("users", Some(&user.id), Some(&user.username));
     Ok(Json(CreatedUser {
         user: state.user_view(&user),
         invite_url,
@@ -459,7 +459,7 @@ async fn update(
         .await;
     state
         .hub
-        .changed("user", Some(&updated.id), Some(&updated.username));
+        .changed("users", Some(&updated.id), Some(&updated.username));
     Ok(Json(state.user_view(&updated)))
 }
 
@@ -565,7 +565,7 @@ async fn remove(
         .await;
     state
         .hub
-        .changed("user", Some(&target.id), Some(&target.username));
+        .changed("users", Some(&target.id), Some(&target.username));
     // Whatever is left in their namespace goes with it.
     let (cluster, ns) = (
         state.cluster.clone(),

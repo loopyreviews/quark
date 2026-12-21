@@ -29,7 +29,7 @@ async fn admins_hear_everything_members_their_own_and_the_platforms() {
         .send()
         .await;
     let e = admin.next_event(WAIT).await.unwrap();
-    assert_eq!(e["topic"], "user");
+    assert_eq!(e["topic"], "users");
     assert_eq!(e["owner"], "linus");
     assert!(member.next_event(QUIET).await.is_none());
 

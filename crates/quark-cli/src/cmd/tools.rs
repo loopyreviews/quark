@@ -21,27 +21,44 @@ use crate::input::{key_value, parse_document, read_source};
 use crate::output::{Details, Format, Style, Table, paint, print_stdout, to_json};
 use crate::skills::{self, Records, State};
 
+/// The topics of the change stream, as the server names them.
 const TOPICS: &[&str] = &[
-    "job",
-    "service",
-    "node",
+    "jobs",
+    "services",
+    "pipelines",
     "queue",
-    "usage",
-    "user",
-    "image",
-    "dashboard",
-    "integration",
+    "nodes",
+    "users",
+    "images",
+    "registry",
+    "secrets",
+    "volumes",
+    "dashboards",
+    "integrations",
+    "controls",
+    "routes",
     "settings",
 ];
 
+/// The topic `asked` names: one of [`TOPICS`], also when written without its final `s`
+/// (`job` for `jobs`).
+fn topic(asked: &str) -> Option<&'static str> {
+    TOPICS
+        .iter()
+        .find(|t| **t == asked || t.strip_suffix('s') == Some(asked))
+        .copied()
+}
+
 pub fn events(ctx: &Ctx, a: EventsArgs) -> Result<i32> {
+    let mut wanted = Vec::new();
     for t in &a.topic {
-        if !TOPICS.contains(&t.as_str()) {
+        let Some(t) = topic(t) else {
             return Err(CliError::usage(format!(
                 "\"{t}\" is not a topic; use {}.",
                 TOPICS.join(", ")
             )));
-        }
+        };
+        wanted.push(t);
     }
     let c = ctx.authed()?;
     let mut seen: u64 = 0;
@@ -70,7 +87,8 @@ pub fn events(ctx: &Ctx, a: EventsArgs) -> Result<i32> {
                 continue;
             };
             let topic = v["topic"].as_str().unwrap_or("");
-            if !a.topic.is_empty() && !a.topic.iter().any(|t| t == topic) {
+            // `resync` says changes were missed, whatever the topics asked for.
+            if !wanted.is_empty() && topic != "resync" && !wanted.contains(&topic) {
                 continue;
             }
             print_stdout(&format!("{}\n", to_json(&v)))?;

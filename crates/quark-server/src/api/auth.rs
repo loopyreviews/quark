@@ -171,7 +171,7 @@ async fn do_setup(
         .await;
     state
         .hub
-        .changed("user", Some(&user.id), Some(&user.username));
+        .changed("users", Some(&user.id), Some(&user.username));
     let me = me_of(&state, &user, None).await?;
     Ok(with_cookies(cookies, Json(me)))
 }
@@ -480,7 +480,7 @@ async fn accept_invite(
         .await;
     state
         .hub
-        .changed("user", Some(&user.id), Some(&user.username));
+        .changed("users", Some(&user.id), Some(&user.username));
     let me = me_of(&state, &user, None).await?;
     Ok(with_cookies(cookies, Json(me)))
 }

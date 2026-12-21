@@ -2179,9 +2179,10 @@ pub struct AuditArgs {
 /// Each line says what changed ({"topic", "id", "owner"}), not its new state; fetch it again to
 /// see that. Reconnects by itself until interrupted.
 #[derive(Args, Debug)]
-#[command(after_help = "Examples:\n  quark events\n  quark events --topic job --topic service")]
+#[command(after_help = "Examples:\n  quark events\n  quark events --topic jobs --topic services")]
 pub struct EventsArgs {
-    /// Only these topics: job, service, node, queue, usage, user, image, dashboard, integration, settings.
+    /// Only these topics: jobs, services, pipelines, queue, nodes, users, images, registry,
+    /// secrets, volumes, dashboards, integrations, controls, routes, settings.
     #[arg(long, value_name = "TOPIC")]
     pub topic: Vec<String>,
     /// Stop after this many events.

@@ -313,7 +313,7 @@ async fn events(
                 got = l.rx.recv() => match got {
                     Ok(change) => {
                         // A change to the listener's own account may have disabled it.
-                        if change.topic == "user"
+                        if change.topic == "users"
                             && change.owner.as_deref() == Some(l.auth.username())
                             && !crate::auth::still_valid(&l.state, &l.auth).await
                         {

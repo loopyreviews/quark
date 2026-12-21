@@ -7322,8 +7322,8 @@ Options:
           - name:  Ids (or names) only, one per line
 
       --topic <TOPIC>
-          Only these topics: job, service, node, queue, usage, user, image, dashboard, integration,
-          settings
+          Only these topics: jobs, services, pipelines, queue, nodes, users, images, registry,
+          secrets, volumes, dashboards, integrations, controls, routes, settings
 
       --count <N>
           Stop after this many events
@@ -7351,7 +7351,7 @@ Options:
 
 Examples:
   quark events
-  quark events --topic job --topic service
+  quark events --topic jobs --topic services
 
 ===== quark api --help
 Send an authenticated request to any API route and print the answer, like `gh api`.

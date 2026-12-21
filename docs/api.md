@@ -90,7 +90,7 @@ service as the patch would leave it, counted against what it already holds.
 | `GET /info` | none | `ServerInfo` | Version, setup state, address and features for anyone. The registry's hosts, the gateway's private address and the public domains are filled in only for a signed-in caller, so `features.public_services` is `false` for anyone else. The private address is empty while the gateway is off. |
 | `GET /settings` | read | `Settings` | Everyone may read; the weights and limits are not secret |
 | `PUT /settings` | admin | `Settings` | Replaces the whole document |
-| `GET /events` | read | SSE of `Change` | One `data:` line per change; a comment line every 20 s keeps it open. Members only hear about their own things and platform topics. A listener that falls too far behind gets `{"topic":"resync"}`: fetch everything again. The stream ends when the credential stops being valid. |
+| `GET /events` | read | SSE of `Change` | One `data:` line per change; a comment line every 20 s keeps it open. Members only hear about their own things and platform topics. A listener that falls too far behind gets `{"topic":"resync"}`: fetch everything again. The stream ends when the credential stops being valid. `topic` is one of `jobs`, `services`, `pipelines`, `queue`, `nodes`, `users`, `images`, `registry`, `secrets`, `volumes`, `dashboards`, `integrations`, `controls`, `routes`, `settings`. |
 | `GET /audit` | read | `Page<AuditEvent>` | Members see their own actions; admins see all. Filters: `actor`, `action`, `target`, `since`, `until` |
 
 ## Accounts

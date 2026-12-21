@@ -643,7 +643,9 @@ pub struct Pipeline {
 /// carry the new state.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Change {
-    /// `job`, `service`, `node`, `queue`, `usage`, `user`, `image`, `dashboard`, `integration`, `settings`.
+    /// What kind of thing changed: `jobs`, `services`, `pipelines`, `queue`, `nodes`, `users`,
+    /// `images`, `registry`, `secrets`, `volumes`, `dashboards`, `integrations`, `controls`,
+    /// `routes` or `settings`. `resync` means changes were missed: fetch everything again.
     pub topic: String,
     /// The id of the thing that changed, when it is one thing.
     #[serde(default, skip_serializing_if = "Option::is_none")]

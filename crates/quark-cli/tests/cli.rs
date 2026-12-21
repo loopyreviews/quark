@@ -901,6 +901,42 @@ fn followed_logs_stream_as_they_come() {
     );
 }
 
+/// The server names its topics in the plural. A filter written either way hears them, and is
+/// always told when changes were missed.
+#[test]
+fn events_are_filtered_by_the_topics_the_server_sends() {
+    let stream = || {
+        Reply::stream(
+            200,
+            vec![
+                (Duration::ZERO, "data: {\"topic\":\"queue\"}\n\n"),
+                (
+                    Duration::ZERO,
+                    "data: {\"topic\":\"jobs\",\"id\":\"j-4kz7n2qf8m\",\"owner\":\"ada\"}\n\n",
+                ),
+                (Duration::ZERO, "data: {\"topic\":\"resync\"}\n\n"),
+                (Duration::ZERO, "data: {\"topic\":\"services\"}\n\n"),
+            ],
+        )
+    };
+    for asked in ["jobs", "job"] {
+        let fake = Fake::start();
+        fake.on("GET", "/events", vec![stream()]);
+        let r = Quark::new(&fake).run(&["events", "--topic", asked, "--count", "2"]);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        let topics: Vec<Value> = r
+            .stdout
+            .lines()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap()["topic"].clone())
+            .collect();
+        assert_eq!(topics, vec![json!("jobs"), json!("resync")], "{}", r.stdout);
+    }
+    let fake = Fake::start();
+    let r = Quark::new(&fake).run(&["events", "--topic", "usage"]);
+    assert_eq!(r.code, 2, "{}", r.stderr);
+    assert!(r.stderr.contains("is not a topic"), "{}", r.stderr);
+}
+
 /// `quark job logs -f | head -1`: once the reader has its line and leaves, the command stops.
 /// It used to take a closed stdout for the end of the stream, see that the job still ran, and
 /// reconnect every two seconds for as long as the job lived.
