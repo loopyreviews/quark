@@ -240,8 +240,10 @@ A stage that did not succeed takes down the stages that wait for it to: they fai
 pipeline's jobs that failed waiting for it, or still wait for it, are submitted again after it,
 and so on down, each waiting for the job that holds the stage before it now. Stopping a stage
 and starting it again leaves a pipeline that goes on as it would have. A job that also waits for
-another one that did not succeed is left as it is, with an event that says so; so is a job on
-hold, one that was cancelled, and everything after a stage that had succeeded.
+another one that did not succeed is left as it is, with an event that says so. Jobs on hold
+and cancelled jobs stay as they are. What matters is the run named in `after`. Retrying a
+successful run leaves jobs waiting for that run alone, but still brings back jobs that failed
+waiting for an earlier run of the same stage.
 
 In a `Plan`, `max_cost` is the most the jobs can cost together, one attempt each. Services are
 not in it: `service_rate` is what they hold per hour, and each service's own estimate carries
