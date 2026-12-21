@@ -209,6 +209,18 @@ pub trait TrustedPeers: Send + Sync {
     fn trusted(&self, peer: IpAddr) -> bool;
 }
 
+/// Routing by port, for installations without wildcard DNS: each route also holds one port of a
+/// range, the gateway listens on every port of it, and a request on a port is for the route that
+/// holds it, whatever its `Host` says.
+pub trait PortRoutes: Send + Sync {
+    /// The host people use with the ports: the dashboard's.
+    fn host(&self) -> &str;
+    /// The hostname of the route holding `port`. `None` for a port no route holds.
+    fn hostname(&self, port: u16) -> Option<String>;
+    /// The port `hostname` holds, if any.
+    fn port(&self, hostname: &str) -> Option<u16>;
+}
+
 /// Quark's own address, which the gateway answers by handing the request to Quark itself
 /// instead of to a service: one route at the edge then carries the dashboard and the API too.
 #[async_trait]

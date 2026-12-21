@@ -37,8 +37,8 @@ use crate::metrics::{Metrics, RouteLabels};
 use crate::pages::{self, redirect};
 use crate::sign::{Keys, Purpose, nonce, secrets_equal};
 use crate::traits::{
-    Controls, Identity, LookupError, OwnSite, Route, RouteTarget, Routes, Secrets, TrustedPeers,
-    Via,
+    Controls, Identity, LookupError, OwnSite, PortRoutes, Route, RouteTarget, Routes, Secrets,
+    TrustedPeers, Via,
 };
 
 /// The cookie on HTTPS, where the `__Host-` prefix makes browsers insist it is host-only,
@@ -86,6 +86,9 @@ pub struct GatewayConfig {
     pub trusted_peers: Option<Arc<dyn TrustedPeers>>,
     /// Quark's own address, answered by Quark itself. `None` answers only routes.
     pub own_site: Option<Arc<dyn OwnSite>>,
+    /// Routing by port on listeners made with [`Listener::port`]. `None`: such listeners know
+    /// no route.
+    pub port_routes: Option<Arc<dyn PortRoutes>>,
 }
 
 impl std::fmt::Debug for GatewayConfig {
@@ -99,6 +102,7 @@ impl std::fmt::Debug for GatewayConfig {
             .field("forward", &self.forward)
             .field("trusted_peers", &self.trusted_peers.is_some())
             .field("own_site", &self.own_site.is_some())
+            .field("port_routes", &self.port_routes.is_some())
             .finish_non_exhaustive()
     }
 }
@@ -118,6 +122,7 @@ impl GatewayConfig {
             metrics_max_routes: 5000,
             trusted_peers: None,
             own_site: None,
+            port_routes: None,
         }
     }
 }
@@ -143,6 +148,9 @@ pub struct Listener {
     /// Believe `X-Forwarded-Proto`, `X-Forwarded-For` and `CF-Connecting-IP` from the peer:
     /// true behind the tunnel or a TLS-terminating proxy, false when clients connect directly.
     pub trust_forwarded: bool,
+    /// A listener on one port of the port range: its requests are for the route holding the
+    /// port, whatever their `Host` says.
+    pub port: Option<u16>,
 }
 
 impl Listener {
@@ -151,6 +159,7 @@ impl Listener {
         Listener {
             public: false,
             trust_forwarded: false,
+            port: None,
         }
     }
 
@@ -159,6 +168,16 @@ impl Listener {
         Listener {
             public: true,
             trust_forwarded: true,
+            port: None,
+        }
+    }
+
+    /// A private listener on `port` of the port range, reached directly.
+    pub const fn port(port: u16) -> Listener {
+        Listener {
+            public: false,
+            trust_forwarded: false,
+            port: Some(port),
         }
     }
 }
@@ -187,6 +206,8 @@ pub(crate) struct Ctx {
     pub navigation: bool,
     /// A trusted proxy says the visitor reached the edge over plain HTTP.
     pub edge_plain: bool,
+    /// The port of a port-range listener; `host` is then the hostname of the route holding it.
+    pub port: Option<u16>,
 }
 
 impl Ctx {
@@ -443,7 +464,18 @@ impl Gateway {
             .map(str::to_string)
             .or_else(|| req.uri().authority().map(|a| a.to_string()))
             .unwrap_or_default();
-        let host = normalize_host(&authority);
+        // On a port of the range the port names the route; `authority` stays what the client
+        // used, for addresses back to it. A port no route holds gets a name no route has.
+        let host = match conn.listener.port {
+            Some(p) => self
+                .inner
+                .cfg
+                .port_routes
+                .as_ref()
+                .and_then(|r| r.hostname(p))
+                .unwrap_or_else(|| format!("port-{p}.unassigned.invalid")),
+            None => normalize_host(&authority),
+        };
         let peer_ip = conn.peer.ip().to_canonical();
         // Any pod in the cluster can reach the listener and write these headers, so they are
         // believed only from the peers the server vouches for.
@@ -510,6 +542,7 @@ impl Gateway {
             wants_json,
             navigation,
             edge_plain,
+            port: conn.listener.port,
         }
     }
 
@@ -730,11 +763,14 @@ impl Gateway {
     // Access
     // -----------------------------------------------------------------------------------------
 
-    fn cookie_name(ctx: &Ctx) -> &'static str {
-        if ctx.scheme == "https" {
-            COOKIE_SECURE
-        } else {
-            COOKIE_PLAIN
+    /// The sign-in cookie's name. Browsers do not keep cookies apart by port, so on a port of
+    /// the range each route's cookie has a name of its own and one route's never reaches
+    /// another's.
+    fn cookie_name(ctx: &Ctx) -> String {
+        match ctx.port {
+            Some(p) => format!("{COOKIE_PLAIN}_{p}"),
+            None if ctx.scheme == "https" => COOKIE_SECURE.to_string(),
+            None => COOKIE_PLAIN.to_string(),
         }
     }
 
@@ -760,7 +796,11 @@ impl Gateway {
                 let Some((name, value)) = pair.trim().split_once('=') else {
                     continue;
                 };
-                if name != COOKIE_SECURE && name != COOKIE_PLAIN {
+                let ours = match ctx.port {
+                    Some(_) => name == Self::cookie_name(ctx),
+                    None => name == COOKIE_SECURE || name == COOKIE_PLAIN,
+                };
+                if !ours {
                     continue;
                 }
                 if let Some(s) = self.inner.keys.verify::<Session>(Purpose::Session, value)
@@ -1084,7 +1124,11 @@ impl Gateway {
 
     fn logout(&self, ctx: &Ctx, route: &Route) -> Response<GatewayBody> {
         let mut r = pages::signed_out(&route.name).into_response(ctx.wants_json);
-        for name in [COOKIE_SECURE, COOKIE_PLAIN] {
+        let names = match ctx.port {
+            Some(_) => vec![Self::cookie_name(ctx)],
+            None => vec![COOKIE_SECURE.to_string(), COOKIE_PLAIN.to_string()],
+        };
+        for name in names {
             let secure = if name == COOKIE_SECURE {
                 "; Secure"
             } else {
@@ -1124,14 +1168,30 @@ impl Gateway {
         if !well_formed {
             return pages::bad_return().into_response(false);
         }
-        let host = normalize_host(target.host_str().unwrap_or(""));
+        let mut host = normalize_host(target.host_str().unwrap_or(""));
+        // Back to a port of the range: the route is the one holding that port, reached on the
+        // dashboard's host over plain HTTP.
+        let by_port = match (&self.inner.cfg.port_routes, target.port()) {
+            (Some(ports), Some(p)) if host == normalize_host(ports.host()) => {
+                match ports.hostname(p) {
+                    Some(h) => Some((h, p)),
+                    None => return pages::bad_return().into_response(false),
+                }
+            }
+            _ => None,
+        };
+        if let Some((h, _)) = &by_port {
+            host = h.clone();
+        }
         let route = match self.inner.routes.resolve(&host).await {
             Ok(Some(r)) if matches!(r.access, Access::Quark { .. }) => r,
             Ok(_) => return pages::bad_return().into_response(false),
             Err(_) => return pages::unavailable().into_response(false),
         };
         let port = target.port_or_known_default().unwrap_or(0);
-        let origin_ok = if route.published {
+        let origin_ok = if by_port.is_some() {
+            target.scheme() == "http" && !route.published
+        } else if route.published {
             target.scheme() == "https" && port == 443
         } else {
             match &self.inner.private_origin {
@@ -1174,9 +1234,11 @@ impl Gateway {
             n: nonce(),
         };
         let token = self.inner.keys.sign(Purpose::Grant, &grant);
-        let authority = match target.port() {
-            Some(p) => format!("{}:{p}", grant.h),
-            None => grant.h.clone(),
+        let authority = match (&by_port, target.port()) {
+            // The grant names the route; the browser goes back where it came from.
+            (Some(_), Some(p)) => format!("{}:{p}", target.host_str().unwrap_or_default()),
+            (None, Some(p)) => format!("{}:{p}", grant.h),
+            (_, None) => grant.h.clone(),
         };
         redirect(
             StatusCode::FOUND,
