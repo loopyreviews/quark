@@ -568,17 +568,14 @@ impl Config {
     pub fn for_tests(data_dir: &Path, setup_token: &str) -> Config {
         let args = Args::parse_from([
             "quark-server",
-            "--data-dir",
-            &data_dir.display().to_string(),
-            "--listen",
-            "127.0.0.1:0",
-            "--cluster",
-            "fake",
-            "--master-key",
+            // Each value is joined to its flag: a random token or a path may begin with a dash,
+            // and on its own such a value is read as a flag nobody knows.
+            &format!("--data-dir={}", data_dir.display()),
+            "--listen=127.0.0.1:0",
+            "--cluster=fake",
             // 32 bytes of 0x2a.
-            "KioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKio=",
-            "--setup-token",
-            setup_token,
+            "--master-key=KioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKio=",
+            &format!("--setup-token={setup_token}"),
         ]);
         match Config::from_args(args) {
             Ok(c) => c,
@@ -768,6 +765,20 @@ mod tests {
         let mut args = vec!["quark-server", "--master-key", KEY];
         args.extend_from_slice(extra);
         Config::from_args(Args::try_parse_from(args).unwrap())
+    }
+
+    #[test]
+    fn the_test_configuration_takes_values_that_begin_with_a_dash() {
+        // Random tokens come from an alphabet that has a dash in it, so one in sixty-four begins
+        // with one. Passed as a word of its own it was read as a flag, and the refusal ended the
+        // whole test run it happened in.
+        let c = Config::for_tests(Path::new("-data"), "-Qz9_0123456789abcdefghij");
+        assert_eq!(
+            c.setup_token.as_ref().map(Secret::expose),
+            Some("-Qz9_0123456789abcdefghij")
+        );
+        assert_eq!(c.data_dir, PathBuf::from("-data"));
+        assert_eq!(c.cluster, ClusterMode::Fake);
     }
 
     #[test]
