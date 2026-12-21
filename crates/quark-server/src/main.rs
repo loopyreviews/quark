@@ -15,7 +15,11 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
     };
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    // kube-client warns on every 404 it cannot parse, and a cluster without the metrics API
+    // answers 404 to the nodes controller's every pass; Quark already treats that as "no live
+    // metrics", so the default keeps the client's own warnings out.
+    let filter = EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| EnvFilter::new("info,kube_client::client=error"));
     match config.log_format {
         // Colour only for a person at a terminal; logs collected from a pipe stay plain text.
         LogFormat::Text => tracing_subscriber::fmt()
