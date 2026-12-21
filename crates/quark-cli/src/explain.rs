@@ -178,15 +178,15 @@ A service is long-running HTTP behind Quark's gateway. Flags, a file (-f), or bo
                                      permission). Otherwise it is temporary:
   ttl                   --ttl        How long a temporary service lives (default 1h). It is
                                      deleted when the time is up; `service extend` adds time.
-  expose.public         --public     Also publish on a public hostname via a Cloudflare
-                                     integration (needs public_services).
-  expose.hostname       --hostname   A full hostname in an integration's zone.
+  expose.public         --public     Also publish on a public hostname under an
+                                     integration's domain (needs public_services).
+  expose.hostname       --hostname   A full hostname under an integration's domain.
   expose.access         --access     Who gets in; see below.
   health.path           --health-path  Ready when it answers 2xx or 3xx.
   metrics, volumes, node, pool, labels: as for jobs.
 
 Addresses: every service has a private URL on Quark's gateway, reachable wherever the gateway
-is. --public also publishes it on <name>-<you>.<domain> through a Cloudflare integration
+is. --public also publishes it on <name>-<you>.<domain> under an integration's domain
 (quark integration list); it needs the public_services permission (quark whoami).
 
 Access (expose.access in a file):

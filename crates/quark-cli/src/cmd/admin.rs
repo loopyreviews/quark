@@ -7,8 +7,8 @@ use serde_json::{Map, Value, json};
 use super::{done, list_limit, show};
 use crate::Ctx;
 use crate::cli::{
-    AuditArgs, CloudflareSub, IntegrationSub, NodeSub, PolicySetArgs, PolicySub, SettingsSub,
-    UsageArgs, UsageGroupArg, UserSub,
+    AuditArgs, CloudflareSub, DomainSub, IntegrationSub, NodeSub, PolicySetArgs, PolicySub,
+    SettingsSub, UsageArgs, UsageGroupArg, UserSub,
 };
 use crate::client::{Call, idempotency_key, seg};
 use crate::error::{CliError, Result};
@@ -32,12 +32,17 @@ pub fn integration(ctx: &Ctx, cmd: IntegrationSub) -> Result<i32> {
             show(ctx, &v, render::integration)?;
             let status = v["status"].as_str().unwrap_or("");
             if status == "error" {
+                let hint = if v["kind"].as_str() == Some("domain") {
+                    "Check that a wildcard for the domain leads to Quark's public gateway and that the tunnel's connector is up."
+                } else {
+                    "Check the token's permissions (Tunnel edit for the account, DNS edit for the zone) and the zone name."
+                };
                 return Err(CliError::workload_failed(format!(
                     "The integration {} does not work: {}",
                     a.id,
                     v["message"].as_str().unwrap_or("no reason given")
                 ))
-                .hint("Check the token's permissions (Tunnel edit for the account, DNS edit for the zone) and the zone name."));
+                .hint(hint));
             }
             Ok(exit::OK)
         }
@@ -46,7 +51,7 @@ pub fn integration(ctx: &Ctx, cmd: IntegrationSub) -> Result<i32> {
                 &ctx.out,
                 a.yes.yes,
                 &format!(
-                    "Remove integration {}, its tunnel and its DNS records?",
+                    "Remove integration {}? A tunnel and DNS records Quark made for it are removed too.",
                     a.id
                 ),
             )?;
@@ -78,6 +83,37 @@ pub fn integration(ctx: &Ctx, cmd: IntegrationSub) -> Result<i32> {
                 .json(body)
                 .key(Some(key))
                 .action(format!("connect the Cloudflare zone {}", a.zone));
+            show(ctx, &c.send(call)?, render::integration)
+        }
+        IntegrationSub::Domain(d) => {
+            let DomainSub::Add(a) = d.command;
+            let token = match read_secret_from(
+                a.tunnel_token_file.as_deref(),
+                a.tunnel_token_env.as_deref(),
+                false,
+            )? {
+                Some(t) => Some(t),
+                None if a.tunnel_token_stdin => {
+                    Some(read_secret_stdin(&ctx.out, "tunnel token", false)?)
+                }
+                None => None,
+            };
+            let mut body = json!({"name": a.name, "domain": a.domain});
+            if let Some(t) = token {
+                let t = t.trim();
+                if t.is_empty() {
+                    return Err(CliError::usage("The tunnel token is empty.").hint(
+                        "Give it with --tunnel-token-file, --tunnel-token-env or --tunnel-token-stdin, or leave all three out when the tunnel's connector runs elsewhere.",
+                    ));
+                }
+                body["tunnel_token"] = json!(t);
+            }
+            let key = idempotency_key(a.write.idempotency_key.as_deref())?;
+            let call = Call::post("/integrations/domain")
+                .query_opt("scope", a.platform.then_some("platform"))
+                .json(body)
+                .key(Some(key))
+                .action(format!("publish under the domain {}", a.domain));
             show(ctx, &c.send(call)?, render::integration)
         }
     }

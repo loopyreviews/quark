@@ -78,20 +78,29 @@ quark usage --users --json
 quark usage --nodes --json
 ```
 
-## Cloudflare, for public services
+## Domains, for public services
 
-Public hostnames go out through a Cloudflare tunnel Quark manages. The API token needs
-**Account > Cloudflare Tunnel > Edit** on the account and **Zone > DNS > Edit** on the zone,
-and nothing more. It goes in through a file or stdin, never the command line:
+A public service gets `<service>-<owner>.<domain>` under a connected domain
+(`quark integration list --json`). Connect one in either way; a token goes in through a file or
+stdin, never the command line:
 
 ```sh
+# Quark keeps a Cloudflare tunnel, its routes and its DNS records. The API token needs
+# Account > Cloudflare Tunnel > Edit, Zone > DNS > Edit and Zone > Zone > Read, nothing more.
 quark integration cloudflare add --name main --account-id 0123abcd --zone example.com \
     --domain apps.example.com --platform --token-file ./cf.token --json
+
+# The route was made outside Quark: a wildcard for the domain already leads to Quark's public
+# gateway. With the tunnel's token Quark runs the tunnel's connector; leave it out otherwise.
+quark integration domain add --name main --domain apps.example.com --platform \
+    --tunnel-token-file ./tunnel.token --json
+
 quark integration check int-4kz7n2qf8m --json            # exit 1 with the reason if it does not work
 ```
 
 `--platform` makes it available to everyone; members also need the `public_services`
-permission to publish. Delete the token file after adding it.
+permission to publish. Delete the token file after adding it. Never make or change DNS records
+or tunnels yourself unless the person asked for exactly that.
 
 ## Audit and the registry
 

@@ -336,7 +336,8 @@ pub enum IntegrationStatus {
     /// The tunnel is being created or its connector has not come up yet.
     Pending,
     Ready,
-    /// The token was refused, the zone was not found, or the connector is down. `message` says which.
+    /// The token was refused, the zone was not found, the connector is down, or the domain does
+    /// not lead to this Quark. `message` says which.
     Error,
 }
 
@@ -370,22 +371,62 @@ impl std::fmt::Debug for CloudflareSetup {
     }
 }
 
+/// Declares a domain whose every name already reaches Quark's public gateway by a route made
+/// outside Quark: a tunnel whose routes and DNS records somebody else keeps, or any proxy in
+/// front of the gateway. Quark publishes services on hostnames under it and changes nothing
+/// outside the cluster.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DomainSetup {
+    /// A name for people, unique per owner.
+    pub name: String,
+    /// The domain services are published under. A service `demo` of `ada` becomes
+    /// `demo-ada.<domain>`, so a wildcard for the domain must lead to the gateway.
+    pub domain: String,
+    /// The token of the Cloudflare tunnel that carries the domain. With it Quark runs the
+    /// tunnel's connector; without it, whoever made the route keeps it connected. Stored
+    /// encrypted; never returned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tunnel_token: Option<String>,
+}
+
+impl std::fmt::Debug for DomainSetup {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DomainSetup")
+            .field("name", &self.name)
+            .field("domain", &self.domain)
+            .field(
+                "tunnel_token",
+                &self.tunnel_token.as_ref().map(|_| "<redacted>"),
+            )
+            .finish()
+    }
+}
+
 /// An integration as the API returns it. Never carries credentials.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Integration {
     pub id: String,
-    /// Always `cloudflare` for now.
+    /// `cloudflare`: Quark keeps a tunnel, its routes and its DNS records with an API token.
+    /// `domain`: the route to the gateway was made outside Quark.
     pub kind: String,
     pub scope: IntegrationScope,
     /// The owner's username for a user's integration.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<String>,
     pub name: String,
-    pub account_id: String,
-    pub zone: String,
+    /// The Cloudflare account of a `cloudflare` integration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account_id: Option<String>,
+    /// The Cloudflare zone of a `cloudflare` integration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zone: Option<String>,
     pub domain: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tunnel_id: Option<String>,
+    /// Whether Quark runs the tunnel's connector for it.
+    #[serde(default)]
+    pub connector: bool,
     pub status: IntegrationStatus,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
@@ -724,6 +765,32 @@ controls:
             api_token: "cf-secret".into(),
         };
         assert!(!format!("{c:?}").contains("cf-secret"));
+        let d = DomainSetup {
+            name: "main".into(),
+            domain: "apps.example.com".into(),
+            tunnel_token: Some("tunnel-secret".into()),
+        };
+        let printed = format!("{d:?}");
+        assert!(!printed.contains("tunnel-secret"));
+        assert!(printed.contains("apps.example.com"));
+    }
+
+    #[test]
+    fn an_integration_made_outside_quark_has_no_account_or_zone() {
+        let v = serde_json::json!({
+            "id": "int-4kz7n2qf8m", "kind": "domain", "scope": "platform", "name": "main",
+            "domain": "apps.example.com", "status": "ready", "hostnames": 0,
+            "created_at": "2026-01-01T00:00:00Z",
+        });
+        let i: Integration = serde_json::from_value(v.clone()).unwrap();
+        assert_eq!((i.account_id, i.zone, i.connector), (None, None, false));
+        let i: Integration = serde_json::from_value(v).unwrap();
+        assert_eq!(serde_json::to_value(&i).unwrap().get("account_id"), None);
+        let setup: DomainSetup = serde_json::from_value(
+            serde_json::json!({"name": "main", "domain": "apps.example.com"}),
+        )
+        .unwrap();
+        assert!(setup.tunnel_token.is_none());
     }
 
     #[test]

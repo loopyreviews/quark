@@ -174,9 +174,9 @@ A temporary service (the default) has a `ttl` and is removed when it runs out; `
 `ServicePatch` adds time, up to the policy's `max_temporary_ttl` from now. A persistent service
 (`persistent: true`) needs the `persistent_services` permission and runs until it is stopped.
 
-Every service gets a private URL on the gateway. `expose.public: true` also publishes it through a
-Cloudflare tunnel on `<service>-<owner>.<domain>`, or on `expose.hostname` under a domain of an
-integration the owner may use. `expose.access` decides who gets in: `quark` (signed-in Quark users,
+Every service gets a private URL on the gateway. `expose.public: true` also publishes it on
+`<service>-<owner>.<domain>`, or on `expose.hostname`, under the domain of an integration the
+owner may use. `expose.access` decides who gets in: `quark` (signed-in Quark users,
 optionally a list), `password` (a password kept in one of the owner's secrets) or `open`. `open`
 needs the `public_services` permission.
 
@@ -275,13 +275,23 @@ load in a frame.
 |---|---|---|---|
 | `GET /integrations` | read | | `[Integration]`: the platform's and the caller's |
 | `POST /integrations/cloudflare` | write | `CloudflareSetup` | 201 `Integration`. `?scope=platform` needs admin; a user's own needs the `own_integrations` permission. |
+| `POST /integrations/domain` | write | `DomainSetup` | 201 `Integration`. The same rule for `scope`. |
 | `GET /integrations/{id}` | read | | `Integration` |
-| `POST /integrations/{id}/check` | write | | `Integration`, after testing the token, the zone and the tunnel |
-| `DELETE /integrations/{id}` | write | | 204. Removes the tunnel and its DNS records. Refused while services are published through it. |
+| `POST /integrations/{id}/check` | write | | `Integration`, after testing it again |
+| `DELETE /integrations/{id}` | write | | 204. Removes the tunnel and the DNS records Quark made for it. Refused while services are published through it. |
 | `GET /controls` | read | | `[Control]` |
 | `POST /controls` | write | `ControlSpec` | 201 `Control` |
 | `GET /controls/{control}` | read | | `Control` |
 | `DELETE /controls/{control}` | write | | 204 |
+
+An integration is a domain services can be published under, and comes in two kinds. With
+`cloudflare`, Quark holds an API token for a Cloudflare zone and keeps a tunnel, its routes and its
+DNS records itself. With `domain`, the route was made outside Quark: every name under the domain
+already reaches the public gateway, through a tunnel somebody else keeps or through any proxy, and
+Quark only hands out hostnames under it. Given that tunnel's token (`tunnel_token`), Quark also
+runs the tunnel's connector. `check` tests the token, the zone and the tunnel of a `cloudflare`
+integration; for both kinds it then asks for a name under the domain and expects this Quark's
+gateway to answer. A domain may not overlap the domain of another integration.
 
 A control is a small page, served by the gateway on its own hostname, with buttons that start,
 stop or restart chosen jobs and services and show their state and logs. It is always behind

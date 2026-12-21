@@ -886,7 +886,7 @@ pub struct ServiceSpecArgs {
     /// How long a temporary service lives, like 2h. Default: the platform's (1h).
     #[arg(long, value_name = "DURATION")]
     pub ttl: Option<DurationSecs>,
-    /// Also publish it on a public hostname through a Cloudflare integration.
+    /// Also publish it on a public hostname under an integration's domain.
     #[arg(long)]
     pub public: bool,
     /// The public hostname to use instead of <name>-<you>.<domain>.
@@ -1658,7 +1658,7 @@ pub struct ControlCreateArgs {
     /// With --access password: the secret that holds the password.
     #[arg(long, value_name = "SECRET")]
     pub password_secret: Option<String>,
-    /// Also publish it on a public hostname through a Cloudflare integration.
+    /// Also publish it on a public hostname under an integration's domain.
     #[arg(long)]
     pub public: bool,
     /// The public hostname to use instead of the default.
@@ -1688,10 +1688,10 @@ pub struct ControlDeleteArgs {
 // Integrations, nodes, capacity, usage
 // ---------------------------------------------------------------------------------------------
 
-/// Connect Cloudflare zones so services can be published on public hostnames.
+/// Connect domains so services can be published on public hostnames.
 #[derive(Args, Debug)]
 #[command(
-    after_help = "Examples:\n  quark integration cloudflare add --name main --account-id 0123abcd --zone example.com --token-file cf.token\n  quark integration list\n  quark integration check int-4kz7n2qf8m\n  quark integration remove int-4kz7n2qf8m --yes"
+    after_help = "Examples:\n  quark integration cloudflare add --name main --account-id 0123abcd --zone example.com --token-file cf.token\n  quark integration domain add --name main --domain apps.example.com --tunnel-token-file tunnel.token --platform\n  quark integration list\n  quark integration check int-4kz7n2qf8m\n  quark integration remove int-4kz7n2qf8m --yes"
 )]
 pub struct IntegrationCmd {
     #[command(subcommand)]
@@ -1703,12 +1703,13 @@ pub enum IntegrationSub {
     #[command(visible_alias = "ls")]
     List,
     Get(IntegrationRefArg),
-    /// Test the token, the zone and the tunnel again.
+    /// Test it again: the token, the zone and the tunnel, or that the domain leads to Quark.
     Check(IntegrationRefArg),
-    /// Remove an integration, its tunnel and its DNS records.
+    /// Remove an integration. A tunnel and DNS records Quark made for it go with it.
     #[command(visible_alias = "rm")]
     Remove(IntegrationRemoveArgs),
     Cloudflare(CloudflareCmd),
+    Domain(DomainCmd),
 }
 
 #[derive(Args, Debug)]
@@ -1737,8 +1738,9 @@ pub enum CloudflareSub {
 
 /// Connect a Cloudflare zone. The API token is read from stdin, a file or a variable.
 ///
-/// The token needs Cloudflare Tunnel edit for the account and DNS edit for the zone. It is
-/// stored encrypted and never returned.
+/// The token needs Cloudflare Tunnel edit for the account, and DNS edit and Zone read for the
+/// zone. It is stored encrypted and never returned. Quark makes the tunnel, its routes and its
+/// DNS records, and runs the tunnel's connector.
 #[derive(Args, Debug)]
 #[command(
     after_help = "Examples:\n  quark integration cloudflare add --name main --account-id 0123abcd --zone example.com --token-file cf.token\n  printf '%s' \"$CF_TOKEN\" | quark integration cloudflare add --name main --account-id 0123abcd --zone example.com --domain apps.example.com --platform"
@@ -1765,6 +1767,51 @@ pub struct CloudflareAddArgs {
     /// An environment variable holding the API token.
     #[arg(long, value_name = "VAR")]
     pub token_env: Option<String>,
+    #[command(flatten)]
+    pub write: WriteArgs,
+}
+
+/// Domains whose route to Quark is made outside it.
+#[derive(Args, Debug)]
+pub struct DomainCmd {
+    #[command(subcommand)]
+    pub command: DomainSub,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum DomainSub {
+    Add(DomainAddArgs),
+}
+
+/// Publish services under a domain that already leads to Quark's public gateway.
+///
+/// For a tunnel, or any proxy, whose routes and DNS records are kept outside Quark: a wildcard
+/// for the domain must lead to the gateway, and Quark changes nothing outside the cluster. Given
+/// the tunnel's token, Quark runs the tunnel's connector itself. The token is stored encrypted
+/// and never returned.
+#[derive(Args, Debug)]
+#[command(
+    after_help = "Examples:\n  quark integration domain add --name main --domain apps.example.com --platform\n  quark integration domain add --name main --domain apps.example.com --tunnel-token-file tunnel.token --platform\n  printf '%s' \"$TUNNEL_TOKEN\" | quark integration domain add --name mine --domain ada.example.com --tunnel-token-stdin"
+)]
+pub struct DomainAddArgs {
+    /// What to call the integration.
+    #[arg(long)]
+    pub name: String,
+    /// The domain to publish under, like apps.example.com.
+    #[arg(long)]
+    pub domain: String,
+    /// For every user (admins). Default: your own.
+    #[arg(long)]
+    pub platform: bool,
+    /// A file holding the tunnel's token, for Quark to run the tunnel's connector.
+    #[arg(long, value_name = "PATH", conflicts_with_all = ["tunnel_token_env", "tunnel_token_stdin"])]
+    pub tunnel_token_file: Option<PathBuf>,
+    /// An environment variable holding the tunnel's token.
+    #[arg(long, value_name = "VAR", conflicts_with = "tunnel_token_stdin")]
+    pub tunnel_token_env: Option<String>,
+    /// Read the tunnel's token from stdin.
+    #[arg(long)]
+    pub tunnel_token_stdin: bool,
     #[command(flatten)]
     pub write: WriteArgs,
 }
