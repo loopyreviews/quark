@@ -99,7 +99,7 @@ impl ScrapeConfig<'_> {
         let account = "/var/run/secrets/kubernetes.io/serviceaccount";
         let node_auth = json!({"credentials_file": format!("{account}/token")});
         let tls = json!({"ca_file":format!("{account}/ca.crt")});
-        let mut value = json!({
+        let value = json!({
             "global":{"scrape_interval":format!("{}s",self.interval),"scrape_timeout":format!("{timeout}s")},
             "scrape_configs":[
                 {"job_name":"quark","static_configs":targets,"authorization":auth},
@@ -120,34 +120,37 @@ impl ScrapeConfig<'_> {
                     {"target_label":"__address__","replacement":"kubernetes.default.svc:443"},
                     {"source_labels":["__meta_kubernetes_node_name"],"target_label":"__metrics_path__",
                      "replacement":"/api/v1/nodes/$1/proxy/metrics/resource"}],
-                 "metric_relabel_configs":[
-                    {"action":"labeldrop","regex":"quark_.*"},
-                    {"source_labels":["namespace","pod"],"action":"keep","regex":"quark-[a-z][a-z0-9-]*;[js]-[a-z0-9]{10}-[0-9]+-[0-9]+"},
-                    {"source_labels":["namespace"],"regex":"quark-(.+)","target_label":"quark_owner"},
-                    {"source_labels":["pod"],"regex":"([js]-[a-z0-9]{10})-.*","target_label":"quark_id"},
-                    {"source_labels":["pod"],"regex":"j-.*","target_label":"quark_kind","replacement":"job"},
-                    {"source_labels":["pod"],"regex":"s-.*","target_label":"quark_kind","replacement":"service"}
-                 ]}
+                 "metric_relabel_configs":node_rules(workloads)}
             ]
         });
-        if let Some(rules) = value["scrape_configs"][3]["metric_relabel_configs"].as_array_mut() {
-            for w in workloads {
-                let identity = regex::escape(&format!("{};{}", w.owner, w.id));
-                for (label, replacement) in [
-                    ("quark_name", Some(&w.name)),
-                    ("quark_pipeline", w.pipeline.as_ref()),
-                ] {
-                    if let Some(text) = replacement {
-                        rules.push(
-                            json!({"source_labels":["quark_owner","quark_id"],"regex":identity,
-                            "target_label":label,"replacement":text.replace('$',"$$")}),
-                        );
-                    }
-                }
-            }
-        }
         serde_yaml::to_string(&value)
     }
+}
+
+fn node_rules(workloads: &[Workload]) -> Vec<Value> {
+    let mut rules = vec![
+        json!({"action":"labeldrop","regex":"quark_.*"}),
+        json!({"source_labels":["namespace","pod"],"action":"keep","regex":"quark-[a-z][a-z0-9-]*;[js]-[a-z0-9]{10}-[0-9]+-[0-9]+"}),
+        json!({"source_labels":["namespace"],"regex":"quark-(.+)","target_label":"quark_owner"}),
+        json!({"source_labels":["pod"],"regex":"([js]-[a-z0-9]{10})-.*","target_label":"quark_id"}),
+        json!({"source_labels":["pod"],"regex":"j-.*","target_label":"quark_kind","replacement":"job"}),
+        json!({"source_labels":["pod"],"regex":"s-.*","target_label":"quark_kind","replacement":"service"}),
+    ];
+    for w in workloads {
+        let identity = regex::escape(&format!("{};{}", w.owner, w.id));
+        for (label, replacement) in [
+            ("quark_name", Some(&w.name)),
+            ("quark_pipeline", w.pipeline.as_ref()),
+        ] {
+            if let Some(text) = replacement {
+                rules.push(
+                    json!({"source_labels":["quark_owner","quark_id"],"regex":identity,
+                            "target_label":label,"replacement":text.replace('$',"$$")}),
+                );
+            }
+        }
+    }
+    rules
 }
 
 // honor_labels=false guarantees that all five nonempty target labels win. Save

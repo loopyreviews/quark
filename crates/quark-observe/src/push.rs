@@ -109,6 +109,7 @@ impl PushStore {
         })?;
         let mut batch = BTreeMap::new();
         let mut metadata = BTreeSet::new();
+        let mut types = BTreeMap::new();
         let mut seen = BTreeSet::new();
         let mut eof = false;
         for (i, line) in input.lines().enumerate() {
@@ -157,6 +158,25 @@ impl PushStore {
                             {
                                 return Err(p.invalid("Unknown metric type."));
                             }
+                            "TYPE" => {
+                                let kind = p.rest.trim_end();
+                                let suffixes: &[&str] = match kind {
+                                    "histogram" => &["_bucket", "_count", "_sum"],
+                                    "gaugehistogram" => &["_bucket", "_gcount", "_gsum"],
+                                    "summary" => &["_count", "_sum"],
+                                    "counter" => &["_total"],
+                                    _ => &[],
+                                };
+                                if suffixes
+                                    .iter()
+                                    .any(|suffix| seen.contains(format!("{name}{suffix}").as_str()))
+                                {
+                                    return Err(
+                                        p.invalid("Place TYPE before the first family sample.")
+                                    );
+                                }
+                                types.insert(name, kind);
+                            }
                             "HELP" => {
                                 let mut chars = p.rest.chars();
                                 while let Some(c) = chars.next() {
@@ -189,6 +209,7 @@ impl PushStore {
                 return Err(p.invalid("Separate the sample and value with whitespace."));
             };
             let value = p.number()?;
+            p.check_family(&types, name, &labels, value)?;
             p.space();
             if !p.rest.is_empty() && !p.rest.starts_with('#') {
                 p.timestamp()?;
@@ -417,6 +438,54 @@ impl<'a> Parser<'a> {
                 .ok_or_else(|| self.invalid("Expected a number, NaN, +Inf or -Inf.")),
         }
     }
+    // Families may be pushed incrementally. Check each declared component
+    // without requiring all buckets and quantiles in every request.
+    fn check_family(
+        &self,
+        types: &BTreeMap<&str, &str>,
+        name: &str,
+        labels: &BTreeMap<String, String>,
+        value: f64,
+    ) -> Result<(), PushError> {
+        match types.get(name).copied() {
+            Some("summary") => {
+                if !labels
+                    .get("quantile")
+                    .and_then(|q| q.parse::<f64>().ok())
+                    .is_some_and(|q| (0.0..=1.0).contains(&q))
+                {
+                    return Err(self.invalid("A summary needs a quantile between 0 and 1."));
+                }
+            }
+            Some("histogram" | "gaugehistogram") => {
+                return Err(self.invalid("Use histogram bucket, count or sum samples."));
+            }
+            Some(_) => {}
+            None => {
+                if let Some((family, suffix)) = name.rsplit_once('_') {
+                    let kind = types.get(family).copied();
+                    let histogram = matches!(kind, Some("histogram" | "gaugehistogram"));
+                    if histogram
+                        && suffix == "bucket"
+                        && !labels
+                            .get("le")
+                            .and_then(|s| s.parse::<f64>().ok())
+                            .is_some_and(|v| !v.is_nan())
+                    {
+                        return Err(self.invalid("A histogram bucket needs a numeric le label."));
+                    }
+                    if ((histogram && matches!(suffix, "bucket" | "count" | "gcount"))
+                        || (kind == Some("summary") && suffix == "count"))
+                        && (!value.is_finite() || value < 0.)
+                    {
+                        return Err(self.invalid("Counts must be finite and nonnegative."));
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn timestamp(&mut self) -> Result<(), PushError> {
         let s = self.word();
         if s.parse::<i64>().is_ok()
@@ -457,18 +526,19 @@ seconds_sum 3.1
 # TYPE size summary
 size{quantile=".95",note="a\\b\"\nc",} 2e-5
 size_sum +Inf
-size_count NaN
+size_count 2
+missing NaN
 m:x -Inf
 # EOF
 "#;
-        assert_eq!(store.push(&job(), body.as_bytes(), now).unwrap(), 8);
+        assert_eq!(store.push(&job(), body.as_bytes(), now).unwrap(), 9);
         let text = store.render(now);
-        assert_eq!(text.matches("quark_owner=\"ada\"").count(), 8);
+        assert_eq!(text.matches("quark_owner=\"ada\"").count(), 9);
         for bad in ["forged", "grace", "oops", " 123", "trace_id"] {
             assert!(!text.contains(bad))
         }
         assert!(text.contains(r#"note="a\\b\"\nc""#));
-        assert_eq!(store.push(&job(), text.as_bytes(), now).unwrap(), 8);
+        assert_eq!(store.push(&job(), text.as_bytes(), now).unwrap(), 9);
         assert_eq!(store.render(now), text);
     }
     #[test]
@@ -491,6 +561,11 @@ m:x -Inf
             "x{a=\"v\"b=\"v\"} 2",
             "# HELP x \\q",
             "# TYPE x wrong",
+            "# TYPE x histogram\nx_bucket 1",
+            "# TYPE x histogram\nx_bucket{le=\"NaN\"} 1",
+            "# TYPE x histogram\nx_count -1",
+            "x_bucket{le=\"1\"} 1\n# TYPE x histogram",
+            "# TYPE x summary\nx{quantile=\"1.1\"} 3",
             "# TYPE x gauge\n# TYPE x counter",
             "# EOF\nx 1",
             "x 1\nx 2",
@@ -507,6 +582,39 @@ m:x -Inf
         }
         assert!(s.push(&job(), &[255], now).is_err());
     }
+    #[test]
+    fn global_limits_and_restarts() {
+        let now = Instant::now();
+        let mut s = PushStore::new(Limits {
+            total: 1,
+            ..Limits::default()
+        });
+        let mut other = job();
+        other.id = "s-0123456789".into();
+        s.push(&job(), b"x 1", now).unwrap();
+        assert!(matches!(
+            s.push(&other, b"x 1", now),
+            Err(PushError::Limit {
+                actual: 2,
+                limit: 1,
+                ..
+            })
+        ));
+        s.end(&job().id);
+        s.end(&job().id);
+        s.push(&other, b"x 1", now).unwrap();
+        assert!(s.render(now).contains("service"));
+        let mut fresh = PushStore::new(Limits {
+            bytes: 2,
+            ..Limits::default()
+        });
+        assert_eq!(fresh.render(now), "");
+        assert!(matches!(
+            fresh.push(&other, b"x 1", now),
+            Err(PushError::Limit { limit: 2, .. })
+        ));
+    }
+
     #[test]
     fn limits_and_expiration() {
         let now = Instant::now();
