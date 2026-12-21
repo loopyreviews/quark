@@ -43,6 +43,7 @@ mod error;
 mod macros;
 
 pub mod audit;
+pub mod avatars;
 pub mod controls;
 pub mod dashboards;
 pub mod devices;
@@ -65,6 +66,7 @@ mod workload_tests;
 pub mod workloads;
 
 pub use audit::{AuditFilter, NewAuditEvent};
+pub use avatars::AvatarRow;
 pub use controls::{ControlRow, NewControl};
 pub use devices::{DeviceRow, DeviceStatus, NewDeviceCode};
 pub use error::{Result, StoreError};

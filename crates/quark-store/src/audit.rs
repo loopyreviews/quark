@@ -54,10 +54,13 @@ fn parse_outcome(s: &str) -> Result<AuditOutcome> {
 
 fn event_from_row(r: &SqliteRow) -> Result<AuditEvent> {
     let outcome: String = r.try_get(7)?;
+    let actor: String = r.try_get(2)?;
+    let avatar: Option<String> = r.try_get(10)?;
     Ok(AuditEvent {
         id: r.try_get(0)?,
         at: dt(r.try_get(1)?)?,
-        actor: r.try_get(2)?,
+        actor_avatar_url: avatar.map(|v| quark_model::avatar_url(&actor, &v)),
+        actor,
         token: r.try_get(3)?,
         agent: r.try_get(4)?,
         action: r.try_get(5)?,
@@ -91,7 +94,10 @@ async fn list(c: &mut SqliteConnection, f: &AuditFilter) -> Result<Vec<AuditEven
     // One fixed statement whose optional filters switch off when their value is NULL: no SQL is
     // assembled from input, and SQLite still uses the indexes for the filters that are set.
     let rows = sqlx::query(
-        "SELECT id, at, actor, token, agent, action, target, outcome, summary, ip FROM audit_log \
+        "SELECT l.id, l.at, l.actor, l.token, l.agent, l.action, l.target, l.outcome, l.summary, \
+         l.ip, (SELECT a.version FROM avatars a JOIN users u ON u.id = a.user_id \
+                WHERE u.username = l.actor) \
+         FROM audit_log l \
          WHERE (?1 IS NULL OR actor = ?1) \
            AND (?2 IS NULL OR action = ?2) \
            AND (?3 IS NULL OR target = ?3) \

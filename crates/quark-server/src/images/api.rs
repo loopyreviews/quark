@@ -39,13 +39,21 @@ async fn list(
     Query(q): Query<List>,
 ) -> ApiResult<Json<Page<Repository>>> {
     let limit = page_limit(q.limit)?;
-    Ok(Json(
-        registry(&state)
-            .await?
-            .repositories(q.user.as_deref(), limit, q.cursor.as_deref())
-            .await
-            .map_err(failure)?,
-    ))
+    let mut page = registry(&state)
+        .await?
+        .repositories(q.user.as_deref(), limit, q.cursor.as_deref())
+        .await
+        .map_err(failure)?;
+    let pictures = crate::api::avatars::pictures(&state).await?;
+    for r in &mut page.items {
+        pictured(r, &pictures);
+    }
+    Ok(Json(page))
+}
+
+/// Adds the owner's picture, which the registry does not know.
+fn pictured(repo: &mut Repository, pictures: &crate::api::avatars::Pictures) {
+    repo.owner_avatar_url = pictures.get(&repo.owner).cloned();
 }
 
 type Repo = Path<(String, String)>;
@@ -55,13 +63,13 @@ async fn repository(
     _: Reader,
     Path((owner, name)): Repo,
 ) -> ApiResult<Json<Repository>> {
-    Ok(Json(
-        registry(&state)
-            .await?
-            .repository(&format!("{owner}/{name}"))
-            .await
-            .map_err(failure)?,
-    ))
+    let mut repo = registry(&state)
+        .await?
+        .repository(&format!("{owner}/{name}"))
+        .await
+        .map_err(failure)?;
+    pictured(&mut repo, &crate::api::avatars::pictures(&state).await?);
+    Ok(Json(repo))
 }
 
 async fn tags(
@@ -179,11 +187,12 @@ async fn retention(
     Body(rule): Body<Option<Retention>>,
 ) -> ApiResult<Json<Repository>> {
     let repo = writable(&state, &auth, &owner, &name).await?;
-    let result = registry(&state)
+    let mut result = registry(&state)
         .await?
         .set_retention(&repo, rule)
         .await
         .map_err(failure)?;
+    pictured(&mut result, &crate::api::avatars::pictures(&state).await?);
     changed(
         &state,
         &auth.actor(),

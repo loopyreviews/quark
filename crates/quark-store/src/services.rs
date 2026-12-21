@@ -47,6 +47,8 @@ pub struct ServiceRow {
     pub stopped_at: Option<DateTime<Utc>>,
     pub expires_at: Option<DateTime<Utc>>,
     pub deleted_at: Option<DateTime<Utc>>,
+    /// The version of the owner's profile picture, when they have one.
+    pub owner_avatar: Option<String>,
 }
 
 /// A service to insert.
@@ -63,7 +65,8 @@ pub struct NewService {
 
 const COLUMNS: &str = "s.id, s.user_id, u.username, s.spec, s.state, s.reason, s.message, \
     s.desired, s.generation, s.ready_replicas, s.cu_rate, s.image, s.created_at, s.updated_at, \
-    s.started_at, s.stopped_at, s.expires_at, s.deleted_at";
+    s.started_at, s.stopped_at, s.expires_at, s.deleted_at, \
+    (SELECT a.version FROM avatars a WHERE a.user_id = u.id)";
 const FROM: &str = "FROM services s JOIN users u ON u.id = s.user_id";
 
 fn from_row(r: &SqliteRow) -> Result<ServiceRow> {
@@ -94,6 +97,7 @@ fn from_row(r: &SqliteRow) -> Result<ServiceRow> {
         stopped_at: opt_dt(r.try_get(15)?)?,
         expires_at: opt_dt(r.try_get(16)?)?,
         deleted_at: opt_dt(r.try_get(17)?)?,
+        owner_avatar: r.try_get(18)?,
     })
 }
 

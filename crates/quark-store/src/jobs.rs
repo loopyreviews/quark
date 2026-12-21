@@ -44,6 +44,8 @@ pub struct JobRow {
     pub queue_position: Option<u32>,
     pub waiting_on: Vec<String>,
     pub estimated_start: Option<DateTime<Utc>>,
+    /// The version of the owner's profile picture, when they have one.
+    pub owner_avatar: Option<String>,
 }
 
 impl JobRow {
@@ -62,6 +64,10 @@ impl JobRow {
         Job {
             id: self.id.clone(),
             owner: self.owner.clone(),
+            owner_avatar_url: self
+                .owner_avatar
+                .as_deref()
+                .map(|v| quark_model::avatar_url(&self.owner, v)),
             spec: self.spec.clone(),
             state: self.state,
             reason: (!self.reason.is_empty()).then(|| self.reason.clone()),
@@ -108,7 +114,7 @@ pub(crate) const JOB_COLUMNS: &str = "j.id, j.user_id, u.username, j.spec, j.sta
     j.message, j.held, j.cu_rate, j.cu_used, j.cu_settled, j.max_runtime, j.image, j.attempt, \
     j.retries_left, j.infra_retries, j.exit_code, j.placement, j.submitted_at, j.admitted_at, \
     j.started_at, j.finished_at, j.deadline_at, j.cancel, j.discard, j.queue_position, \
-    j.waiting_on, j.estimated_start";
+    j.waiting_on, j.estimated_start, (SELECT a.version FROM avatars a WHERE a.user_id = u.id)";
 
 const FROM: &str = "FROM jobs j JOIN users u ON u.id = j.user_id";
 
@@ -151,6 +157,7 @@ pub(crate) fn job_from_row(r: &SqliteRow) -> Result<JobRow> {
         queue_position: r.try_get::<Option<i64>, _>(25)?.map(|p| p.max(0) as u32),
         waiting_on: from_json("job waiting_on", &waiting_on)?,
         estimated_start: opt_dt(r.try_get(27)?)?,
+        owner_avatar: r.try_get(28)?,
     })
 }
 

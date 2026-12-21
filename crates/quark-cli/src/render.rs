@@ -1348,6 +1348,14 @@ pub fn user(color: bool, v: &Value) -> Result<String> {
     d.add("username", &u.username);
     d.add("name", &u.display_name);
     d.opt("email", u.email.clone());
+    d.add(
+        "picture",
+        if u.avatar_url.is_some() {
+            "yes"
+        } else {
+            "none"
+        },
+    );
     d.add("role", u.role.as_str());
     d.add("status", format!("{:?}", u.status).to_lowercase());
     d.add("id", &u.id);
@@ -1401,6 +1409,14 @@ pub fn me(color: bool, v: &Value) -> Result<String> {
         format!("{} ({})", me.user.username, me.user.display_name),
     );
     d.add("role", me.user.role.as_str());
+    d.add(
+        "picture",
+        if me.user.avatar_url.is_some() {
+            "yes"
+        } else {
+            "none"
+        },
+    );
     if let Some(t) = &me.token {
         d.add(
             "token",

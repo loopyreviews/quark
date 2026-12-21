@@ -25,6 +25,9 @@ quark user enable linus
 
 Roles: `admin` can do everything; `member` runs work within limits; `viewer` reads.
 
+An admin can remove anyone's profile picture: on the person's page, or
+`quark user avatar remove --user grace --yes`.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../images/screens/people-dark.webp">
   <img alt="The people page: everyone, their role, and what they used this week" src="../images/screens/people-light.webp">

@@ -66,6 +66,8 @@ with every response, and taken from the request when it sets one).
 
 Two failures keep the code `invalid_request` but use a more precise status, so proxies and HTTP
 libraries understand them: a body over 1 MiB is 413, and a method a route does not take is 405.
+A profile picture adds two more: over 512 KiB is 413, and a body that is not a PNG, JPEG or WebP
+file is 415 (see [Profile pictures](#profile-pictures)).
 
 The registry, metrics, dashboards, integrations and control pages are parts a server can run
 without. Every route of a part that is off answers `not_configured`, where a path nothing would
@@ -124,9 +126,45 @@ service as the patch would leave it, counted against what it already holds.
 | `PATCH /users/{username}` | admin | `UpdateUser` | `User`. Role, status, and the policy overrides. |
 | `POST /users/{username}/invite` | admin | | `Invite`: a fresh link, ending earlier ones |
 | `DELETE /users/{username}` | admin | | 204. Refused with `conflict` while they have unfinished jobs or live services, unless `?force=true`, which cancels and removes those first. |
+| `GET /users/{username}/avatar` | read | | The picture's bytes. 404 when they have none. |
+| `PUT /users/{username}/avatar` | write | the picture's raw bytes | `User`. Their own, or any for an admin. |
+| `DELETE /users/{username}/avatar` | write | | 204, with or without a picture to remove. Their own, or any for an admin. |
 
 A user's effective `policy` is their role's policy from `Settings.roles` with their `overrides`
 applied. The last admin cannot be demoted, disabled or deleted.
+
+### Profile pictures
+
+A picture is sent as its raw bytes, not JSON: `PUT` the file as the body with its
+`Content-Type`. The server takes the kind from the first bytes alone and ignores the header:
+
+- PNG, JPEG or WebP. Anything else is 415 `invalid_request`, whatever it claims to be.
+- At most 512 KiB (`AVATAR_MAX_BYTES`). A larger `Content-Length` is refused with 413 before the
+  body is read, and a body without one is cut off at the limit with the same 413.
+- Kept as sent: the server never decodes or resizes it. The dashboard crops to a 512 × 512 square
+  in the browser and sends WebP (JPEG where WebP cannot be made).
+- An empty body is 400.
+
+Every person the API returns carries their picture's URL when they have one, and leaves the field
+out when they do not:
+
+| Type | Field |
+|---|---|
+| `User`, `UserRef`, `UserUsage` | `avatar_url` |
+| `Job`, `Service`, `Control`, `Pipeline`, `Repository` | `owner_avatar_url` |
+| `AuditEvent` | `actor_avatar_url` |
+
+The URL is relative and versioned, `/api/v1/users/ada/avatar?v=3f9c2a71d04e8b65`: `v` is the
+first 16 hex digits of the SHA-256 of the bytes, so a new picture is a new URL. The answer is
+`private`. With the current `v` it is also `max-age=31536000, immutable`; without `v`, or with an
+old one, it is `no-cache`, so a stale URL never stays cached. Every answer carries
+`ETag: "{v}"` (and answers `If-None-Match` with 304), `X-Content-Type-Options: nosniff`,
+`Content-Security-Policy: default-src 'none'; sandbox` and
+`Cross-Origin-Resource-Policy: same-origin`. Pictures are served only under `/api/v1`, by the
+dashboard's own origin, never on a service's hostname.
+
+A picture is deleted with its user. Changing one is audited as `user.avatar_set`, removing one
+as `user.avatar_delete`; someone else's refused is an `access.denied`.
 
 ## Jobs
 

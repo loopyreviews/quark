@@ -93,6 +93,9 @@ pub struct UsageSummary {
 pub struct UserUsage {
     pub username: String,
     pub display_name: String,
+    /// See `User::avatar_url`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub avatar_url: Option<String>,
     #[serde(flatten)]
     pub usage: UsageSummary,
     pub running_jobs: u32,

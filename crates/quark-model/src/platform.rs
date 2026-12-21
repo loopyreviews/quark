@@ -20,6 +20,9 @@ use crate::service::{Control, ControlSpec, Service, ServiceSpec};
 pub struct Repository {
     pub name: String,
     pub owner: String,
+    /// The owner's profile picture, when they have one. See `User::avatar_url`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_avatar_url: Option<String>,
     pub tags: u32,
     /// Bytes of the layers its tags reference. Layers shared between tags are counted once.
     pub size_bytes: u64,
@@ -454,6 +457,9 @@ pub struct AuditEvent {
     pub at: DateTime<Utc>,
     /// The username, or `system` for what the platform did by itself.
     pub actor: String,
+    /// The actor's profile picture, while they exist and have one. See `User::avatar_url`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actor_avatar_url: Option<String>,
     /// The name of the API token used, if one was.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
@@ -628,6 +634,9 @@ pub struct Applied {
 pub struct Pipeline {
     pub name: String,
     pub owner: String,
+    /// The owner's profile picture, when they have one. See `User::avatar_url`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_avatar_url: Option<String>,
     /// `running` while any job is unfinished, then `succeeded`, `failed` or `cancelled`.
     pub state: String,
     /// One job per stage, in the order the manifest lists them.

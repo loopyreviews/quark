@@ -21,6 +21,8 @@ const NAMES = [
   "infinity", "number", "robot", "table", "user-off", "user-plus",
   // The docs.
   "book",
+  // Profile pictures.
+  "minus", "photo",
 ];
 
 const dir = new URL("../node_modules/@tabler/icons/icons/outline/", import.meta.url);

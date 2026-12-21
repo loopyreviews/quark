@@ -2536,3 +2536,78 @@ fn a_failed_check_of_a_domain_says_what_to_look_at() {
     let hint = r.error()["hint"].as_str().unwrap().to_string();
     assert!(hint.contains("wildcard"), "{hint}");
 }
+
+#[test]
+fn a_picture_is_checked_here_and_sent_as_its_bytes() {
+    let fake = Fake::start();
+    fake.ok("GET", "/auth/me", me("ada", &["read", "write"]));
+    let mut with_picture = support::user("ada");
+    with_picture["avatar_url"] = json!("/api/v1/users/ada/avatar?v=0a1b2c3d4e5f6a7b");
+    fake.ok("PUT", "/users/ada/avatar", with_picture);
+    let q = Quark::new(&fake);
+    // A WebP named .png: the kind comes from the bytes, not the name.
+    let mut webp = b"RIFF\x40\0\0\0WEBPVP8 ".to_vec();
+    webp.extend([7u8; 48]);
+    std::fs::write(q.path("me.png"), &webp).unwrap();
+
+    let r = q.run(&["user", "avatar", "set", "me.png"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(
+        r.json()["avatar_url"],
+        "/api/v1/users/ada/avatar?v=0a1b2c3d4e5f6a7b"
+    );
+    let r = q.run(&["user", "avatar", "set", "me.png", "-o", "table"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout
+            .lines()
+            .any(|l| l.starts_with("picture") && l.ends_with("yes")),
+        "{}",
+        r.stdout
+    );
+    let seen = fake.requests("PUT", "/users/ada/avatar");
+    assert_eq!(seen.len(), 2);
+    assert_eq!(seen[0].body, webp);
+    assert_eq!(seen[0].header("content-type"), Some("image/webp"));
+
+    // Not a picture, or too large: refused before anything is sent.
+    std::fs::write(
+        q.path("notes.png"),
+        b"<svg xmlns='http://www.w3.org/2000/svg'/>",
+    )
+    .unwrap();
+    let r = q.run(&["user", "avatar", "set", "notes.png", "--user", "grace"]);
+    assert_eq!(r.code, exit::USAGE, "{}", r.stderr);
+    assert!(r.stderr.contains("not a PNG, JPEG or WebP"), "{}", r.stderr);
+    let mut big = b"\x89PNG\r\n\x1a\n".to_vec();
+    big.resize(quark_model::AVATAR_MAX_BYTES + 1, 0);
+    std::fs::write(q.path("big.png"), &big).unwrap();
+    let r = q.run(&["user", "avatar", "set", "big.png"]);
+    assert_eq!(r.code, exit::USAGE, "{}", r.stderr);
+    assert!(r.stderr.contains("at most 512 KiB"), "{}", r.stderr);
+    let r = q.run(&["user", "avatar", "set", "missing.png"]);
+    assert_eq!(r.code, exit::USAGE, "{}", r.stderr);
+    assert_eq!(fake.requests("PUT", "/users/ada/avatar").len(), 2);
+    assert!(fake.requests("PUT", "/users/grace/avatar").is_empty());
+}
+
+#[test]
+fn removing_a_picture_asks_first_and_can_name_someone() {
+    let fake = Fake::start();
+    fake.on("DELETE", "/users/grace/avatar", vec![Reply::empty(204)]);
+    let q = Quark::new(&fake);
+    let r = q.run(&["user", "avatar", "remove", "--user", "grace"]);
+    assert_eq!(
+        r.code,
+        exit::USAGE,
+        "no one to answer, so --yes is needed: {}",
+        r.stderr
+    );
+    assert!(fake.requests("DELETE", "/users/grace/avatar").is_empty());
+    let r = q.run(&[
+        "user", "avatar", "rm", "--user", "grace", "--yes", "-o", "table",
+    ]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(r.stdout, "Removed grace's picture.\n");
+    assert_eq!(fake.requests("DELETE", "/users/grace/avatar").len(), 1);
+}

@@ -306,7 +306,7 @@ function seedWorld(world: World, s: Part2State) {
   ev(2, "ada", "job.submit", "index-rebuild", "ada submitted index-rebuild.");
 }
 
-function audit(world: World, actor: string, action: string, target: string | undefined, summary: string, outcome: AuditEvent["outcome"] = "ok") {
+export function audit(world: World, actor: string, action: string, target: string | undefined, summary: string, outcome: AuditEvent["outcome"] = "ok") {
   const s = state(world);
   s.seq += 1;
   s.audit.push({ id: s.seq, at: iso(Date.now()), actor, action, target, outcome, summary, ip: "192.0.2.24" });

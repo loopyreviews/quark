@@ -7,11 +7,12 @@ use serde_json::{Map, Value, json};
 use super::{done, list_limit, show};
 use crate::Ctx;
 use crate::cli::{
-    AuditArgs, CloudflareSub, DomainSub, IntegrationSub, NodeSub, PolicySetArgs, PolicySub,
-    SettingsSub, UsageArgs, UsageGroupArg, UserSub,
+    AuditArgs, AvatarSub, CloudflareSub, DomainSub, IntegrationSub, NodeSub, PolicySetArgs,
+    PolicySub, SettingsSub, UsageArgs, UsageGroupArg, UserSub,
 };
+use crate::client::Client;
 use crate::client::{Call, idempotency_key, seg};
-use crate::error::{CliError, Result};
+use crate::error::{CliError, Result, io_error};
 use crate::input::{
     confirm, decode, key_value, read_document, read_secret_from, read_secret_stdin,
 };
@@ -214,6 +215,50 @@ fn upath(u: &str) -> String {
     format!("/users/{}", seg(u))
 }
 
+/// `user`, or the signed-in user when none is given.
+fn whose(c: &Client, user: Option<String>) -> Result<String> {
+    match user {
+        Some(u) => Ok(u),
+        None => {
+            let me: quark_model::Me = parse(&c.get("/auth/me")?)?;
+            Ok(me.user.username)
+        }
+    }
+}
+
+/// Reads a picture and checks it as the server will: its size first, then its kind by its first
+/// bytes, so a wrong file is refused here without an upload.
+fn read_picture(path: &std::path::Path) -> Result<(Vec<u8>, quark_model::AvatarKind)> {
+    let max = quark_model::AVATAR_MAX_BYTES;
+    let meta = std::fs::metadata(path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            CliError::usage(format!("There is no file {}.", path.display()))
+        } else {
+            io_error("read", path, e)
+        }
+    })?;
+    if meta.len() > max as u64 {
+        return Err(CliError::usage(format!(
+            "{} is {} KiB; a picture may be at most {} KiB.",
+            path.display(),
+            meta.len().div_ceil(1024),
+            max / 1024
+        ))
+        .hint(
+            "Crop or compress it first, or choose it in the dashboard, which crops it for you.",
+        ));
+    }
+    let bytes = std::fs::read(path).map_err(|e| io_error("read", path, e))?;
+    let kind = quark_model::AvatarKind::sniff(&bytes).ok_or_else(|| {
+        CliError::usage(format!(
+            "{} is not a PNG, JPEG or WebP file.",
+            path.display()
+        ))
+        .hint("Its kind is read from the file itself, not from its name.")
+    })?;
+    Ok((bytes, kind))
+}
+
 pub fn user(ctx: &Ctx, cmd: UserSub) -> Result<i32> {
     let c = ctx.authed()?;
     match cmd {
@@ -322,6 +367,27 @@ pub fn user(ctx: &Ctx, cmd: UserSub) -> Result<i32> {
             show(ctx, &v, render::invite)
         }
         UserSub::Directory => show(ctx, &c.get("/directory")?, render::directory),
+        UserSub::Avatar(a) => match a.command {
+            AvatarSub::Set(a) => {
+                let (bytes, kind) = read_picture(&a.file)?;
+                let who = whose(&c, a.user)?;
+                let v = c.send(
+                    Call::new(Method::PUT, format!("{}/avatar", upath(&who)))
+                        .raw(bytes, kind.content_type())
+                        .action(format!("set the picture of {who}")),
+                )?;
+                show(ctx, &v, render::user)
+            }
+            AvatarSub::Remove(a) => {
+                let who = whose(&c, a.user)?;
+                confirm(&ctx.out, a.yes.yes, &format!("Remove {who}'s picture?"))?;
+                c.send(
+                    Call::new(Method::DELETE, format!("{}/avatar", upath(&who)))
+                        .action(format!("remove the picture of {who}")),
+                )?;
+                done(ctx, &format!("Removed {who}'s picture."), &who)
+            }
+        },
         UserSub::Policy(p) => match p.command {
             PolicySub::Get(a) => show(ctx, &c.get(&upath(&a.username))?, render::user),
             PolicySub::Set(a) => {

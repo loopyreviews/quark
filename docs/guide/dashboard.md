@@ -52,6 +52,15 @@ change your password, and holds your API tokens. A token is what the command, sc
 Its secret is shown once, when it is made. `quark token list` shows your tokens and
 `quark token delete` revokes one.
 
+Your picture is set there too: choose a file, drag and zoom it under the circle, save. It shows
+wherever you do: the people list, the queue, your jobs and services, the audit log. From the
+command line, give a PNG, JPEG or WebP file of at most 512 KiB, already square:
+
+```sh
+quark user avatar set ./me.png
+quark user avatar remove --yes
+```
+
 The theme follows your system until you pick one with the sun or moon in the top bar. These docs
 use the same choice.
 

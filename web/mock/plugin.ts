@@ -10,7 +10,8 @@ import { randomBytes } from "node:crypto";
 import type { Plugin } from "vite";
 import type { ApiErrorBody, ErrorCode, JobSpec, Priority, Scope, Token, Violation } from "../src/api/types.ts";
 import { resourceRoutes, seedResources } from "./resources.ts";
-import { grafanaStandIn, part2Route } from "./part2.ts";
+import { audit, grafanaStandIn, part2Route } from "./part2.ts";
+import { pictureRoute, withPictures } from "./pictures.ts";
 import { DEVICE_CODE, INVITE_TOKEN, PASSWORD, SETUP_TOKEN, World, endLines, iso, linesSoFar, logLines, type Scenario } from "./world.ts";
 
 const PREFIX = "/api/v1";
@@ -54,6 +55,9 @@ function cookies(req: IncomingMessage): Record<string, string> {
   return out;
 }
 
+/** Adds people's pictures to each response; set to the current world's by `mockApi`. */
+let replacer: ((this: unknown, key: string, value: unknown) => unknown) | undefined;
+
 function send(res: ServerResponse, status: number, body?: unknown, headers: Record<string, string | string[]> = {}) {
   for (const [k, v] of Object.entries(headers)) {
     res.setHeader(k, v);
@@ -65,10 +69,15 @@ function send(res: ServerResponse, status: number, body?: unknown, headers: Reco
   }
   res.statusCode = status;
   res.setHeader("Content-Type", "application/json");
-  res.end(JSON.stringify(body));
+  res.end(JSON.stringify(body, replacer));
 }
 
 function fail(res: ServerResponse, e: Fail) {
+  failAs(res, e, STATUS[e.code]);
+}
+
+/** The error envelope with a status of its own, for the 413 and 415 the code alone does not say. */
+function failAs(res: ServerResponse, e: Fail, status: number) {
   const body: ApiErrorBody = {
     code: e.code,
     message: e.message,
@@ -76,7 +85,7 @@ function fail(res: ServerResponse, e: Fail) {
     request_id: `req-${randomBytes(4).toString("hex")}`,
     ...e.extra,
   };
-  send(res, STATUS[e.code], { error: body });
+  send(res, status, { error: body });
 }
 
 async function readBody(req: IncomingMessage): Promise<unknown> {
@@ -99,6 +108,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export function mockApi(): Plugin {
   let world = new World((process.env.MOCK_SCENARIO as Scenario) || "default");
+  replacer = (key, value) => withPictures(world)(key, value);
   const streams = new Set<ServerResponse>();
 
   const session = (req: IncomingMessage) => {
@@ -124,13 +134,30 @@ export function mockApi(): Plugin {
     if (s && !open && method !== "GET" && method !== "HEAD" && req.headers["x-quark-csrf"] !== s.csrf) {
       throw new Fail("forbidden", "The request is missing its CSRF header.", { hint: "Reload the page and try again." });
     }
-    const body = method === "GET" ? undefined : await readBody(req);
     const me = () => {
       if (!s) {
         throw new Fail("unauthenticated", "You're not signed in.", { hint: "Sign in, then try again." });
       }
       return world.user(s.username)!;
     };
+    // Pictures are raw bytes, not JSON: answered before the body is read as JSON.
+    if (
+      await pictureRoute({
+        world,
+        method,
+        path,
+        query,
+        req,
+        res,
+        me,
+        send: (status, b) => send(res, status, b),
+        error: (status, code, message, hint) => failAs(res, new Fail(code as ErrorCode, message, hint ? { hint } : {}), status),
+        audit: (actor, action, target, summary, outcome) => audit(world, actor, action, target, summary, outcome),
+      })
+    ) {
+      return;
+    }
+    const body = method === "GET" ? undefined : await readBody(req);
     const admin = () => {
       const u = me();
       if (u.role !== "admin") {

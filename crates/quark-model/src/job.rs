@@ -639,6 +639,9 @@ pub struct Job {
     pub id: String,
     /// The owner's username.
     pub owner: String,
+    /// The owner's profile picture, when they have one. See `User::avatar_url`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_avatar_url: Option<String>,
     pub spec: JobSpec,
     pub state: JobState,
     /// A stable code for why it is in this state. See [`reason`].

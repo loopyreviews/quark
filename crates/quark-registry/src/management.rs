@@ -51,6 +51,8 @@ async fn repository(db: &mut SqliteConnection, repo: &str) -> Result<Repository>
     Ok(Repository {
         name: repo.into(),
         owner: row.try_get("owner")?,
+        // The registry knows owners by name only; the server adds their pictures.
+        owner_avatar_url: None,
         tags: row.try_get("tags")?,
         size_bytes: row.try_get::<i64, _>("size")? as u64,
         pushed_at: row

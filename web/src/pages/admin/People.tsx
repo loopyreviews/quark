@@ -21,12 +21,12 @@ import { WindowCell } from "../usage/parts.tsx";
 import { AdminOnly, DisabledBadge, ROLE_OPTIONS, RoleBadge, allUsers } from "./parts.tsx";
 
 /** The result of an invite: the person's picture with a check, what happened, and the link. */
-export function InviteResult({ user, url, title }: { user: Pick<User, "username" | "display_name">; url?: string; title: string }) {
+export function InviteResult({ user, url, title }: { user: Pick<User, "username" | "display_name" | "avatar_url">; url?: string; title: string }) {
   return (
     <div className="stack">
       <div className="result-head">
         <span className="result-pic is-avatar">
-          <Avatar name={user.display_name || user.username} seed={user.username} size={44} />
+          <Avatar name={user.display_name || user.username} seed={user.username} src={user.avatar_url} size={44} />
           <span className="result-check">
             <Icon name="check" size={10} stroke={3} />
           </span>
@@ -164,7 +164,7 @@ function PersonRow({ u, usage, me }: { u: User; usage?: UserUsage; me: string })
     <Row
       href={paths.person(u.username)}
       mine={u.username === me}
-      lead={<Avatar name={u.display_name || u.username} seed={u.username} size={28} />}
+      lead={<Avatar name={u.display_name || u.username} seed={u.username} src={u.avatar_url} size={28} />}
       name={u.display_name || u.username}
       line={
         <>

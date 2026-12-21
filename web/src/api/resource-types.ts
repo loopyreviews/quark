@@ -34,6 +34,8 @@ export interface ControlSpec {
 export interface Control {
   id: string;
   owner: string;
+  /** The owner's profile picture, when they have one. See `User.avatar_url`. */
+  owner_avatar_url?: string;
   spec: ControlSpec;
   urls: { url: string; public: boolean }[];
   expires_at?: Timestamp;
@@ -61,6 +63,8 @@ export interface Repository {
   /** `<owner>/<repo>`. */
   name: string;
   owner: string;
+  /** The owner's profile picture, when they have one. See `User.avatar_url`. */
+  owner_avatar_url?: string;
   tags: number;
   /** Bytes of the layers its tags reference, each shared layer once. */
   size_bytes: number;
@@ -217,6 +221,8 @@ export type PipelineState = "running" | "succeeded" | "failed" | "cancelled" | s
 export interface Pipeline {
   name: string;
   owner: string;
+  /** The owner's profile picture, when they have one. See `User.avatar_url`. */
+  owner_avatar_url?: string;
   state: PipelineState;
   jobs: Job[];
   services: Service[];

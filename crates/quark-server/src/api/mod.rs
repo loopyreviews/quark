@@ -8,6 +8,7 @@ use crate::error::AppError;
 use crate::state::AppState;
 
 pub mod auth;
+pub mod avatars;
 pub mod compute;
 pub mod jobs;
 pub mod pipelines;
@@ -24,6 +25,7 @@ pub fn routes(state: &AppState) -> Router<AppState> {
         .merge(auth::routes())
         .merge(tokens::routes(state))
         .merge(users::routes(state))
+        .merge(avatars::routes())
         .merge(jobs::routes(state))
         .merge(services::routes(state))
         .merge(pipelines::routes(state))

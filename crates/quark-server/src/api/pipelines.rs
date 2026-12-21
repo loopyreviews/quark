@@ -82,6 +82,7 @@ pub async fn build(
     let mut p = Pipeline {
         name: name.to_string(),
         owner: owner.username.clone(),
+        owner_avatar_url: owner.avatar_url(),
         state: String::new(),
         jobs: Vec::new(),
         services: Vec::new(),

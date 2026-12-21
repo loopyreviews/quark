@@ -21,6 +21,8 @@ pub struct ControlRow {
     pub pipeline: Option<String>,
     pub expires_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
+    /// The version of the owner's profile picture, when they have one.
+    pub owner_avatar: Option<String>,
 }
 
 /// What [`Store::insert_control`](crate::Store::insert_control) writes.
@@ -35,7 +37,8 @@ pub struct NewControl {
 }
 
 const SELECT: &str = "SELECT c.id, c.user_id, u.username, c.spec, c.pipeline, c.expires_at, \
-                      c.created_at FROM controls c JOIN users u ON u.id = c.user_id";
+                      c.created_at, (SELECT a.version FROM avatars a WHERE a.user_id = u.id) \
+                      FROM controls c JOIN users u ON u.id = c.user_id";
 
 fn from_row(r: &sqlx::sqlite::SqliteRow) -> Result<ControlRow> {
     let spec: String = r.try_get(3)?;
@@ -47,6 +50,7 @@ fn from_row(r: &sqlx::sqlite::SqliteRow) -> Result<ControlRow> {
         pipeline: r.try_get(4)?,
         expires_at: opt_dt(r.try_get(5)?)?,
         created_at: dt(r.try_get(6)?)?,
+        owner_avatar: r.try_get(7)?,
     })
 }
 

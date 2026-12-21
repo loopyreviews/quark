@@ -184,6 +184,10 @@ async fn view(state: &AppState, row: &ControlRow) -> Result<Control, AppError> {
     Ok(Control {
         id: row.id.clone(),
         owner: row.owner.clone(),
+        owner_avatar_url: row
+            .owner_avatar
+            .as_deref()
+            .map(|v| quark_model::avatar_url(&row.owner, v)),
         spec: row.spec.clone(),
         urls: routes_of::urls_of(state, &row.id)
             .await
@@ -529,6 +533,7 @@ impl ManifestPart for ControlsPart {
             applied.controls.push(Control {
                 id,
                 owner: cx.owner.username.clone(),
+                owner_avatar_url: cx.owner.avatar_url(),
                 urls,
                 expires_at: expiry(&spec, cx.now),
                 created_at: cx.now,

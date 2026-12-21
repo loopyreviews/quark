@@ -6285,6 +6285,7 @@ Commands:
   invite     Make a fresh invite link, ending earlier ones
   directory  Every active user's name and role (anyone may read it)
   policy     A user's policy: their role's defaults with their own overrides
+  avatar     Set or remove a profile picture: your own, or anyone's for an admin
   help       Print this message or the help of the given subcommand(s)
 
 Options:
@@ -7023,6 +7024,160 @@ Examples:
   quark user policy set grace --allow public-services --deny native-runtime
   quark user policy set grace --unlimited cu-monthly --inherit max-cpu
   quark user policy set grace --pools gpu,cpu
+
+===== quark user avatar --help
+Set or remove a profile picture: your own, or anyone's for an admin
+
+Usage: quark user avatar [OPTIONS] <COMMAND>
+
+Commands:
+  set     Set a profile picture from a file.
+  remove  Remove a profile picture. [alias: rm]
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -o, --output <FORMAT>
+          Output format: table, json, yaml or name (ids, one per line).
+          
+          The default is table on a terminal and json anywhere else. JSON is exactly what the API
+          returned; its shapes are a compatibility promise.
+
+          Possible values:
+          - table: Aligned columns for people. The default on a terminal
+          - json:  The API's JSON, unchanged. The default when stdout is not a terminal
+          - yaml:  The same document as YAML
+          - name:  Ids (or names) only, one per line
+
+      --json
+          Shorthand for --output json
+
+      --context <NAME>
+          Use this context (a server and its credentials) instead of the current one
+
+      --agent <NAME>
+          Name the coding agent running this command, for the audit log. Detected when left out.
+          
+          Also QUARK_AGENT. Claude Code, Codex and Muse are detected from the variables they set. It
+          is attribution only and grants nothing.
+
+      --no-color
+          No colour, even on a terminal. NO_COLOR does the same
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+
+Examples:
+  quark user avatar set ./me.png
+  quark user avatar remove --yes
+  quark user avatar remove --user grace --yes
+
+===== quark user avatar set --help
+Set a profile picture from a file.
+
+The file is sent as it is: a PNG, JPEG or WebP of at most 512 KiB, checked here and again by the
+server, which reads the kind from the file itself. It is shown round, so a square picture shows
+best; the dashboard can crop one. Prints the user afterwards.
+
+Usage: quark user avatar set [OPTIONS] <FILE>
+
+Arguments:
+  <FILE>
+          A PNG, JPEG or WebP file of at most 512 KiB. A square picture shows best
+
+Options:
+  -o, --output <FORMAT>
+          Output format: table, json, yaml or name (ids, one per line).
+          
+          The default is table on a terminal and json anywhere else. JSON is exactly what the API
+          returned; its shapes are a compatibility promise.
+
+          Possible values:
+          - table: Aligned columns for people. The default on a terminal
+          - json:  The API's JSON, unchanged. The default when stdout is not a terminal
+          - yaml:  The same document as YAML
+          - name:  Ids (or names) only, one per line
+
+      --user <USERNAME>
+          Whose picture to set. Default: yours. Someone else's needs an admin
+
+      --json
+          Shorthand for --output json
+
+      --context <NAME>
+          Use this context (a server and its credentials) instead of the current one
+
+      --agent <NAME>
+          Name the coding agent running this command, for the audit log. Detected when left out.
+          
+          Also QUARK_AGENT. Claude Code, Codex and Muse are detected from the variables they set. It
+          is attribution only and grants nothing.
+
+      --no-color
+          No colour, even on a terminal. NO_COLOR does the same
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+
+Examples:
+  quark user avatar set ./me.png
+  quark user avatar set ./grace.webp --user grace
+
+===== quark user avatar remove --help
+Remove a profile picture.
+
+People are drawn with their initials again. Removing a picture that is not there is not an error.
+
+Usage: quark user avatar remove [OPTIONS]
+
+Options:
+  -o, --output <FORMAT>
+          Output format: table, json, yaml or name (ids, one per line).
+          
+          The default is table on a terminal and json anywhere else. JSON is exactly what the API
+          returned; its shapes are a compatibility promise.
+
+          Possible values:
+          - table: Aligned columns for people. The default on a terminal
+          - json:  The API's JSON, unchanged. The default when stdout is not a terminal
+          - yaml:  The same document as YAML
+          - name:  Ids (or names) only, one per line
+
+      --user <USERNAME>
+          Whose picture to remove. Default: yours. Someone else's needs an admin
+
+      --json
+          Shorthand for --output json
+
+  -y, --yes
+          Do it without asking. Required when no one is at a terminal to answer
+
+      --context <NAME>
+          Use this context (a server and its credentials) instead of the current one
+
+      --agent <NAME>
+          Name the coding agent running this command, for the audit log. Detected when left out.
+          
+          Also QUARK_AGENT. Claude Code, Codex and Muse are detected from the variables they set. It
+          is attribution only and grants nothing.
+
+      --no-color
+          No colour, even on a terminal. NO_COLOR does the same
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+
+Examples:
+  quark user avatar remove --yes
+  quark user avatar remove --user grace --yes
 
 ===== quark settings --help
 Read and change platform settings (admins change them).

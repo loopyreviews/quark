@@ -155,7 +155,7 @@ export function Images() {
                   mine={whose === "all" && r.owner === me.user.username}
                   lead={
                     whose === "all" ? (
-                      <Avatar name={r.owner} seed={r.owner} size={22} />
+                      <Avatar name={r.owner} seed={r.owner} src={r.owner_avatar_url} size={22} />
                     ) : (
                       <span className="row-icon" aria-hidden="true">
                         <Icon name="box" size={15} />

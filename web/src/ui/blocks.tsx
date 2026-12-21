@@ -22,13 +22,21 @@ export function Notice({ tone = "info", icon, children, action }: { tone?: "info
 
 // ------------------------------------------------------------------------------- PersonChips
 
-/** People picked for something (who may open a service), each removable. */
-export function PersonChips({ people, onRemove }: { people: string[]; onRemove?: (username: string) => void }) {
+/** People picked for something (who may open a service), each removable. `pictures` maps a username to its picture. */
+export function PersonChips({
+  people,
+  pictures,
+  onRemove,
+}: {
+  people: string[];
+  pictures?: Record<string, string | undefined>;
+  onRemove?: (username: string) => void;
+}) {
   return (
     <div className="person-chips">
       {people.map((u) => (
         <span key={u} className="person-chip">
-          <Avatar name={u} seed={u} size={20} />
+          <Avatar name={u} seed={u} src={pictures?.[u]} size={20} />
           <span>{u}</span>
           {onRemove ? (
             <button type="button" className="icon-btn is-small" aria-label={`Remove ${u}`} onClick={() => onRemove(u)}>

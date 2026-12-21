@@ -91,6 +91,9 @@ export const getUser = (username: string, o: Signal = {}) => api<User>(`/users/$
 export const createUser = (body: CreateUser, idempotencyKey = newIdempotencyKey()) => api<CreatedUser>("/users", { method: "POST", body, idempotencyKey });
 export const updateUser = (username: string, body: UpdateUser) => api<User>(`/users/${enc(username)}`, { method: "PATCH", body });
 export const inviteUser = (username: string) => api<Invite>(`/users/${enc(username)}/invite`, { method: "POST" });
+/** Sets a profile picture from the bytes of a PNG, JPEG or WebP. Answers with the user. */
+export const setAvatar = (username: string, picture: Blob) => api<User>(`/users/${enc(username)}/avatar`, { method: "PUT", raw: picture });
+export const removeAvatar = (username: string) => api<null>(`/users/${enc(username)}/avatar`, { method: "DELETE" });
 export const deleteUser = (username: string, force = false) => api<null>(`/users/${enc(username)}`, { method: "DELETE", query: { force } });
 
 // ------------------------------------------------------------------------------ Jobs

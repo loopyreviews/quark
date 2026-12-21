@@ -144,6 +144,7 @@ export interface UsageSummary {
 export interface UserUsage extends UsageSummary {
   username: string;
   display_name: string;
+  avatar_url?: string;
   running_jobs: number;
   queued_jobs: number;
   services: number;
@@ -198,6 +199,11 @@ export interface User {
   username: string;
   email?: string;
   display_name: string;
+  /**
+   * The profile picture: a relative URL carrying a version, so the bytes behind it never change.
+   * Absent when there is none.
+   */
+  avatar_url?: string;
   role: Role;
   status: UserStatus;
   policy: Policy;
@@ -209,8 +215,12 @@ export interface User {
 export interface UserRef {
   username: string;
   display_name: string;
+  avatar_url?: string;
   role: Role;
 }
+
+/** The largest profile picture the server accepts, in bytes (user.rs `AVATAR_MAX_BYTES`). */
+export const AVATAR_MAX_BYTES = 512 * 1024;
 
 /** An admin creating a user. With a password the account is ready; without, an invite link comes back. */
 export interface CreateUser {
@@ -412,6 +422,8 @@ export interface QueueInfo {
 export interface Job {
   id: string;
   owner: string;
+  /** The owner's profile picture, when they have one. See `User.avatar_url`. */
+  owner_avatar_url?: string;
   spec: JobSpec;
   state: JobState;
   /** A stable code; see `JobReason`. Kept as a string so a new code does not break the client. */
@@ -561,6 +573,8 @@ export interface ServiceUrl {
 export interface Service {
   id: string;
   owner: string;
+  /** The owner's profile picture, when they have one. See `User.avatar_url`. */
+  owner_avatar_url?: string;
   spec: ServiceSpec;
   state: ServiceState;
   reason?: string;
@@ -711,6 +725,8 @@ export interface AuditEvent {
   at: Timestamp;
   /** The username, or `system` for what the platform did by itself. */
   actor: string;
+  /** The actor's profile picture, while they exist and have one. */
+  actor_avatar_url?: string;
   /** The name of the API token used, if one was. */
   token?: string;
   /** The coding agent the request said it came from. Attribution only. */

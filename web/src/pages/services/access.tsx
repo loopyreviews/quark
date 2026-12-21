@@ -13,11 +13,12 @@ export const NEW_SECRET = "\u0000new";
 
 export function PeopleField({ chosen, onChange, owner }: { chosen: string[]; onChange: (v: string[]) => void; owner: string }) {
   const people = useResource((signal) => getDirectory({ signal }), []);
+  const pictures = Object.fromEntries((people.data ?? []).map((p) => [p.username, p.avatar_url]));
   const others = (people.data ?? []).filter((p) => p.username !== owner && !chosen.includes(p.username));
   return (
     <div className="stack gap-8">
       <span className="soft text-small">{chosen.length ? "You, admins and these people can open it." : "Only you and admins can open it."}</span>
-      {chosen.length ? <PersonChips people={chosen} onRemove={(u) => onChange(chosen.filter((x) => x !== u))} /> : null}
+      {chosen.length ? <PersonChips people={chosen} pictures={pictures} onRemove={(u) => onChange(chosen.filter((x) => x !== u))} /> : null}
       {people.error ? (
         <ErrorLine error={people.error} />
       ) : others.length ? (

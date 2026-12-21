@@ -35,6 +35,14 @@ quark user delete linus --yes           # refused while they have unfinished wor
 
 Send the invite link to the person it is for; it is a credential.
 
+Profile pictures: anyone sets or removes their own; an admin can remove anyone's.
+
+```sh
+quark user avatar set ./picture.png      # PNG, JPEG or WebP, at most 512 KiB; checked before sending
+quark user avatar remove --user grace --yes   # an admin removing someone else's
+quark user get grace --json              # .avatar_url is present only when they have one
+```
+
 ## Policy: permissions and limits
 
 Each role has a default policy in the settings; a user can carry overrides of single fields.

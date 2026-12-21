@@ -366,6 +366,9 @@ pub struct Service {
     pub id: String,
     /// The owner's username.
     pub owner: String,
+    /// The owner's profile picture, when they have one. See `User::avatar_url`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_avatar_url: Option<String>,
     pub spec: ServiceSpec,
     pub state: ServiceState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -484,6 +487,9 @@ pub enum ControlAction {
 pub struct Control {
     pub id: String,
     pub owner: String,
+    /// The owner's profile picture, when they have one. See `User::avatar_url`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner_avatar_url: Option<String>,
     pub spec: ControlSpec,
     pub urls: Vec<ServiceUrl>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

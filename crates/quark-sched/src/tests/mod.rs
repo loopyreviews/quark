@@ -84,6 +84,7 @@ fn service() -> Service {
     Service {
         id: "s".into(),
         owner: "ada".into(),
+        owner_avatar_url: None,
         spec: ServiceSpec::new("demo", "ada/demo", 8080, cpu(1)),
         state: ServiceState::Running,
         reason: None,
@@ -242,6 +243,7 @@ fn job(id: &str, owner: &str, cores: u32, h: u64) -> Job {
     Job {
         id: id.into(),
         owner: owner.into(),
+        owner_avatar_url: None,
         spec,
         state: JobState::Queued,
         reason: None,

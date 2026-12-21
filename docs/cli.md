@@ -3798,6 +3798,7 @@ Commands:
   invite     Make a fresh invite link, ending earlier ones
   directory  Every active user's name and role (anyone may read it)
   policy     A user's policy: their role's defaults with their own overrides
+  avatar     Set or remove a profile picture: your own, or anyone's for an admin
   help       Print this message or the help of the given subcommand(s)
 
 Options:
@@ -4221,6 +4222,88 @@ Examples:
   quark user policy set grace --allow public-services --deny native-runtime
   quark user policy set grace --unlimited cu-monthly --inherit max-cpu
   quark user policy set grace --pools gpu,cpu
+```
+
+### quark user avatar
+
+Set or remove a profile picture: your own, or anyone's for an admin
+
+```text
+Usage: quark user avatar <COMMAND>
+
+Commands:
+  set     Set a profile picture from a file.
+  remove  Remove a profile picture. [alias: rm]
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+
+Examples:
+  quark user avatar set ./me.png
+  quark user avatar remove --yes
+  quark user avatar remove --user grace --yes
+```
+
+### quark user avatar set
+
+Set a profile picture from a file.
+
+The file is sent as it is: a PNG, JPEG or WebP of at most 512 KiB, checked here and again by the
+server, which reads the kind from the file itself. It is shown round, so a square picture shows
+best; the dashboard can crop one. Prints the user afterwards.
+
+```text
+Usage: quark user avatar set [OPTIONS] <FILE>
+
+Arguments:
+  <FILE>
+          A PNG, JPEG or WebP file of at most 512 KiB. A square picture shows best
+
+Options:
+      --user <USERNAME>
+          Whose picture to set. Default: yours. Someone else's needs an admin
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+
+Examples:
+  quark user avatar set ./me.png
+  quark user avatar set ./grace.webp --user grace
+```
+
+### quark user avatar remove
+
+Remove a profile picture.
+
+People are drawn with their initials again. Removing a picture that is not there is not an error.
+
+```text
+Usage: quark user avatar remove [OPTIONS]
+
+Options:
+      --user <USERNAME>
+          Whose picture to remove. Default: yours. Someone else's needs an admin
+
+  -y, --yes
+          Do it without asking. Required when no one is at a terminal to answer
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+
+Examples:
+  quark user avatar remove --yes
+  quark user avatar remove --user grace --yes
 ```
 
 ## quark settings

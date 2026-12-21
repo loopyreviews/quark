@@ -23,6 +23,8 @@ pub struct UserRow {
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     pub last_seen_at: Option<DateTime<Utc>>,
+    /// The version of their profile picture, when they have one.
+    pub avatar: Option<String>,
 }
 
 impl std::fmt::Debug for UserRow {
@@ -54,6 +56,7 @@ impl UserRow {
             username: self.username.clone(),
             email: self.email.clone(),
             display_name: self.display_name.clone(),
+            avatar_url: self.avatar_url(),
             role: self.role,
             status: self.status,
             policy: role_policy.with(&self.overrides),
@@ -67,8 +70,16 @@ impl UserRow {
         UserRef {
             username: self.username.clone(),
             display_name: self.display_name.clone(),
+            avatar_url: self.avatar_url(),
             role: self.role,
         }
+    }
+
+    /// Where their profile picture is served, when they have one.
+    pub fn avatar_url(&self) -> Option<String> {
+        self.avatar
+            .as_deref()
+            .map(|v| quark_model::avatar_url(&self.username, v))
     }
 }
 
@@ -123,9 +134,12 @@ fn parse_status(s: &str) -> Result<UserStatus> {
     }
 }
 
-/// The columns of `users`, in the order [`user_from_row`] reads them, prefixed by `p`.
+/// The columns of `users`, in the order [`user_from_row`] reads them, from a table aliased `u`. The
+/// last is the version of their picture, which the queries of jobs, services and controls select
+/// the same way for their owners.
 pub(crate) const USER_COLUMNS: &str = "u.id, u.username, u.email, u.display_name, u.role, u.status, \
-     u.password_hash, u.overrides, u.created_at, u.updated_at, u.last_seen_at";
+     u.password_hash, u.overrides, u.created_at, u.updated_at, u.last_seen_at, \
+     (SELECT a.version FROM avatars a WHERE a.user_id = u.id)";
 
 /// Reads a user from a row that selected [`USER_COLUMNS`] (with any columns before them).
 pub(crate) fn user_from_row(r: &SqliteRow, offset: usize) -> Result<UserRow> {
@@ -146,6 +160,7 @@ pub(crate) fn user_from_row(r: &SqliteRow, offset: usize) -> Result<UserRow> {
         created_at: dt(r.try_get(offset + 8)?)?,
         updated_at: dt(r.try_get(offset + 9)?)?,
         last_seen_at: opt_dt(r.try_get(offset + 10)?)?,
+        avatar: r.try_get(offset + 11)?,
     })
 }
 

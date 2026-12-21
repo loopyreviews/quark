@@ -70,7 +70,7 @@ function EventRow({ e }: { e: AuditEvent }) {
   const system = e.actor === "system";
   return (
     <Row
-      lead={system ? <span className="audit-system" aria-hidden="true">Q</span> : <Avatar name={e.actor} size={26} />}
+      lead={system ? <span className="audit-system" aria-hidden="true">Q</span> : <Avatar name={e.actor} src={e.actor_avatar_url} size={26} />}
       name={<span className="audit-summary">{e.summary}</span>}
       line={
         <>

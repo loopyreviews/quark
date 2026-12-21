@@ -483,6 +483,18 @@ const HELP: &[Entry] = &[
         "quark user policy get grace\n  quark user policy set grace --max-priority urgent --cu-weekly 1000",
     ),
     (
+        "user avatar set",
+        "Set a profile picture from a file.",
+        "The file is sent as it is: a PNG, JPEG or WebP of at most 512 KiB, checked here and again by the server, which reads the kind from the file itself. It is shown round, so a square picture shows best; the dashboard can crop one. Prints the user afterwards.",
+        "quark user avatar set ./me.png\n  quark user avatar set ./grace.webp --user grace",
+    ),
+    (
+        "user avatar remove",
+        "Remove a profile picture.",
+        "People are drawn with their initials again. Removing a picture that is not there is not an error.",
+        "quark user avatar remove --yes\n  quark user avatar remove --user grace --yes",
+    ),
+    (
         "user policy get",
         "",
         "Every field of the effective policy, and whether it comes from the role or is overridden for this user.",
