@@ -54,7 +54,9 @@ async function loadMe(signal?: AbortSignal): Promise<Me | null> {
   try {
     return await getMe({ signal });
   } catch (e) {
-    if (e instanceof ApiError && e.status === 401) {
+    // Nobody is signed in: either no session, or no account can exist yet because first-run
+    // setup is still open (`GET /info` says which, and the app sends the visitor to setup).
+    if (e instanceof ApiError && (e.status === 401 || e.code === "setup_required")) {
       return null;
     }
     throw e;

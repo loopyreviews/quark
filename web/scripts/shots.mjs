@@ -56,12 +56,21 @@ async function open(theme, size) {
  * never goes quiet. Instead, wait for the load and then for every skeleton to give way.
  */
 async function load(page, url) {
-  await page.goto(url, { waitUntil: "load" }).catch(() => undefined);
+  // Leaving a page that holds a stream open can abort the navigation; try once more rather than
+  // photograph the page we meant to leave.
+  for (let i = 0; i < 2; i++) {
+    await page.goto(url, { waitUntil: "load" }).catch(() => undefined);
+    if (page.url() === url) {
+      break;
+    }
+  }
   await page.waitForFunction(() => document.querySelector("#root > *") && !document.querySelector(".bone"), { timeout: 8000 }).catch(() => undefined);
 }
 
 async function signIn(page, user = "ada") {
-  await load(page, `${BASE}/signin`);
+  // Sign in from a static file on the same origin: the app itself may redirect while the request
+  // is in flight (a page with a session leaves /signin), which would destroy the call.
+  await page.goto(`${BASE}/brand/favicon.svg`);
   await page.evaluate(async (u) => {
     const r = await fetch("/api/v1/auth/login", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ login: u, password: "correct-horse-battery" }) });
     if (!r.ok) {
@@ -95,11 +104,22 @@ async function visit(page, path, file, opts = {}) {
   if (only && !file.includes(only)) {
     return;
   }
-  await load(page, `${BASE}${path}`);
-  if (opts.act) {
-    await opts.act(page);
+  // Vite reloads the page when it first meets a dependency it hasn't optimised yet, which can
+  // land in the middle of a step; start that step again on the reloaded page, once.
+  for (let attempt = 0; ; attempt++) {
+    await load(page, `${BASE}${path}`);
+    try {
+      if (opts.act) {
+        await opts.act(page);
+      }
+      await shot(page, file, opts);
+      return;
+    } catch (e) {
+      if (attempt > 0 || !/context was destroyed|detached/i.test(String(e?.message))) {
+        throw e;
+      }
+    }
   }
-  await shot(page, file, opts);
 }
 
 try {

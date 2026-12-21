@@ -410,7 +410,7 @@ export function JobPage({ id }: { id: string }) {
     return (
       <Page>
         <PageHeader title={<Bone w={180} h={22} />} back={back} />
-        <div className="grid-2">
+        <div className="grid-2 is-top">
           <Card pad>
             <Bone w="60%" h={14} />
           </Card>
@@ -461,7 +461,7 @@ export function JobPage({ id }: { id: string }) {
         <Actions job={j} actions={actions} />
       </PageHeader>
 
-      <div className="grid-2">
+      <div className="grid-2 is-top">
         <Card>
           <StatusLine job={j} />
           <div className="card-pad" style={{ paddingTop: 4 }}>

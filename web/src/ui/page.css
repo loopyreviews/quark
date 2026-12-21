@@ -132,6 +132,10 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
 }
+/* For cards of unrelated length side by side: each keeps its own height instead of stretching. */
+.grid-2.is-top {
+  align-items: start;
+}
 .grid-3 {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -259,6 +263,10 @@ button.row:hover,
     order: 3;
     width: 100%;
     justify-content: space-between;
+  }
+  /* A row with no figure keeps its state at the right edge, as on every other row. */
+  .row-end > :only-child {
+    margin-left: auto;
   }
   /* Figures right-align to line up in a column; on their own line they start at the left edge. */
   .row-figure {
