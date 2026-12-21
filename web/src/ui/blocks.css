@@ -107,6 +107,7 @@
 /* ------------------------------------------------------------------ Annotated code */
 
 .annotated {
+  container-type: inline-size;
   min-width: 0;
   overflow: auto;
   border-radius: 10px;
@@ -154,6 +155,8 @@
   font-size: 12.5px;
   line-height: 18px;
   white-space: normal;
+  /* Wraps at the visible width, not at the longest line of code, so a note reads in full on a phone. */
+  max-width: calc(100cqw - 64px);
 }
 .annotated-note.is-err {
   color: var(--err-dot);
@@ -555,6 +558,14 @@
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+
+/* A stat's unit ("CU"), set smaller and soft but kept on the value's line, also on a phone, where
+   a stat's aside (.soft) moves under the value. */
+.stat-unit {
+  color: var(--ink-soft);
+  font-size: 14px;
+  letter-spacing: -0.005em;
 }
 
 /* Stats inside a padded card, flush with its edges. */

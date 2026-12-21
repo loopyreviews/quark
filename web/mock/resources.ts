@@ -80,6 +80,11 @@ interface Store {
 
 const stores = new WeakMap<World, Store>();
 
+/** Seeds this file's fixtures for a world, so the dashboards its pipelines made exist for part2.ts too. */
+export function seedResources(world: World): void {
+  store(world);
+}
+
 function store(world: World): Store {
   let s = stores.get(world);
   if (!s) {

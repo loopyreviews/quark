@@ -95,7 +95,7 @@ function PlanPanel({ checked }: { checked: Checked | null }) {
           <div className="stat">
             <span className="stat-label">Jobs at most</span>
             <span className="stat-value">
-              {cu(plan.max_cost)} <span className="soft">CU</span>
+              {cu(plan.max_cost)} <span className="stat-unit">CU</span>
             </span>
           </div>
           {hasServices ? (

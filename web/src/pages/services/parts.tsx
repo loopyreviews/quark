@@ -174,7 +174,7 @@ export function ServiceEstimate({
           <div className="stat">
             <span className="stat-label">{persistent ? "This month" : "At most"}</span>
             <span className="stat-value">
-              {cu(e.max_cost)} <span className="soft">CU</span>
+              {cu(e.max_cost)} <span className="stat-unit">CU</span>
             </span>
           </div>
         </div>

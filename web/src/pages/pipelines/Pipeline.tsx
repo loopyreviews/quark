@@ -206,7 +206,7 @@ export function PipelinePage({ name }: { name: string }) {
             label={p.cu.rate ? `Units used, ${rate(p.cu.rate)} now` : "Units used"}
             value={
               <>
-                {cu(p.cu.used)} <span className="soft">CU</span>
+                {cu(p.cu.used)} <span className="stat-unit">CU</span>
               </>
             }
           />
