@@ -237,6 +237,11 @@ pub(super) async fn scrape(State(s): State<AppState>, h: HeaderMap) -> ApiResult
                 .set(spent.get(id).copied().unwrap_or_default());
         }
     }
+    if let Some(bytes) = crate::images::stored_bytes(&s).await {
+        m.registry_bytes
+            .with_label_values::<&str>(&[])
+            .set(bytes as f64);
+    }
     let mut output = m.render().map_err(anyhow::Error::from)?;
     if let Some(instruments) = &r.instruments {
         output.push_str(&instruments.render().map_err(anyhow::Error::from)?);

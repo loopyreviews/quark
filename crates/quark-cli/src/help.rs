@@ -327,8 +327,8 @@ const HELP: &[Entry] = &[
     (
         "metrics query",
         "",
-        "Runs a PromQL query over the metrics you may see: your workloads' own metrics and the platform's figures about them. --since (default 1h) or --start/--end set the range; --step defaults to about a hundredth of it.",
-        "quark metrics query 'rate(steps_total[5m])' --since 2h\n  quark metrics query 'pod_memory_working_set_bytes{quark_name=\"train\"}' --start 2026-01-05T09:00:00Z --end 2026-01-05T12:00:00Z --json",
+        "Runs a PromQL query over the metrics you may see: your workloads' own metrics and the platform's figures about them. --since (default 1h) or --start/--end set the range; --step defaults to about a hundredth of it. --job, --service and --pipeline take your name for a thing (or its id) and let the query say $job, $service and $pipeline: the first two stand for the id, to match with quark_id.",
+        "quark metrics query 'rate(steps_total[5m])' --since 2h\n  quark metrics query 'pod_memory_working_set_bytes{quark_id=\"$job\"}' --job train --start 2026-01-05T09:00:00Z --end 2026-01-05T12:00:00Z --json",
     ),
     (
         "control list",

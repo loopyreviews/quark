@@ -204,14 +204,22 @@ async fn binary_and_sidecars() {
         }
         tokio::time::sleep(pause).await;
     }
-    let logs = fs::read_to_string(&log).unwrap();
-    for route in [SD, PUSHED, "/metrics"] {
-        assert!(
-            logs.lines()
-                .any(|l| l.contains(&format!("path={route} ")) && l.contains("status=200")),
-            "{route}"
-        );
+    // Each scrape job keeps its own clock, so the first visits land at different moments: the
+    // pushed series arriving says nothing yet about the other two routes.
+    let mut unvisited = vec![SD, PUSHED, "/metrics"];
+    for _ in 0..60 {
+        let logs = fs::read_to_string(&log).unwrap();
+        unvisited.retain(|route| {
+            !logs
+                .lines()
+                .any(|l| l.contains(&format!("path={route} ")) && l.contains("status=200"))
+        });
+        if unvisited.is_empty() {
+            break;
+        }
+        tokio::time::sleep(pause).await;
     }
+    assert!(unvisited.is_empty(), "never scraped: {unvisited:?}");
     assert_eq!(value(query(&owner)).await["series"][0]["points"][0][1], 7.);
     assert_eq!(value(query(&other)).await["series"], json!([]));
     assert_eq!(

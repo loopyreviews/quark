@@ -1,0 +1,120 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Quark header</title>
+<style>
+  html, body { margin: 0; overflow: hidden; }
+  body { position: relative; }
+  .sky, .wash { position: absolute; inset: 0; overflow: hidden; }
+  /* Each band of light is a soft ellipse, blurred, turned and stretched across the frame. */
+  .band { position: absolute; border-radius: 50%; filter: blur(var(--blur)); transform: rotate(var(--rot)); }
+  .stars { position: absolute; inset: 0; }
+  .grain { position: absolute; inset: 0; mix-blend-mode: overlay; }
+  .lockup { position: absolute; inset: 0; display: grid; place-items: center; }
+  .lockup svg { display: block; }
+</style>
+<script>
+  // The driver polls this; see render.py.
+  window.__render = { done: false };
+  window.addEventListener("error", (e) => { window.__render = { error: e.message || "a file did not load" }; }, true);
+</script>
+</head>
+<body>
+<script type="module">
+// Header banners after Qubit's email headers: an aurora with a few stars on night (dark), a
+// pastel wash on a warm light ground (light), fine grain over both, and the lockup centred:
+// white on dark, ink on light.
+// Query string: mode=dark|light, seed=N, w, h (CSS px).
+const q = new URLSearchParams(location.search);
+const dark = q.get("mode") !== "light";
+const W = Number(q.get("w") ?? 1120), H = Number(q.get("h") ?? 288);
+let seed = Math.max(1, Number(q.get("seed") ?? 5) * 104729 % 2147483647);
+const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+document.body.style.width = `${W}px`;
+document.body.style.height = `${H}px`;
+document.body.style.background = dark ? "#10120f" : "#f2f2f1";
+
+// Bands as [left, top, width, height] in fractions of the frame, colour, opacity, blur (px),
+// rotation (deg). The colours are the tiles' glass, so the headers and the renders are one family.
+const BANDS = dark ? [
+  [-0.12, -0.35, 0.62, 0.95, "#7a63f0", 0.7, 60, -6],   // violet, upper left
+  [0.38, -0.55, 0.7, 0.85, "#40327a", 0.8, 70, 4],      // dusk, top
+  [-0.2, 0.3, 0.75, 0.46, "#2fc48f", 0.8, 46, -7],      // green ribbon, left
+  [0.22, 0.16, 0.95, 0.38, "#3bd2a0", 0.75, 44, -10],   // green ribbon, across
+  [0.48, 0.34, 0.6, 0.26, "#9cf0c6", 0.45, 30, -12],    // its bright core
+  [0.62, 0.66, 0.55, 0.66, "#ec7896", 0.7, 60, -4],     // rose, lower right
+  [0.84, 0.56, 0.3, 0.5, "#f6ad72", 0.5, 56, 0],        // amber, far right
+  [0.0, 0.85, 0.5, 0.5, "#1f6a54", 0.7, 60, 0],         // deep green, lower left
+] : [
+  [-0.12, -0.4, 0.62, 1.0, "#bfa9ff", 0.95, 60, -6],    // lilac, upper left
+  [0.42, -0.5, 0.7, 0.8, "#cfc4ff", 0.85, 60, 4],       // pale lilac, top
+  [-0.2, 0.32, 0.8, 0.5, "#a6ecc9", 1.0, 48, -7],       // mint ribbon
+  [0.25, 0.18, 0.9, 0.42, "#b2eed8", 0.9, 48, -10],
+  [0.6, 0.66, 0.55, 0.62, "#ffbccb", 0.95, 60, -4],     // rose, lower right
+  [0.84, 0.52, 0.3, 0.55, "#ffcfa8", 0.85, 56, 0],      // peach, far right
+  [0.0, 0.84, 0.55, 0.52, "#f6e6b0", 0.9, 60, 0],       // butter, lower left
+];
+
+const sky = document.createElement("div");
+sky.className = dark ? "sky" : "wash";
+for (const [l, t, w, h, c, o, b, r] of BANDS) {
+  const d = document.createElement("div");
+  d.className = "band";
+  Object.assign(d.style, {
+    left: `${l * W}px`, top: `${t * H}px`, width: `${w * W}px`, height: `${h * H}px`,
+    background: `radial-gradient(closest-side, ${c}, transparent)`, opacity: o,
+  });
+  d.style.setProperty("--blur", `${b}px`);
+  d.style.setProperty("--rot", `${r}deg`);
+  sky.appendChild(d);
+}
+document.body.appendChild(sky);
+
+// A few stars in the dark one, sparse and faint, kept out of the brightest band.
+if (dark) {
+  const c = document.createElement("canvas");
+  c.className = "stars";
+  c.width = W * 2; c.height = H * 2;
+  c.style.width = `${W}px`; c.style.height = `${H}px`;
+  const g = c.getContext("2d");
+  for (let i = 0; i < 46; i++) {
+    const x = rand() * W, y = rand() * H;
+    const inBand = y > H * (0.42 - x / W * 0.18) && y < H * (0.72 - x / W * 0.18);
+    if (inBand && rand() < 0.8) continue;
+    const r = 0.35 + rand() * rand() * 0.9, a = 0.25 + rand() * 0.65;
+    g.fillStyle = `rgba(255,255,255,${a})`;
+    g.beginPath(); g.arc(x * 2, y * 2, r * 2, 0, Math.PI * 2); g.fill();
+  }
+  document.body.appendChild(c);
+}
+
+// Grain: seeded fractal noise, laid over the colour so no gradient bands.
+const grain = document.createElement("div");
+grain.className = "grain";
+grain.style.opacity = dark ? 0.32 : 0.22;
+grain.style.backgroundImage = `url("data:image/svg+xml;utf8,${encodeURIComponent(
+  `<svg xmlns='http://www.w3.org/2000/svg' width='${W}' height='${H}'><filter id='n'>` +
+  `<feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' seed='${Number(q.get("seed") ?? 5)}' stitchTiles='stitch'/>` +
+  `<feColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 0 0 0 .55 0'/></filter>` +
+  `<rect width='100%' height='100%' filter='url(%23n)'/></svg>`).replace(/%2523/g, "%23")}")`;
+document.body.appendChild(grain);
+
+// The lockup, as drawn: white on the aurora, ink on the pastel wash. The star stands on its own
+// in both; it never sits on a tile.
+const LOCKUP_H = Math.round(H * 0.36);
+const svg = (await (await fetch("../../quark-lockup.svg")).text())
+  .replace("<svg ", `<svg style="color:${dark ? "#fff" : "#181d16"}" `);
+const box = document.createElement("div");
+box.className = "lockup";
+box.innerHTML = svg;
+const el = box.querySelector("svg");
+el.style.height = `${LOCKUP_H}px`;
+el.style.width = `${LOCKUP_H * 1139.6 / 337.2}px`;
+document.body.appendChild(box);
+
+await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+window.__render = { done: true };
+</script>
+</body>
+</html>

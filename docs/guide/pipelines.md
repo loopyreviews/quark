@@ -33,7 +33,7 @@ dashboards:
     target: {job: train, pipeline: nightly}
     charts:
       - {title: Loss, query: 'train_loss{quark_id="$job"}'}
-      - {title: CPU, query: 'rate(pod_cpu_usage_seconds_total{quark_pipeline="$pipeline"}[5m])', legend: '{{quark_name}}'}
+      - {title: CPU, query: 'rate(pod_cpu_usage_seconds_total{quark_id="$job"}[5m])', legend: '{{pod}}'}
 ```
 
 Inside a manifest, jobs name each other in `after`, and dashboards and controls name the

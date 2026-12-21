@@ -5019,7 +5019,8 @@ Run an instant query, or a range query with --since or --start/--end
 
 Runs a PromQL query over the metrics you may see: your workloads' own metrics and the platform's
 figures about them. --since (default 1h) or --start/--end set the range; --step defaults to about a
-hundredth of it.
+hundredth of it. --job, --service and --pipeline take your name for a thing (or its id) and let the
+query say $job, $service and $pipeline: the first two stand for the id, to match with quark_id.
 
 Usage: quark metrics query [OPTIONS] <QUERY>
 
@@ -5064,8 +5065,17 @@ Options:
       --step <DURATION>
           Seconds between points of a range query. Default: about 100 points
 
+      --job <JOB>
+          The job that `$job` in the query stands for: its id, or your name for it
+
       --no-color
           No colour, even on a terminal. NO_COLOR does the same
+
+      --service <SERVICE>
+          The service that `$service` in the query stands for: its id, or your name for it
+
+      --pipeline <PIPELINE>
+          The pipeline that `$pipeline` in the query stands for
 
   -h, --help
           Print help (see a summary with '-h')
@@ -5075,7 +5085,7 @@ Options:
 
 Examples:
   quark metrics query 'rate(steps_total[5m])' --since 2h
-  quark metrics query 'pod_memory_working_set_bytes{quark_name="train"}' --start
+  quark metrics query 'pod_memory_working_set_bytes{quark_id="$job"}' --job train --start
   2026-01-05T09:00:00Z --end 2026-01-05T12:00:00Z --json
 
 ===== quark control --help

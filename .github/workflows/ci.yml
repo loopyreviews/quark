@@ -58,6 +58,14 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - run: cargo test --locked --workspace
+      # The same tests again, this time against the Prometheus and Grafana images the chart
+      # runs, so what the scrape configuration and the proxies do is checked on the real thing.
+      - name: Telemetry against real Prometheus and Grafana
+        env:
+          QUARK_OBSERVE_DOCKER: "1"
+        run: |
+          cargo test --locked -p quark-observe --test sidecars
+          cargo test --locked -p quark-server --test observability
 
   dashboard:
     runs-on: ubuntu-24.04

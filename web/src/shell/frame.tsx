@@ -16,16 +16,23 @@ export function useTitle(title: string | null | undefined) {
   }, [title]);
 }
 
-/** A centred page on the ground: the lockup, then one card. The theme toggle sits in the corner. */
-export function Standalone({ children }: { children: ReactNode }) {
+/**
+ * A centred page on the ground: the lockup, then one card. The theme toggle sits in the corner.
+ * `art` is for the pages people arrive at: on a wide screen the tile render fills a pane beside
+ * the card (`brand/renders`, made by `brand/tools/renders`).
+ */
+export function Standalone({ children, art = false }: { children: ReactNode; art?: boolean }) {
   const [theme, toggle] = useTheme();
   return (
-    <main className="standalone">
-      <div className="standalone-corner">
-        <IconButton icon={theme === "dark" ? "sun" : "moon"} label={theme === "dark" ? "Light mode" : "Dark mode"} onClick={toggle} />
+    <main className={art ? "standalone has-art" : "standalone"}>
+      <div className="standalone-main">
+        <div className="standalone-corner">
+          <IconButton icon={theme === "dark" ? "sun" : "moon"} label={theme === "dark" ? "Light mode" : "Dark mode"} onClick={toggle} />
+        </div>
+        <Logo height={32} />
+        {children}
       </div>
-      <Logo height={32} />
-      {children}
+      {art ? <div className="standalone-art" aria-hidden="true" /> : null}
     </main>
   );
 }
