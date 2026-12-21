@@ -92,3 +92,7 @@ cargo test --workspace
 
 Before calling a change done, read [AGENTS.md](AGENTS.md): formatting, lints and tests that
 must pass, how a change to the API contract is made, and how to sign off a commit.
+
+## License
+
+Quark is released under the [MIT license](LICENSE).
