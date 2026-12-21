@@ -1,0 +1,112 @@
+// One typed function per route the dashboard uses, named after docs/api.md. Pages call these,
+// never `fetch`, so a route change is a change in one place.
+import { api, newIdempotencyKey, type RequestOptions } from "./client.ts";
+import type {
+  AcceptInvite,
+  Capacity,
+  ChangePassword,
+  CreatedToken,
+  CreateToken,
+  DeviceDecision,
+  DeviceRequest,
+  Estimate,
+  Invite,
+  Job,
+  JobPatch,
+  JobSpec,
+  JobState,
+  Login,
+  Me,
+  Node,
+  Page,
+  Queue,
+  ServerInfo,
+  Service,
+  Settings,
+  Setup,
+  Token,
+  UsageGroup,
+  UsageSeries,
+  UsageSummary,
+  UserRef,
+  WorkloadEvent,
+} from "./types.ts";
+
+type Signal = { signal?: AbortSignal };
+
+const enc = encodeURIComponent;
+
+// ------------------------------------------------------------------------------ Platform
+
+export const getInfo = (o: Signal = {}) => api<ServerInfo>("/info", o);
+export const getSettings = (o: Signal = {}) => api<Settings>("/settings", o);
+
+// ------------------------------------------------------------------------------ Accounts
+
+export const getMe = (o: Signal = {}) => api<Me>("/auth/me", o);
+export const login = (body: Login) => api<Me>("/auth/login", { method: "POST", body });
+export const logout = () => api<null>("/auth/logout", { method: "POST" });
+export const setup = (body: Setup) => api<Me>("/auth/setup", { method: "POST", body });
+export const changePassword = (body: ChangePassword) => api<null>("/auth/password", { method: "POST", body });
+export const getInvite = (token: string, o: Signal = {}) => api<Invite>(`/auth/invites/${enc(token)}`, o);
+export const acceptInvite = (body: AcceptInvite) => api<Me>("/auth/invites/accept", { method: "POST", body });
+export const getDeviceRequest = (userCode: string, o: Signal = {}) => api<DeviceRequest>(`/auth/device/${enc(userCode)}`, o);
+export const decideDevice = (body: DeviceDecision) => api<null>("/auth/device/approve", { method: "POST", body });
+
+export const listTokens = (o: Signal = {}) => api<Page<Token>>("/tokens", o);
+export const createToken = (body: CreateToken, idempotencyKey = newIdempotencyKey()) =>
+  api<CreatedToken>("/tokens", { method: "POST", body, idempotencyKey });
+export const revokeToken = (id: string) => api<null>(`/tokens/${enc(id)}`, { method: "DELETE" });
+
+export const getDirectory = (o: Signal = {}) => api<UserRef[]>("/directory", o);
+
+// ------------------------------------------------------------------------------ Jobs
+
+export interface JobFilter {
+  /** Specific states, or `active` / `finished`. */
+  state?: (JobState | "active" | "finished")[];
+  name?: string;
+  pipeline?: string;
+  user?: string;
+  all?: boolean;
+  limit?: number;
+  cursor?: string;
+}
+
+export const listJobs = (f: JobFilter = {}, o: Signal = {}) =>
+  api<Page<Job>>("/jobs", { ...o, query: { state: f.state, name: f.name, pipeline: f.pipeline, user: f.user, all: f.all, limit: f.limit, cursor: f.cursor } });
+export const getJob = (id: string, o: Signal = {}) => api<Job>(`/jobs/${enc(id)}`, o);
+export const submitJob = (spec: JobSpec, idempotencyKey: string) => api<Job>("/jobs", { method: "POST", body: spec, idempotencyKey });
+export const estimateJob = (spec: JobSpec, o: Signal = {}) => api<Estimate>("/estimate", { ...o, method: "POST", body: spec });
+export const patchJob = (id: string, body: JobPatch) => api<Job>(`/jobs/${enc(id)}`, { method: "PATCH", body });
+export const cancelJob = (id: string) => api<Job>(`/jobs/${enc(id)}/cancel`, { method: "POST" });
+export const retryJob = (id: string) => api<Job>(`/jobs/${enc(id)}/retry`, { method: "POST", idempotencyKey: newIdempotencyKey() });
+export const deleteJob = (id: string) => api<null>(`/jobs/${enc(id)}`, { method: "DELETE" });
+export const getJobEvents = (id: string, o: Signal = {}) => api<WorkloadEvent[]>(`/jobs/${enc(id)}/events`, o);
+
+export interface LogQuery {
+  worker?: number;
+  attempt?: number;
+  tail?: number;
+  timestamps?: boolean;
+  follow?: boolean;
+}
+
+/** The path and query of a job's log stream, for `streamLines`. */
+export function jobLogsRequest(id: string, q: LogQuery): { path: string; query: RequestOptions["query"] } {
+  return { path: `/jobs/${enc(id)}/logs`, query: { worker: q.worker, attempt: q.attempt, tail: q.tail, timestamps: q.timestamps, follow: q.follow } };
+}
+
+export const getQueue = (pool: string | null = null, o: Signal = {}) => api<Queue>("/queue", { ...o, query: { pool } });
+
+// ------------------------------------------------------------------------------ Services
+
+export const listServices = (o: Signal & { all?: boolean } = {}) => api<Page<Service>>("/services", { signal: o.signal, query: { all: o.all } });
+
+// ------------------------------------------------------------------------------ Compute
+
+export const listNodes = (o: Signal = {}) => api<Node[]>("/nodes", o);
+export const getCapacity = (o: Signal = {}) => api<Capacity>("/capacity", o);
+export const getUsage = (o: Signal = {}) => api<UsageSummary>("/usage", o);
+export const getUsageSeries = (q: { group?: UsageGroup; from?: string; to?: string; step?: number }, o: Signal = {}) =>
+  api<UsageSeries>("/usage/series", { ...o, query: q });

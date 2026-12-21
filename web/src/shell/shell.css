@@ -1,0 +1,316 @@
+/* The signed-in frame: a top bar on the ground, then the sidebar and content panes with 6px
+   gutters (Qubit's bento, Rex's values). The chosen nav row lifts onto the card, as in the canvas's
+   list-row, and the lift glides between rows. */
+
+.app {
+  min-height: 100dvh;
+  background: var(--ground);
+}
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-topbar);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  height: var(--topbar-h);
+  padding: 0 12px 0 16px;
+  background: var(--ground);
+}
+.topbar-left,
+.topbar-right {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.topbar-left {
+  gap: 10px;
+}
+.topbar-right {
+  flex-shrink: 0;
+  gap: 4px;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px;
+  border-radius: 8px;
+  color: var(--ink);
+}
+.lockup,
+.mark {
+  display: inline-block;
+  flex-shrink: 0;
+  color: inherit;
+}
+.lockup svg,
+.mark svg {
+  display: block;
+  width: auto;
+  height: 100%;
+}
+
+/* The palette trigger reads as a search field: the page's way to go anywhere. */
+.jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: 260px;
+  height: var(--control-h);
+  padding: 0 6px 0 11px;
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--ink-soft);
+  font-size: 13px;
+  transition: background-color var(--dur-hover) ease;
+}
+.jump:hover {
+  background: var(--tint-hover);
+}
+.jump .kbd {
+  margin-left: auto;
+}
+
+.live-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--ink-soft);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.avatar-btn {
+  display: inline-flex;
+  margin-left: 4px;
+  border-radius: 50%;
+}
+
+.account-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 9px;
+}
+.account-who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.account-name {
+  overflow: hidden;
+  font-size: 13.5px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.account-sub {
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bento {
+  display: flex;
+  gap: var(--gap);
+  padding: 0 var(--gap) var(--gap);
+}
+.pane {
+  border-radius: var(--radius);
+  background: var(--pane);
+}
+
+.sidebar {
+  position: sticky;
+  top: var(--topbar-h);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  flex-shrink: 0;
+  width: var(--sidebar-w);
+  height: calc(100dvh - var(--topbar-h) - var(--gap));
+  padding: 12px 8px;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.nav-group {
+  display: flex;
+  flex-direction: column;
+}
+.nav-group-title {
+  margin: 0 10px 4px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 16px;
+}
+.nav-rows {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.nav-pill {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 32px;
+  border-radius: var(--radius-row);
+  background: var(--card);
+  box-shadow:
+    0 0 0 0.5px var(--line),
+    0 2px 8px -3px rgba(16, 18, 15, 0.12);
+  transition: transform var(--dur-slide) var(--ease);
+}
+.nav-pill.is-fresh {
+  transition: none;
+}
+.nav-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius-row);
+  color: var(--ink-soft);
+  font-size: 13px;
+  transition:
+    color var(--dur-hover) ease,
+    background-color var(--dur-hover) ease;
+}
+.nav-row:not(.is-active):hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.nav-row.is-active {
+  color: var(--ink);
+}
+.nav-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nav-count {
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+.nav-foot {
+  margin-top: auto;
+  padding: 0 10px;
+  color: var(--ink-faint);
+  font-size: 11.5px;
+  line-height: 16px;
+}
+
+.content {
+  flex: 1;
+  min-width: 0;
+  min-height: calc(100dvh - var(--topbar-h) - var(--gap));
+  padding: 18px 20px 28px;
+}
+
+.mobile-only {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .jump {
+    width: auto;
+  }
+  .jump-text,
+  .jump .kbd {
+    display: none;
+  }
+}
+@media (max-width: 760px) {
+  .sidebar {
+    display: none;
+  }
+  .mobile-only {
+    display: inline-flex;
+  }
+  .content {
+    padding: 14px 12px 22px;
+  }
+  .topbar {
+    padding: 0 8px 0 10px;
+  }
+}
+
+/* Signed-out pages and the 404: centred on the ground, the lockup above one card. */
+.standalone {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 22px;
+  min-height: 100dvh;
+  padding: 32px 16px;
+  background: var(--ground);
+}
+.standalone-corner {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+.standalone-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 400px;
+  max-width: 100%;
+  padding: 24px;
+  border-radius: var(--radius);
+  background: var(--pane);
+}
+.standalone-card.is-wide {
+  width: 460px;
+}
+.standalone-title {
+  font-size: 20px;
+  font-weight: 400;
+  line-height: 26px;
+  letter-spacing: -0.015em;
+}
+.standalone-line {
+  margin-top: -10px;
+  color: var(--ink-soft);
+  font-size: 13.5px;
+  line-height: 20px;
+}
+.standalone-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.standalone-foot {
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  text-align: center;
+}
+.standalone-foot a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-underline-offset: 3px;
+}
+
+/* The loading frame mirrors the real one so nothing jumps when the session lands. */
+.shell-skeleton .nav-row {
+  pointer-events: none;
+}
