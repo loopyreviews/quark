@@ -7,3 +7,7 @@ mod metrics;
 pub use metrics::*;
 mod push;
 pub use push::*;
+mod query;
+pub use query::*;
+mod client;
+pub use client::*;
