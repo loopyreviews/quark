@@ -83,6 +83,13 @@ describe("api", () => {
     expect(errorMessage(err)).toMatch(/Check your connection/);
   });
 
+  it("keeps a line that is already in words, and has a fallback for everything else", () => {
+    expect(errorMessage("That username or password is not right.")).toBe("That username or password is not right.");
+    expect(errorMessage(new Error("boom"))).toMatch(/Something went wrong/);
+    expect(errorMessage("  ")).toMatch(/Something went wrong/);
+    expect(errorMessage(null)).toMatch(/Something went wrong/);
+  });
+
   it("lets an abort through untouched", async () => {
     fetchMock.mockRejectedValue(new DOMException("The operation was aborted.", "AbortError"));
     const err = await failure(api("/jobs"));

@@ -236,10 +236,16 @@ export function isAbort(e: unknown): boolean {
   return e instanceof DOMException && e.name === "AbortError";
 }
 
-/** One sentence for any failure: the server's message, or a plain fallback. */
+/**
+ * One sentence for any failure: the server's message, a line already put into words (a form's
+ * `serverLine`), or a plain fallback for anything else.
+ */
 export function errorMessage(e: unknown): string {
   if (e instanceof ApiError) {
     return e.message;
+  }
+  if (typeof e === "string" && e.trim()) {
+    return e;
   }
   return "Something went wrong. Try again.";
 }

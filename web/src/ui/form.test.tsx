@@ -1,7 +1,8 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, render, renderHook, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../api/client.ts";
 import { mapViolations, sortViolations, useForm } from "./form.ts";
+import { ErrorLine } from "./page.tsx";
 
 const policyError = () =>
   new ApiError(403, {
@@ -101,5 +102,35 @@ describe("useForm", () => {
     expect(result.current.busy).toBe(false);
     act(() => result.current.reset());
     expect(result.current.values.name).toBe("");
+  });
+});
+
+describe("a form's line on the page", () => {
+  // The line is a sentence by the time the page draws it, not an error object: a refusal without
+  // violations (a wrong password, a quota) must read as the server wrote it.
+  function Refused() {
+    const form = useForm({ initial: { name: "ada" } });
+    return (
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          void form.submit(async () => {
+            throw new ApiError(429, { code: "quota_exceeded", message: "You have 3 integrations of your own, the most an account may have.", hint: "Delete one you no longer use.", retryable: false });
+          });
+        }}
+      >
+        <ErrorLine error={form.serverLine} />
+        <button type="submit">Send</button>
+      </form>
+    );
+  }
+
+  it("shows the server's sentence and its hint", async () => {
+    render(<Refused />);
+    expect(screen.queryByRole("alert")).toBeNull();
+    await act(async () => {
+      screen.getByRole("button", { name: "Send" }).click();
+    });
+    expect(screen.getByRole("alert").textContent).toBe("You have 3 integrations of your own, the most an account may have. Delete one you no longer use.");
   });
 });
