@@ -1,0 +1,171 @@
+/* Kit pieces added with the dashboard's second part: the "part is off" note, the sortable table's
+   row marks, the resource bar's key, a chart frame for metric charts, and the policy field. */
+
+/* ------------------------------------------------------------------ Part off */
+
+.part-off-detail {
+  display: block;
+  margin-top: 8px;
+  color: var(--ink-soft);
+}
+.part-off-detail .mono {
+  color: var(--ink);
+}
+
+/* ------------------------------------------------------------------ Sortable table */
+
+.table tbody tr.is-mine td:first-child {
+  box-shadow: inset 2px 0 var(--select);
+}
+.table tbody tr + tr.is-mine td:first-child {
+  box-shadow:
+    inset 0 1px var(--line),
+    inset 2px 0 var(--select);
+}
+.table tbody tr.is-link:focus-visible {
+  outline-offset: -2px;
+}
+.table td .meter {
+  min-width: 120px;
+}
+
+/* ------------------------------------------------------------------ Big figure */
+
+/* One number standing alone: a stat chart's value, a gauge's centre. */
+.figure {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 32px;
+  line-height: 38px;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+}
+.figure .soft {
+  font-size: 15px;
+  letter-spacing: -0.01em;
+}
+
+/* ------------------------------------------------------------------ Chart grid */
+
+/* Dashboards lay charts out on 24 columns, as Grafana does; a phone stacks them. */
+.chart-grid-24 {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  gap: 14px;
+}
+.chart-grid-24 > * {
+  grid-column: span var(--span, 12);
+  min-width: 0;
+}
+@media (max-width: 900px) {
+  .chart-grid-24 > * {
+    grid-column: span 24;
+  }
+}
+
+/* ------------------------------------------------------------------ Frame */
+
+/* An embedded page (Grafana) inside a card, on the card's own colour. */
+.embed-frame {
+  display: block;
+  width: 100%;
+  height: min(78vh, 900px);
+  border: 0;
+  border-radius: var(--radius-card);
+  background: var(--card);
+}
+
+/* ------------------------------------------------------------------ Policy */
+
+/* Where a value comes from, beside the control: the role's default or this person's own. */
+.origin {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.origin.is-own {
+  color: var(--select);
+}
+.setting-control .control-line {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+.setting-control .control-line > .field,
+.setting-control .control-line > div:not(.origin) {
+  flex: 1;
+  min-width: 0;
+}
+@media (max-width: 620px) {
+  .setting-control .control-line {
+    justify-content: flex-start;
+  }
+}
+
+/* ------------------------------------------------------------------ Autosave */
+
+.auto-switch {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+.auto-switch .field-error {
+  text-align: right;
+}
+@media (max-width: 620px) {
+  .auto-switch {
+    align-items: flex-start;
+  }
+  .auto-switch .field-error {
+    text-align: left;
+  }
+}
+
+/* ------------------------------------------------------------------ Link card */
+
+/* A card that is one link: a node, a dashboard. It lifts to the hover tint. */
+.link-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border-radius: var(--radius-card);
+  background: var(--card);
+  color: inherit;
+  text-decoration: none;
+  transition: background-color var(--dur-hover) ease;
+}
+.link-card:hover {
+  box-shadow: inset 0 0 0 999px var(--hover);
+}
+.link-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.link-card-title {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.link-card-head .row-chev {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+.link-card-foot {
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 16px;
+}

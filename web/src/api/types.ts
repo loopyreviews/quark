@@ -173,7 +173,7 @@ export interface Capacity {
   month_used: Cu;
 }
 
-export type UsageGroup = "total" | "user" | "node" | "kind";
+export type UsageGroup = "total" | "user" | "node" | "kind" | "workload";
 
 export interface UsageLine {
   key: string;
@@ -210,6 +210,31 @@ export interface UserRef {
   username: string;
   display_name: string;
   role: Role;
+}
+
+/** An admin creating a user. With a password the account is ready; without, an invite link comes back. */
+export interface CreateUser {
+  username: string;
+  email?: string | null;
+  display_name?: string | null;
+  role?: Role;
+  password?: string | null;
+  overrides?: PolicyPatch;
+}
+
+export interface CreatedUser {
+  user: User;
+  /** A one-time link for the user to choose their password, when none was given. */
+  invite_url?: string;
+}
+
+/** Changes to a user. `overrides` replaces the user's overrides as a whole; `{}` clears them. */
+export interface UpdateUser {
+  email?: string;
+  display_name?: string;
+  role?: Role;
+  status?: UserStatus;
+  overrides?: PolicyPatch;
 }
 
 export interface Me {
@@ -483,6 +508,13 @@ export interface Node {
 
 export const DEFAULT_POOL = "default";
 
+/** An admin's changes to Quark's view of a node. `reserve` replaces the node's reserve. */
+export interface NodePatch {
+  schedulable?: boolean;
+  pool?: string;
+  reserve?: Resources;
+}
+
 // ---------------------------------------------------------------------------- service.rs
 
 export type Access = { mode: "quark"; users?: string[] } | { mode: "password"; secret: string } | { mode: "open" };
@@ -604,6 +636,88 @@ export interface Settings {
 }
 
 // ---------------------------------------------------------------------------- platform.rs
+
+export type ChartKind = "timeseries" | "stat" | "gauge" | "bar" | "table";
+export const CHART_KINDS: ChartKind[] = ["timeseries", "stat", "gauge", "bar", "table"];
+
+/** One chart of a dashboard. */
+export interface Chart {
+  title: string;
+  /** PromQL. `$job`, `$service` and `$pipeline` are replaced by the dashboard's target. */
+  query: string;
+  kind?: ChartKind;
+  /** A Grafana unit id like `percentunit`, `bytes`, `s` or `short`. */
+  unit?: string;
+  /** A legend template like `{{worker}}`. */
+  legend?: string;
+  /** Columns out of 24. Defaults to 12. */
+  width?: number;
+}
+
+export interface DashboardTarget {
+  job?: string;
+  service?: string;
+  pipeline?: string;
+}
+
+export interface DashboardSpec {
+  /** Unique among the owner's dashboards. */
+  name: string;
+  title?: string;
+  target?: DashboardTarget;
+  charts: Chart[];
+}
+
+export interface Dashboard {
+  id: string;
+  /** `platform` for the built-in ones. */
+  owner: string;
+  spec: DashboardSpec;
+  builtin: boolean;
+  url: string;
+  /** The embedded Grafana view's path, relative to the base URL. Empty when Grafana is off. */
+  embed_path: string;
+  created_at: Timestamp;
+  updated_at: Timestamp;
+}
+
+/** A PromQL query: a range query with `start` and `end`, otherwise an instant one. */
+export interface MetricQuery {
+  query: string;
+  start?: Timestamp;
+  end?: Timestamp;
+  step?: Seconds;
+}
+
+export interface MetricSeries {
+  labels: Record<string, string>;
+  /** Pairs of Unix seconds and value. */
+  points: [number, number][];
+}
+
+export interface MetricResult {
+  series: MetricSeries[];
+}
+
+export type AuditOutcome = "ok" | "denied" | "error";
+
+/** One entry of the audit log. Never carries secret values or request bodies. */
+export interface AuditEvent {
+  id: number;
+  at: Timestamp;
+  /** The username, or `system` for what the platform did by itself. */
+  actor: string;
+  /** The name of the API token used, if one was. */
+  token?: string;
+  /** The coding agent the request said it came from. Attribution only. */
+  agent?: string;
+  /** A stable code like `job.submit` or `user.update`. */
+  action: string;
+  target?: string;
+  outcome: AuditOutcome;
+  summary: string;
+  ip?: string;
+}
 
 /** Something changed; the event stream says what to fetch again, not the new state. */
 export interface Change {

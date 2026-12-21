@@ -13,6 +13,9 @@ const NAMES = [
   "logout", "moon", "player-pause", "player-play", "plug", "plus", "refresh", "rotate-clockwise", "route",
   "search", "server", "settings", "shield", "shield-check", "sparkles", "stack-2", "sun", "terminal-2",
   "text-wrap", "trash", "user", "user-shield", "users", "world", "x",
+  // Part 2: nodes, usage, dashboards and admin.
+  "arrow-back-up", "arrow-narrow-down", "arrow-narrow-up", "chart-area-line", "chart-dots", "gauge",
+  "infinity", "link", "number", "pencil", "plug-off", "robot", "table", "user-off", "user-plus",
 ];
 
 const dir = new URL("../node_modules/@tabler/icons/icons/outline/", import.meta.url);

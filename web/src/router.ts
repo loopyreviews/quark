@@ -15,6 +15,18 @@ export type Route =
   | { name: "invite"; token: string }
   | { name: "device" }
   | { name: "kit" }
+  | { name: "nodes" }
+  | { name: "node"; id: string }
+  | { name: "usage" }
+  | { name: "dashboards" }
+  | { name: "dashboard"; id: string }
+  | { name: "dashboard-new" }
+  | { name: "dashboard-edit"; id: string }
+  | { name: "explore" }
+  | { name: "people" }
+  | { name: "person"; username: string }
+  | { name: "admin-settings" }
+  | { name: "audit" }
   /** A destination the next part of the dashboard fills in; see web/README.md. */
   | { name: "later"; section: LaterSection; param?: string }
   | { name: "notfound" };
@@ -133,6 +145,10 @@ export function parseRoute(pathname: string): Route {
   if (p === "/kit") {
     return { name: "kit" };
   }
+  const part2 = parsePart2(p);
+  if (part2) {
+    return part2;
+  }
   const later = LATER[seg[0]];
   if (later && seg.length <= 3) {
     return { name: "later", section: later, param: seg.slice(1).join("/") || undefined };
@@ -141,6 +157,60 @@ export function parseRoute(pathname: string): Route {
     return { name: "later", section: seg[1] };
   }
   return { name: "notfound" };
+}
+
+/** The routes of the nodes, usage, dashboards and admin pages. */
+function parsePart2(p: string): Route | null {
+  let m: RegExpExecArray | null;
+  if (p === "/nodes") {
+    return { name: "nodes" };
+  }
+  if ((m = new RegExp(`^/nodes/${ID}$`).exec(p))) {
+    return { name: "node", id: decodeURIComponent(m[1]) };
+  }
+  if (p === "/usage") {
+    return { name: "usage" };
+  }
+  if (p === "/dashboards") {
+    return { name: "dashboards" };
+  }
+  if (p === "/dashboards/new") {
+    return { name: "dashboard-new" };
+  }
+  if (p === "/dashboards/explore") {
+    return { name: "explore" };
+  }
+  if ((m = new RegExp(`^/dashboards/${ID}/edit$`).exec(p))) {
+    return { name: "dashboard-edit", id: decodeURIComponent(m[1]) };
+  }
+  if ((m = new RegExp(`^/dashboards/${ID}$`).exec(p))) {
+    return { name: "dashboard", id: decodeURIComponent(m[1]) };
+  }
+  if (p === "/admin/users") {
+    return { name: "people" };
+  }
+  if ((m = /^\/admin\/users\/([a-z][a-z0-9-]{0,63})$/.exec(p))) {
+    return { name: "person", username: m[1] };
+  }
+  if (p === "/admin/settings") {
+    return { name: "admin-settings" };
+  }
+  if (p === "/admin/audit") {
+    return { name: "audit" };
+  }
+  return null;
+}
+
+/** `?a=1&b=2` from a record, leaving out empty values; "" when nothing is left. */
+function qs(q: Record<string, string | undefined> = {}): string {
+  const out = new URLSearchParams();
+  for (const [k, v] of Object.entries(q)) {
+    if (v) {
+      out.set(k, v);
+    }
+  }
+  const s = out.toString();
+  return s ? `?${s}` : "";
 }
 
 export const paths = {
@@ -156,6 +226,17 @@ export const paths = {
   service: (id: string) => `/services/${encodeURIComponent(id)}`,
   services: () => "/services",
   node: (name: string) => `/nodes/${encodeURIComponent(name)}`,
+  nodes: () => "/nodes",
+  usage: (q?: Record<string, string | undefined>) => `/usage${qs(q)}`,
+  dashboards: () => "/dashboards",
+  dashboard: (id: string, q?: Record<string, string | undefined>) => `/dashboards/${encodeURIComponent(id)}${qs(q)}`,
+  newDashboard: (q?: Record<string, string | undefined>) => `/dashboards/new${qs(q)}`,
+  editDashboard: (id: string) => `/dashboards/${encodeURIComponent(id)}/edit`,
+  explore: (q?: Record<string, string | undefined>) => `/dashboards/explore${qs(q)}`,
+  people: () => "/admin/users",
+  person: (username: string) => `/admin/users/${encodeURIComponent(username)}`,
+  adminSettings: () => "/admin/settings",
+  audit: (q?: Record<string, string | undefined>) => `/admin/audit${qs(q)}`,
   later: (s: LaterSection) => (s === "users" || s === "settings" || s === "audit" ? `/admin/${s}` : `/${s}`),
 };
 
