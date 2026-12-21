@@ -2,15 +2,18 @@
   "name": "quark-web",
   "private": true,
   "type": "module",
-  "description": "The Quark dashboard: a single-page app the server embeds and serves.",
+  "description": "The Quark dashboard and its docs site: a single-page app and static pages the server embeds and serves.",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "vite build && node docs-site/run.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "icons": "node scripts/icons.mjs",
-    "shots": "node scripts/shots.mjs"
+    "shots": "node scripts/shots.mjs",
+    "docs": "node docs-site/run.mjs",
+    "docs:dev": "node docs-site/run.mjs --serve",
+    "docs:shots": "node scripts/docs-shots.mjs"
   },
   "engines": {
     "node": ">=22"
@@ -25,13 +28,27 @@
   "devDependencies": {
     "@tabler/icons": "3.35.0",
     "@testing-library/react": "16.3.0",
+    "@types/hast": "3.0.5",
+    "@types/mdast": "4.0.4",
     "@types/node": "24.10.1",
     "@types/react": "19.2.7",
     "@types/react-dom": "19.2.3",
     "@vitejs/plugin-react": "5.1.1",
+    "esbuild": "0.25.12",
+    "github-slugger": "2.0.0",
+    "hast-util-to-jsx-runtime": "2.3.7",
+    "hast-util-to-string": "3.0.1",
     "jsdom": "27.2.0",
+    "mdast-util-to-string": "4.0.0",
     "puppeteer-core": "24.31.0",
+    "remark-gfm": "4.0.1",
+    "remark-parse": "11.0.0",
+    "remark-rehype": "11.1.2",
+    "remark-stringify": "11.0.0",
+    "shiki": "4.6.1",
     "typescript": "5.9.3",
+    "unified": "11.0.5",
+    "unist-util-visit": "5.2.0",
     "vite": "7.2.4",
     "vitest": "4.0.14"
   }

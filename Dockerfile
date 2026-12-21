@@ -1,11 +1,14 @@
 # syntax=docker/dockerfile:1
 FROM node:24-bookworm-slim AS dashboard
 WORKDIR /src/web
-# The dashboard reads the logo and icons from brand/, beside it, so both keep their places.
-# A bind mount also works in source distributions without the dashboard.
+# The dashboard reads the logo and icons from brand/, beside it, and the docs site its pages from
+# docs/ and skills/, so all keep their places. CI has checked the docs' links to the rest of the
+# repository, which is not in this context. A bind mount also works in source distributions
+# without the dashboard.
 RUN --mount=type=bind,target=/source --mount=type=cache,target=/root/.npm \
     if [ -f /source/web/package.json ]; then \
-        cp -a /source/web/. . && cp -a /source/brand /src/brand && npm ci && npm run build; \
+        cp -a /source/web/. . && cp -a /source/brand /source/docs /source/skills /src/ && \
+        npm ci && QUARK_DOCS_REPO_LINKS=unchecked npm run build; \
     else mkdir dist; fi
 
 # Separate the workspace manifests so a source edit keeps the dependency layer.

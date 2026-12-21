@@ -1,0 +1,10 @@
+/* The docs' stylesheet. The tokens (colours, type, radii, easing, the night band) and the fonts
+   are the dashboard's own, imported from the kit, so the docs and the dashboard are one product
+   and switch theme together. Everything after them is the docs' frame and prose. */
+@import "../../src/ui/tokens.css";
+@import "./base.css";
+@import "./frame.css";
+@import "./prose.css";
+@import "./code.css";
+@import "./blocks.css";
+@import "./search.css";

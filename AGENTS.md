@@ -41,16 +41,18 @@ values live outside the repository and are passed in at deploy time.
 | `crates/quark-server` | The control plane binary: API, auth, controllers, gateway, observability. |
 | `crates/quark-cli` | The `quark` command. |
 | `web/` | The dashboard (React, Vite, TypeScript, plain CSS). The UI kit is `web/src/ui`. |
+| `web/docs-site` | The generator for the docs site the server serves at `/docs`, built from `docs/`. |
 | `skills/` | Agent skills shipped with the CLI. |
 | `deploy/` | Container image and Helm chart. |
 | `taste/` | Taste canvases the UI is built from. |
-| `docs/` | Architecture and API reference. |
+| `docs/` | The documentation, readable on GitHub and served at `/docs`: guides, architecture, API and CLI reference. `docs/nav.yaml` lists its pages; `docs/images` holds its screenshots. |
 
 ## Working agreements
 
 - `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings` and
   `cargo test --workspace` pass before a change is called done. For the
-  dashboard: `npm run typecheck` and `npm run build` in `web/`.
+  dashboard: `npm run typecheck`, `npm test` and `npm run build` in `web/`. The build also
+  builds the docs site and fails on a broken link in `docs/`.
 - A change to `quark-observe`, or to what the server does with Prometheus and
   Grafana, also passes the telemetry tests against the real images, which
   `cargo test --workspace` skips and CI runs. They need Docker:

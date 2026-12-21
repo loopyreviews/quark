@@ -8,7 +8,8 @@ npm install
 npm run dev          # http://localhost:5180, against the built-in mock API
 npm run typecheck
 npm test
-npm run build        # dist/, which the server embeds
+npm run build        # dist/, which the server embeds, with the docs site in dist/docs/
+npm run docs:dev     # the docs site alone, http://localhost:5212/docs
 ```
 
 ## Running it
@@ -38,7 +39,8 @@ production.
 | `src/pages/` | One file per page, plus `parts.tsx` for pieces several pages share. |
 | `src/kit/` | The `/kit` page, which shows every component. Development builds only. |
 | `mock/` | The development mock API. Never part of a production build. |
-| `scripts/` | Icon generation and the screenshot tour. |
+| `scripts/` | Icon generation, the screenshot tour and the docs' screenshots. |
+| `docs-site/` | The docs site's generator, which turns `docs/` into `dist/docs/`. See [its README](docs-site/README.md). |
 
 The artwork comes from [`brand/`](../brand) at the repository root and is not copied here;
 `src/shell/Brand.tsx` inlines it, following `brand/README.md`. `Logo` is the lockup and `Mark` the

@@ -17,5 +17,6 @@
     "skipLibCheck": true,
     "types": ["vite/client", "node"]
   },
-  "include": ["src", "mock", "vite.config.ts"]
+  "include": ["src", "mock", "docs-site", "vite.config.ts"],
+  "exclude": ["docs-site/.build"]
 }

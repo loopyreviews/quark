@@ -1,0 +1,186 @@
+/* Code on the night band, dark in both themes, as in the dashboard and the canvas. Token colours
+   are classes from lib/highlight.ts: c comment, s string, n number, l literal, o option, t key,
+   f command or function, v variable, k keyword. */
+
+.code {
+  position: relative;
+  min-width: 0;
+  margin: 18px 0;
+  border-radius: 12px;
+  background: var(--night-pane);
+  color: var(--night-ink);
+}
+.code pre {
+  margin: 0;
+  padding: 12px 52px 12px 16px;
+  overflow-x: auto;
+  font-size: 13px;
+  line-height: 21px;
+  tab-size: 2;
+}
+.code pre:focus-visible {
+  outline: 2px solid var(--night-ink);
+  outline-offset: -2px;
+  border-radius: 12px;
+}
+.code pre code {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  font-size: inherit;
+}
+.code .c {
+  color: var(--night-soft);
+}
+.code .s {
+  color: #9fd27a;
+}
+.code .n {
+  color: #f0a04b;
+}
+.code .l {
+  color: #6cc8f5;
+}
+.code .o {
+  color: #a9b4ff;
+}
+.code .t {
+  color: #8fc0f3;
+}
+.code .f {
+  color: #ff8a9a;
+}
+.code .v {
+  color: #e3b4f5;
+}
+.code .k {
+  color: #ff8a9a;
+}
+
+.code-head {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 52px 0 16px;
+  border-bottom: 1px solid var(--night-line);
+}
+.code-title {
+  color: var(--night-soft);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+/* Visible at rest, quiet until hovered; turns into a green check once copied. */
+.code-copy {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--night-pane);
+  /* Masks a long line scrolling under it, out to the block's edge. */
+  box-shadow: 0 0 0 7px var(--night-pane);
+  color: var(--night-soft);
+  transition:
+    background-color var(--dur-hover) ease,
+    color var(--dur-hover) ease;
+}
+.code-copy:hover {
+  background: var(--night-code);
+  color: var(--night-ink);
+}
+.code-copy:focus-visible {
+  outline-color: var(--night-ink);
+}
+.code-copy .i-done {
+  display: none;
+}
+.code-copy[data-copied] .i-copy {
+  display: none;
+}
+.code-copy[data-copied] .i-done {
+  display: block;
+  color: var(--ok-dot);
+}
+.code-titled > .code-copy {
+  top: 6px;
+}
+.code[data-lines="1"]:not(.code-titled) > .code-copy {
+  top: 50%;
+  translate: 0 -50%;
+}
+
+/* A code group: the tabs are the block's header; the pill slides to the chosen one. */
+.code-group .tab-list {
+  position: relative;
+  gap: 2px;
+  padding: 0 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.code-group .tab-list::-webkit-scrollbar {
+  display: none;
+}
+.tab-pill {
+  position: absolute;
+  top: 7px;
+  bottom: 7px;
+  left: 0;
+  width: var(--pill-w, 0);
+  border-radius: 999px;
+  background: rgba(236, 236, 234, 0.1);
+  transform: translateX(var(--pill-x, 0));
+  opacity: 0;
+}
+.tab-list[data-ready] .tab-pill {
+  opacity: 1;
+  transition:
+    transform var(--dur-slide) var(--ease),
+    width var(--dur-slide) var(--ease);
+}
+.tab {
+  position: relative;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 999px;
+  color: var(--night-soft);
+  font-size: 12.5px;
+  white-space: nowrap;
+  transition: color var(--dur-hover) ease;
+}
+.tab:hover,
+.tab[aria-selected="true"] {
+  color: var(--night-ink);
+}
+.tab:focus-visible {
+  outline-color: var(--night-ink);
+  outline-offset: -2px;
+}
+.tab-list:not([data-ready]) .tab[aria-selected="true"] {
+  background: rgba(236, 236, 234, 0.1);
+}
+.code-group .tab-panel {
+  animation: settle 220ms var(--ease-out) both;
+}
+.code-group .tab-panel .code {
+  margin: 0;
+  background: none;
+}
+.code-group .tab-panel .code-copy {
+  top: -33px;
+}
+
+@keyframes settle {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+/* Inside steps and callouts a code block keeps its column's width. */
+:is(.step-body, .callout-body) .code {
+  margin: 12px 0;
+}
