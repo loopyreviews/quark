@@ -1,0 +1,84 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/quark-model",
+    "crates/quark-store",
+    "crates/quark-sched",
+    "crates/quark-kube",
+    "crates/quark-registry",
+    "crates/quark-gateway",
+    "crates/quark-cloudflare",
+    "crates/quark-observe",
+    "crates/quark-server",
+    "crates/quark-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+repository = "https://github.com/loopyreviews/quark"
+
+[workspace.dependencies]
+anyhow = "1"
+argon2 = "0.5"
+async-trait = "0.1"
+axum = { version = "0.8", default-features = false, features = ["http1", "http2", "json", "query", "tokio", "tracing", "macros"] }
+base64 = "0.22"
+bytes = "1"
+chacha20poly1305 = "0.10"
+clap = { version = "4", features = ["derive", "env", "wrap_help"] }
+chrono = { version = "0.4", default-features = false, features = ["std", "clock", "serde"] }
+flate2 = "1"
+futures = "0.3"
+hex = "0.4"
+hmac = "0.12"
+http = "1"
+http-body-util = "0.1"
+hyper = { version = "1", features = ["client", "http1", "http2"] }
+hyper-util = { version = "0.1", features = ["client-legacy", "http1", "http2", "tokio"] }
+k8s-openapi = { version = "0.24", features = ["v1_32"] }
+kube = { version = "0.98", default-features = false, features = ["client", "config", "runtime", "ws", "rustls-tls"] }
+rand = "0.9"
+regex = "1"
+# No bundled crypto provider: the ring one is installed at startup, so images need no aws-lc toolchain.
+reqwest = { version = "0.13", default-features = false, features = ["json", "query", "stream", "rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+sha2 = "0.10"
+subtle = "2"
+sqlx = { version = "0.9", default-features = false, features = ["macros", "migrate", "runtime-tokio", "sqlite-bundled"] }
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "io-util", "net", "fs", "signal"] }
+tokio-stream = { version = "0.1", features = ["sync"] }
+tokio-util = { version = "0.7", features = ["io"] }
+tower = { version = "0.5", features = ["util"] }
+tower-http = { version = "0.6", features = ["trace", "compression-gzip", "set-header", "limit"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
+url = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+
+quark-model = { path = "crates/quark-model" }
+quark-store = { path = "crates/quark-store" }
+quark-sched = { path = "crates/quark-sched" }
+quark-kube = { path = "crates/quark-kube" }
+quark-registry = { path = "crates/quark-registry" }
+quark-gateway = { path = "crates/quark-gateway" }
+quark-cloudflare = { path = "crates/quark-cloudflare" }
+quark-observe = { path = "crates/quark-observe" }
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = "debuginfo"

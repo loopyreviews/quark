@@ -1,0 +1,294 @@
+# Quark API
+
+The server, the `quark` command and the dashboard all speak this API. Field shapes are defined
+once, in [`crates/quark-model`](../crates/quark-model/src); this page lists the routes and the
+type each one takes and returns. A change to a route or to a model type is a contract change:
+update this page, the CLI and the dashboard client in the same change.
+
+## Conventions
+
+- Routes below are relative to `/api/v1` unless they start with another prefix.
+- Bodies are JSON. Keys and enum values are `lower_snake_case`. Times are RFC 3339 in UTC.
+  Durations are whole seconds on output and accept `"30m"`, `"2h"` or `"1h30m"` on input. CPU and
+  memory are quantity strings (`"500m"`, `"8Gi"`). Compute units are numbers.
+- Specs refuse unknown fields.
+- Lists that can grow return `Page<T>`: `{"items": [...], "next_cursor": "..."}`. Pass
+  `?limit=` (default 50, at most 500) and `?cursor=`.
+- A path segment `{job}`, `{service}`, `{dashboard}` or `{control}` takes an id (`j-4kz7n2qf8m`) or
+  one of the caller's own names. A name resolves to the caller's newest job, or their one live
+  service, dashboard or control of that name.
+
+### Signing in
+
+Two kinds of credential:
+
+| Credential | How it is sent | Used by |
+|---|---|---|
+| Session | Cookie `quark_session` (HttpOnly, SameSite=Lax). Unsafe methods also need `X-Quark-CSRF`, the value of the readable cookie `quark_csrf`. | Dashboard |
+| API token | `Authorization: Bearer qk_...` | CLI, agents, scripts, `docker login` |
+
+A token carries scopes: `read`, `write`, `admin` (only useful to an admin), `registry` (push and
+pull images, nothing else). A token never grants more than its user's role and policy allow.
+
+Requests may carry `X-Quark-Agent: <name>` to say which coding agent sent them. It is recorded in
+the audit log and grants nothing.
+
+### Errors
+
+Every failure answers `{"error": ApiError}` with the HTTP status of its code.
+
+| `code` | HTTP | CLI exit | Meaning |
+|---|---|---|---|
+| `invalid_request` | 400 | 2 | The request could not be read |
+| `validation_failed` | 422 | 2 | The spec is wrong; `violations` lists each field |
+| `unschedulable` | 422 | 2 | No node could ever run it as specified |
+| `unauthenticated` | 401 | 5 | No valid credential |
+| `setup_required` | 409 | 5 | The platform has no admin yet |
+| `forbidden` | 403 | 3 | Not theirs to do |
+| `policy_denied` | 403 | 3 | Their policy forbids it; `violations` says which rule |
+| `not_found` | 404 | 6 | No such thing |
+| `conflict` | 409 | 7 | Clashes with the current state |
+| `quota_exceeded` | 429 | 8 | It would pass a compute-unit limit or quota |
+| `rate_limited` | 429 | 8 | Too many requests; see `Retry-After` |
+| `not_configured` | 501 | 4 | A part this needs is switched off |
+| `unavailable` | 503 | 4 | The cluster or a dependency did not answer |
+| `internal` | 500 | 4 | A bug |
+
+`retryable` is true when the same request can succeed later unchanged. `hint` says what to do next.
+
+### Safe retries
+
+`POST` routes that create something accept an `Idempotency-Key` header (any string up to 128
+characters). Sending the same key with the same body again returns the first response instead of
+creating a second thing; the same key with a different body is a `conflict`. Keys are kept for 24
+hours.
+
+### Dry runs
+
+`POST /jobs`, `POST /services` and `POST /apply` accept `?dry_run=true`: everything is validated
+and estimated, nothing is created, and the answer is the `Estimate` or `Plan`.
+
+## Platform
+
+| Route | Auth | Returns | Notes |
+|---|---|---|---|
+| `GET /healthz` | none | `ok` | Liveness. Not under `/api/v1`. |
+| `GET /readyz` | none | `ok` or 503 | The database opens and the cluster answers. Not under `/api/v1`. |
+| `GET /info` | none | `ServerInfo` | Version, setup state, registry and gateway addresses, features |
+| `GET /settings` | read | `Settings` | Everyone may read; the weights and limits are not secret |
+| `PUT /settings` | admin | `Settings` | Replaces the whole document |
+| `GET /events` | read | SSE of `Change` | One `data:` line per change; a comment line every 20 s keeps it open. Members only hear about their own things and platform topics. |
+| `GET /audit` | read | `Page<AuditEvent>` | Members see their own actions; admins see all. Filters: `actor`, `action`, `target`, `since`, `until` |
+
+## Accounts
+
+| Route | Auth | Body | Returns |
+|---|---|---|---|
+| `POST /auth/setup` | none | `Setup` | `Me`, and the session cookies. Only while `setup_required`. The setup token is printed in the server's log and stored in the `quark-setup` secret by the chart. |
+| `POST /auth/login` | none | `Login` | `Me`, and the session cookies |
+| `POST /auth/logout` | session | | 204 |
+| `GET /auth/me` | read | | `Me` |
+| `POST /auth/password` | session | `ChangePassword` | 204. Ends the user's other sessions. |
+| `GET /auth/invites/{token}` | none | | `Invite` |
+| `POST /auth/invites/accept` | none | `AcceptInvite` | `Me`, and the session cookies |
+| `POST /auth/device` | none | `DeviceStart` | `DeviceCode` |
+| `POST /auth/device/token` | none | `DevicePoll` | `DeviceGrant`. Poll no faster than `interval`. |
+| `GET /auth/device/{user_code}` | session | | `DeviceRequest` |
+| `POST /auth/device/approve` | session | `DeviceDecision` | 204 |
+| `GET /tokens` | read | | `Page<Token>` |
+| `POST /tokens` | session, or a token with `admin` | `CreateToken` | `CreatedToken`. The secret is shown once. |
+| `DELETE /tokens/{id}` | write | | 204 |
+| `GET /directory` | read | | `[UserRef]`: every active user, for access lists and the queue |
+| `GET /users` | admin | | `Page<User>` |
+| `POST /users` | admin | `CreateUser` | `CreatedUser`: with no password, an invite link valid for 7 days |
+| `GET /users/{username}` | read | | `User`. Their own, or any for an admin. |
+| `PATCH /users/{username}` | admin | `UpdateUser` | `User`. Role, status, and the policy overrides. |
+| `POST /users/{username}/invite` | admin | | `Invite`: a fresh link, ending earlier ones |
+| `DELETE /users/{username}` | admin | | 204. Refused with `conflict` while they have unfinished jobs or live services, unless `?force=true`, which cancels and removes those first. |
+
+A user's effective `policy` is their role's policy from `Settings.roles` with their `overrides`
+applied. The last admin cannot be demoted, disabled or deleted.
+
+## Jobs
+
+| Route | Auth | Body | Returns |
+|---|---|---|---|
+| `POST /jobs` | write | `JobSpec` | 201 `Job`. With `?dry_run=true`: 200 `Estimate`. |
+| `POST /estimate` | read | `JobSpec` | `Estimate` |
+| `GET /jobs` | read | | `Page<Job>`, newest first. Filters: `state` (repeatable, or `active` / `finished`), `name`, `pipeline`, `user`, `all=true` (admin, or anyone for the queue view: other people's jobs come back without `spec.env`, `spec.secrets`, `command` and `args`). |
+| `GET /jobs/{job}` | read | | `Job` |
+| `PATCH /jobs/{job}` | write | `JobPatch` | `Job`. Only while queued. Raising priority is checked against the policy. |
+| `POST /jobs/{job}/cancel` | write | | `Job`. Idempotent: cancelling a finished job returns it unchanged. |
+| `POST /jobs/{job}/retry` | write | | 201 `Job`: a new job with the same spec |
+| `DELETE /jobs/{job}` | write | | 204. Finished jobs only; removes the record and its logs. |
+| `GET /jobs/{job}/logs` | read | | `text/plain`, streamed. `worker` (index, default all, each line prefixed `[w0] ` when the job has more than one), `attempt` (default latest), `tail` (lines), `since` (duration), `timestamps=true`, `follow=true` (stays open until the job ends). |
+| `GET /jobs/{job}/events` | read | | `[WorkloadEvent]`, oldest first |
+| `GET /queue` | read | | `Queue`: what is running and what waits, in the order it will start, with the reason each one waits. `pool` filters. |
+
+A job moves `queued` → `starting` → `running` → `succeeded` | `failed` | `timed_out`, or to
+`cancelled` from any unfinished state. `reason` is a stable code and `message` a sentence:
+
+| While | `reason` | Meaning |
+|---|---|---|
+| queued | `pending` | Not looked at yet |
+| queued | `capacity` | No node has room right now |
+| queued | `quota` | Starting it would pass the owner's weekly or monthly limit |
+| queued | `dependency` | A job in `after` has not finished |
+| queued | `concurrency` | The owner is at their limit of running jobs |
+| queued | `behind` | Jobs ahead of it in the queue go first |
+| queued | `held` | Its owner or an admin put it on hold |
+| queued | `preempted` | It was stopped for a more urgent job and waits to run again |
+| queued | `node_lost` | Its node went away; it waits to run again |
+| failed | `exit_code`, `out_of_memory`, `image_pull`, `unschedulable`, `dependency_failed`, `cluster_error` | |
+| timed_out | `deadline` | It ran for `max_runtime` |
+| cancelled | `cancelled` | |
+
+The queue orders by priority, then by submission time. With `queue.backfill` on, a smaller job may
+start ahead of a larger one that is waiting for room, as long as it cannot delay it.
+
+## Services
+
+| Route | Auth | Body | Returns |
+|---|---|---|---|
+| `POST /services` | write | `ServiceSpec` | 201 `Service`. With `?dry_run=true`: 200 `Estimate`. |
+| `GET /services` | read | | `Page<Service>`. Filters: `state`, `pipeline`, `user`, `all=true` (admin). |
+| `GET /services/{service}` | read | | `Service` |
+| `PATCH /services/{service}` | write | `ServicePatch` | `Service`. A new image, resources or environment rolls the replicas. |
+| `POST /services/{service}/stop` | write | | `Service`. Replicas go to zero; the hostname answers with a "stopped" page. |
+| `POST /services/{service}/start` | write | | `Service` |
+| `POST /services/{service}/restart` | write | | `Service` |
+| `DELETE /services/{service}` | write | | 204 |
+| `GET /services/{service}/logs` | read | | `text/plain`, streamed. `replica`, `tail`, `since`, `timestamps`, `follow`. |
+| `GET /services/{service}/events` | read | | `[WorkloadEvent]` |
+
+A temporary service (the default) has a `ttl` and is removed when it runs out; `extend` in
+`ServicePatch` adds time, up to the policy's `max_temporary_ttl` from now. A persistent service
+(`persistent: true`) needs the `persistent_services` permission and runs until it is stopped.
+
+Every service gets a private URL on the gateway. `expose.public: true` also publishes it through a
+Cloudflare tunnel on `<service>-<owner>.<domain>`, or on `expose.hostname` under a domain of an
+integration the owner may use. `expose.access` decides who gets in: `quark` (signed-in Quark users,
+optionally a list), `password` (a password kept in one of the owner's secrets) or `open`. `open`
+needs the `public_services` permission.
+
+## Pipelines
+
+| Route | Auth | Body | Returns |
+|---|---|---|---|
+| `POST /apply` | write | `Manifest` | 201 `Applied`. With `?dry_run=true`: 200 `Plan`. All or nothing. `?replace=true` first cancels and removes what an earlier apply of the same pipeline name left unfinished. |
+| `GET /pipelines` | read | | `Page<Pipeline>` |
+| `GET /pipelines/{name}` | read | | `Pipeline` |
+| `POST /pipelines/{name}/cancel` | write | | `Pipeline`: cancels its unfinished jobs and stops its services |
+| `DELETE /pipelines/{name}` | write | | 204: removes everything it created |
+
+In a manifest, `after`, a dashboard's `target` and a control's `jobs` and `services` may name
+things in the same manifest by `name`; the server swaps in the ids it assigns.
+
+## Compute
+
+| Route | Auth | Body | Returns |
+|---|---|---|---|
+| `GET /nodes` | read | | `[Node]` |
+| `GET /nodes/{name}` | read | | `Node` |
+| `PATCH /nodes/{name}` | admin | `NodePatch` | `Node`: pool, reserve, and whether Quark places new work there |
+| `GET /capacity` | read | | `Capacity` |
+| `GET /usage` | read | | `UsageSummary` for the caller; `?user=` for an admin |
+| `GET /usage/users` | admin | | `[UserUsage]` |
+| `GET /usage/nodes` | read | | `[NodeUsage]` |
+| `GET /usage/series` | read | | `UsageSeries`. `group` = `user`, `node`, `kind` or `workload`; `from`, `to`, `step` (seconds, at least 3600); `user` (admin; members always get their own). |
+
+A compute unit is one hour of one unit of rate. A workload's rate comes from what it was admitted
+with, by `Settings.cu`: by default the larger of its cores × 1, its GiB × 0.5 and its GPUs × 10.
+Usage is the rate multiplied by the time its pods ran, never sampled CPU or memory. A job reserves
+`rate × max_runtime` against its owner's weekly and monthly windows when it starts and gives back
+what it did not use when it ends. Weeks start Monday 00:00 UTC; months are calendar months in UTC.
+
+## Images
+
+Quark's registry speaks the OCI distribution protocol at `/v2/` on the main address. Repositories
+are `<username>/<name>`. `docker login <push_host>` takes a username and an API token with the
+`registry` scope as the password. Members push to their own namespace and pull anything; admins
+push anywhere.
+
+In a spec, `image: ada/train:1` means that repository in Quark's registry. An image with a
+registry host in it (`ghcr.io/...`, `docker.io/library/python:3.12`) is pulled from there.
+
+| Route | Auth | Body | Returns |
+|---|---|---|---|
+| `GET /images` | read | | `Page<Repository>`. `user` filters. |
+| `GET /images/{owner}/{name}` | read | | `Repository` |
+| `GET /images/{owner}/{name}/tags` | read | | `[ImageTag]`, newest first |
+| `DELETE /images/{owner}/{name}` | write | | 204. Refused while a tag is in use. |
+| `DELETE /images/{owner}/{name}/tags/{tag}` | write | | 204. Refused while in use. |
+| `PUT /images/{owner}/{name}/retention` | write | `Retention` or `null` | `Repository` |
+| `GET /registry` | read | | `RegistryUsage` |
+| `POST /registry/gc` | admin | | `GcReport` |
+
+## Secrets and volumes
+
+| Route | Auth | Body | Returns |
+|---|---|---|---|
+| `GET /secrets` | read | | `[Secret]`. Values are never returned. |
+| `PUT /secrets/{name}` | write | `SetSecret` | `Secret` |
+| `DELETE /secrets/{name}` | write | | 204. Refused while something unfinished uses it. |
+| `GET /volumes` | read | | `[Volume]` |
+| `DELETE /volumes/{name}` | write | | 204. Refused while mounted. Deletes the data. |
+
+A volume is created the first time a spec mounts a name that does not exist yet, with that mount's
+`size`.
+
+## Dashboards and metrics
+
+| Route | Auth | Body | Returns |
+|---|---|---|---|
+| `GET /dashboards` | read | | `[Dashboard]`: the caller's and the built-in ones |
+| `POST /dashboards` | write | `DashboardSpec` | 201 `Dashboard` |
+| `GET /dashboards/{dashboard}` | read | | `Dashboard` |
+| `PUT /dashboards/{dashboard}` | write | `DashboardSpec` | `Dashboard` |
+| `DELETE /dashboards/{dashboard}` | write | | 204 |
+| `POST /metrics/query` | read | `MetricQuery` | `MetricResult` |
+
+Every series scraped from or pushed by a workload carries `quark_owner`, `quark_kind`, `quark_id`,
+`quark_name` and, when set, `quark_pipeline`. A member's queries are confined to their own series:
+the server adds `quark_owner="<them>"` to every selector. Admins query everything.
+
+A workload exposes metrics by setting `metrics.port` in its spec (Quark scrapes
+`http://<pod>:<port><path>`), or pushes them: `POST $QUARK_METRICS_URL` with
+`Authorization: Bearer $QUARK_METRICS_TOKEN` and a body in the Prometheus text format. Both
+variables are set in every workload.
+
+Grafana is served under `/grafana/` behind Quark's sign-in. `Dashboard.embed_path` is the path to
+load in a frame.
+
+## Integrations and controls
+
+| Route | Auth | Body | Returns |
+|---|---|---|---|
+| `GET /integrations` | read | | `[Integration]`: the platform's and the caller's |
+| `POST /integrations/cloudflare` | write | `CloudflareSetup` | 201 `Integration`. `?scope=platform` needs admin; a user's own needs the `own_integrations` permission. |
+| `GET /integrations/{id}` | read | | `Integration` |
+| `POST /integrations/{id}/check` | write | | `Integration`, after testing the token, the zone and the tunnel |
+| `DELETE /integrations/{id}` | write | | 204. Removes the tunnel and its DNS records. Refused while services are published through it. |
+| `GET /controls` | read | | `[Control]` |
+| `POST /controls` | write | `ControlSpec` | 201 `Control` |
+| `GET /controls/{control}` | read | | `Control` |
+| `DELETE /controls/{control}` | write | | 204 |
+
+A control is a small page, served by the gateway on its own hostname, with buttons that start,
+stop or restart chosen jobs and services and show their state and logs. It is always behind
+`quark` or `password` access, and what its buttons may do is fixed when it is created.
+
+## Routes that are not for people
+
+| Route | Auth | What |
+|---|---|---|
+| `GET /metrics` | metrics token | Quark's own metrics: queue depth, running workloads, compute units per user and node |
+| `GET /internal/prometheus/sd` | metrics token | Scrape targets, in Prometheus `http_sd` format |
+| `POST /internal/metrics/push` | a workload's metrics token | Pushed metrics, labelled by the token's workload |
+| `/internal/prom/*` | Grafana's datasource secret | The Prometheus query API, confined to the Grafana user's own series |
+| `/grafana/*` | session | Grafana, embedded |
+| `/v2/*` | registry | The OCI registry |
+
+The gateway listens on its own port and routes by `Host`. Paths under `/_quark/` on any gateway
+hostname belong to Quark (sign-in, sign-out, the expired and stopped pages); everything else goes
+to the service.

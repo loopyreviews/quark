@@ -1,0 +1,113 @@
+# Architecture
+
+Quark is a compute and job manager on top of Kubernetes. One server process is the control plane:
+it keeps users, limits, the queue and the ledger in SQLite, decides what runs where, creates the
+pods itself, and fronts everything people touch: the API, the dashboard, the image registry, the
+service gateway and the embedded Grafana.
+
+```
+            people, agents                         the internet
+   dashboard · quark CLI · docker push           (optional, via tunnel)
+                  │                                       │
+                  ▼                                       ▼
+┌──────────────────────────────────────┐          ┌─────────────┐
+│ quark-server                         │◀─────────│ cloudflared │
+│  :8080  API · dashboard · /v2 · /grafana        └─────────────┘
+│  :8081  gateway (routes by Host)     │
+│                                      │   scrape targets, queries
+│  queue ─ admission ─ placement       │◀────────────────────────┐
+│  job, service, node, usage controllers│                        │
+│  SQLite + blobs on one volume        │                 ┌────────────┐   ┌─────────┐
+└──────────────┬───────────────────────┘                 │ Prometheus │◀──│ Grafana │
+               │ Kubernetes API                          └────────────┘   └─────────┘
+               ▼
+   namespaces quark-<user>: pods, services, secrets, volume claims
+```
+
+## Crates
+
+| Crate | Role | Depends on |
+|---|---|---|
+| `quark-model` | Wire types and the rules that belong to data: parsing, validation, compute-unit arithmetic | |
+| `quark-sched` | Queue order, admission, placement, backfill, estimates, ledger arithmetic. Pure functions over snapshots; no I/O and no clock of its own. | model |
+| `quark-kube` | The `Cluster` trait: everything Quark asks of Kubernetes, and the only place pod specs are built. A real implementation and a fake for tests. | model |
+| `quark-store` | SQLite persistence and the migrations | model |
+| `quark-registry` | The OCI registry: router, blob storage, garbage collection, retention | model |
+| `quark-gateway` | The reverse proxy for services and controls: routing by host, access, expiry pages | model |
+| `quark-cloudflare` | The Cloudflare API client: tunnels, ingress rules, DNS records | |
+| `quark-observe` | Prometheus and Grafana: scrape targets, pushed metrics, query confinement, dashboards from chart specs | model |
+| `quark-server` | The binary: API, sign-in, controllers, and the glue between all of the above | all |
+| `quark-cli` | The `quark` command | model |
+
+The crates under the server each depend on a small trait for what they need from the rest (a route
+lookup, a secret lookup, a list of targets) and ship an in-memory implementation for their tests.
+The server implements those traits over the store. That keeps each crate testable alone.
+
+## Decisions
+
+**Quark places pods; Kubernetes runs them.** The scheduler in `quark-sched` picks a node for every
+pod and the pod is pinned there. That is what lets Quark hold back a reserve on each node, promise
+a queue order, and account for exactly what it admitted. Jobs are bare pods with
+`restartPolicy: Never`; Quark owns attempts, retries and deadlines. Services are bare pods with
+`restartPolicy: Always` behind a ClusterIP service; Quark owns scaling and rollouts. There are no
+Kubernetes Jobs or Deployments for workloads.
+
+**Quark builds every pod spec.** A spec in the API has an image, a command, resources and a few
+named options. It has no way to say `hostPath`, `privileged`, `hostNetwork` or a runtime class.
+`runtime: native` (running straight on the node, for hardware a container cannot reach) is a named
+option gated by the `native_runtime` permission.
+
+**Compute units come from admission, not from sampling.** A pod's rate is fixed when it is
+admitted. The ledger records one interval per pod run, opened when the pod starts and closed when
+it ends, with a heartbeat so an interval can be closed correctly after the server was away. Usage
+in a window is the sum of `rate × overlap`. Limits are enforced by reservation: a job that starts
+reserves `rate × max_runtime` in each window it can touch, and a service reserves its rate until
+its `ttl` runs out or the window ends.
+
+**The queue is strict by default.** Priority, then submission time. A job waits behind every job
+ahead of it that could run on the same nodes, unless backfill can prove it will not delay them:
+its `max_runtime` ends before the blocked job's earliest possible start, or it uses room the
+blocked job cannot use. Preemption is off by default; when on, an `urgent` job may stop
+`preemptible` jobs of lower priority, which go back to the queue.
+
+**Nodes come and go.** A pod that vanishes with its node is an infrastructure failure, not the
+job's: the job is queued again with reason `node_lost`, up to a platform cap, without spending one
+of its `retries`. `QUARK_ATTEMPT` tells the workload it is running again so it can resume from a
+checkpoint.
+
+**One volume, one writer.** The server runs as a single replica with its database, image blobs and
+archived logs on one persistent volume. Losing the pod loses nothing that was admitted: on start
+it reads the cluster, reconciles pods against the database and closes ledger intervals from their
+heartbeats.
+
+**Secrets are write-only.** Values are encrypted at rest with a key the server gets from its
+environment, materialised into the owner's namespace only while a workload uses them, and never
+returned by the API.
+
+**Nothing in the cluster needs to face the internet.** Private access goes through the gateway's
+port on the nodes. Public access goes out through a Cloudflare tunnel that Quark creates and
+steers through the Cloudflare API; the tunnel's connector is one pod that dials out.
+
+## Requests
+
+```
+request ─▶ request id, access log ─▶ credential (cookie or bearer) ─▶ scope and role
+        ─▶ handler ─▶ validate (model) ─▶ policy (model) ─▶ store / sched / cluster
+        ─▶ audit entry for writes ─▶ change event for listeners
+```
+
+## Controllers
+
+Each is a loop with one job, driven by cluster watches and a slow resync, safe to restart at any
+point.
+
+| Controller | Does |
+|---|---|
+| nodes | Mirrors cluster nodes into the store: readiness, capacity, what other tenants of the cluster have requested |
+| scheduler | Takes a snapshot (nodes, running pods, queue, ledger), asks `quark-sched` what to start, and starts it |
+| jobs | Follows job pods: starting, running, finished, lost. Enforces deadlines, retries, cancellation. Archives logs before deleting finished pods. |
+| services | Keeps each service at its replica count, rolls changes, expires temporary ones, suspends on quota |
+| ledger | Opens, heartbeats and closes usage intervals from pod lifecycles |
+| routes | Keeps gateway hostnames, tunnel ingress rules and DNS records in line with what is exposed |
+| registry | Runs retention and garbage collection on a schedule |
+| dashboards | Keeps Grafana's dashboards in line with the store |

@@ -1,0 +1,10 @@
+[package]
+name = "quark-cloudflare"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+quark-model.workspace = true

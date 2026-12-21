@@ -1,0 +1,761 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Taste · Rex terminal page</title>
+<!-- Fonts the items use. Load them here, not inside templates: @font-face in a shadow root is ignored. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500&family=JetBrains+Mono:wght@400;700&display=swap">
+<style>
+  /* The canvas around the pieces, never the pieces themselves. */
+  :root { --canvas: #e9e9ec; --canvas-ink: #6e6e73; }
+  /* The taste's values, named by role. Pieces use these, so they can be lifted in one go. */
+  :root {
+    --taste-ground: #ffffff;
+    --taste-pane: #f2f2f1;
+    --taste-ink: #181d16;
+    --taste-ink-soft: #6b6f6a;
+    --taste-ink-faint: #888b87;
+    --taste-line: rgba(24, 29, 22, .10);
+    --taste-night: #10120f;
+    --taste-sans: "Geist", "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --taste-mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+    --taste-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif;
+    --taste-radius: 14px;
+    --taste-ease: cubic-bezier(.32, .72, 0, 1);
+  }
+</style>
+<script src="canvas.js"></script>
+</head>
+<body>
+<!--
+TASTE · REX TERMINAL PAGE
+Source:   https://www.superlogical.com/rex (product page for a terminal app) · captured 2026-12-20 at 1440×900
+          source.png is the reference: not committed, remove it before sharing.
+Feels:    quiet paper-grey trays on white, green-black ink, one weight; sentences in two inks; colour only in the pictures
+Rules:    - Ink #181d16 (green-black, never #000); second voice is ink mixed 58% into paper #6b6f6a; labels 45% #888b87
+          - One weight, 400; 500 only on the primary pill. Body 21/27.5 at -0.01em; display 34/36 at -0.035em; UI 14/20
+          - Panes #f2f2f1 on #fff, radius 14, 6px apart; no border, no shadow; dark bands swap to #191b18 with #ececea ink
+          - Lead sentence in ink, the rest of the paragraph runs on in 58% ink: no heading above it, no bold
+          - Controls are 999px pills: ink fill, or ink 5% fill → 9% on hover in 150ms; outlines 1px ink at 10%
+          - Motion 320ms cubic-bezier(.32,.72,0,1); hover changes fill, opacity or a 14px slide, never a lift
+Swaps:    Suisse Intl (licensed) → Geist 400/500, which matches its set widths at the same tracking; JetBrains Mono kept (OFL, from Google Fonts); app UI stays system-ui as in the source
+Avoid:    bold, all-caps labels, borders or shadows on panes, pure black or grey-blue ink, square buttons, colour in chrome outside status
+Scale:    every piece is 1:1 with the 1440-wide page, except the app window inside Signature, drawn at its true app size.
+-->
+
+<!-- Source: the reference, shown once. The only place the source's pictures, names and logos appear. -->
+<template id="source" data-name="Source · first desktop screen, 1440×900" data-w="720">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font: 13px/18px var(--taste-ui); }
+    .wrap { padding: 24px 28px 22px; }
+    img { display: block; width: 100%; height: auto; border-radius: 6px; box-shadow: 0 0 0 1px var(--taste-line); }
+    p { margin: 12px 0 0; color: var(--taste-ink-faint); }
+  </style>
+  <div class="wrap">
+    <img src="source.png" alt="The source page's first screen: a grey pane with the app mark, headline and download buttons, beside a gradient field holding the app window and a phone">
+    <p>superlogical.com/rex · first desktop screen at 1440×900 · captured 2026-12-20 · kept for comparison only</p>
+  </div>
+</template>
+
+<!-- Palette -->
+<template id="palette" data-name="Palette · paper panes, green-black ink, dark bands" data-w="720">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font: 13px/18px var(--taste-ui); }
+    .wrap { padding: 28px; }
+    .strip { display: flex; height: 120px; border-radius: 10px; overflow: hidden; box-shadow: 0 0 0 1px var(--taste-line); }
+    .strip div { min-width: 3px; }
+    h4 { margin: 22px 0 10px; font: 400 12px/16px var(--taste-ui); color: var(--taste-ink-faint); }
+    .keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px 16px; }
+    .keys i { display: block; width: 100%; height: 28px; border-radius: 6px; margin-bottom: 8px; box-shadow: inset 0 0 0 1px var(--taste-line); }
+    .role { color: var(--taste-ink-faint); }
+    .hex { font-variant-numeric: tabular-nums; }
+  </style>
+  <div class="wrap">
+    <div class="strip" aria-label="Colour shares of the page">
+      <div style="flex:40;background:#f2f2f1"></div>
+      <div style="flex:12;background:#ffffff"></div>
+      <div style="flex:14;background:#070708"></div>
+      <div style="flex:10;background:#191b18"></div>
+      <div style="flex:5;background:#10120f"></div>
+      <div style="flex:3;background:#b2b1ed"></div>
+      <div style="flex:3;background:#dd96ab"></div>
+      <div style="flex:2;background:#f16c56"></div>
+      <div style="flex:3.5;background:#181d16"></div>
+      <div style="flex:2.5;background:#6b6f6a"></div>
+      <div style="flex:1.5;background:#888b87"></div>
+      <div style="flex:1.2;background:#ececea"></div>
+      <div style="flex:.8;background:#737b6f"></div>
+      <div style="flex:.6;background:#146ddd"></div>
+      <div style="flex:.4;background:#7fce4a"></div>
+      <div style="flex:.4;background:#f1bd50"></div>
+      <div style="flex:.4;background:#ec776b"></div>
+    </div>
+    <h4>Light · paper</h4>
+    <div class="keys">
+      <div><i style="background:#f2f2f1"></i><span class="hex">#f2f2f1</span><div class="role">pane · ink 1.5% into #f5f5f4 · 40%</div></div>
+      <div><i style="background:#ffffff"></i><span class="hex">#ffffff</span><div class="role">ground · the 6px gaps · 12%</div></div>
+      <div><i style="background:#181d16"></i><span class="hex">#181d16</span><div class="role">ink · leads, ink pill</div></div>
+      <div><i style="background:#6b6f6a"></i><span class="hex">#6b6f6a</span><div class="role">ink 58% · run-on text</div></div>
+      <div><i style="background:#888b87"></i><span class="hex">#888b87</span><div class="role">ink 45% · labels, meta</div></div>
+      <div><i style="background:rgba(24,29,22,.05)"></i><span class="hex">ink 5% / 9%</span><div class="role">tinted pill, rest / hover</div></div>
+      <div><i style="background:rgba(24,29,22,.10)"></i><span class="hex">ink 10% / 14%</span><div class="role">outline pill, dividers</div></div>
+      <div><i style="background:#146ddd"></i><span class="hex">#146ddd</span><div class="role">selection · menus only</div></div>
+    </div>
+    <h4>Dark · bands</h4>
+    <div class="keys">
+      <div><i style="background:#070708"></i><span class="hex">#070708</span><div class="role">film band · 14%</div></div>
+      <div><i style="background:#191b18"></i><span class="hex">#191b18</span><div class="role">dark pane · 10%</div></div>
+      <div><i style="background:#10120f"></i><span class="hex">#10120f</span><div class="role">dark paper</div></div>
+      <div><i style="background:#252924"></i><span class="hex">#252924</span><div class="role">code surface</div></div>
+      <div><i style="background:#ececea"></i><span class="hex">#ececea</span><div class="role">ink on dark</div></div>
+      <div><i style="background:#737b6f"></i><span class="hex">#737b6f</span><div class="role">muted on dark</div></div>
+      <div><i style="background:linear-gradient(170deg,#b2b1ed,#c8acf0 35%,#dd96ab 70%,#f16c56)"></i><span class="hex">#b2b1ed → #f16c56</span><div class="role">the field · pictures only · 8%</div></div>
+      <div><i style="background:linear-gradient(90deg,#7fce4a 33%,#f1bd50 33% 66%,#ec776b 66%)"></i><span class="hex">#7fce4a #f1bd50 #ec776b</span><div class="role">status · done, waiting, failed</div></div>
+    </div>
+  </div>
+</template>
+
+<!-- Fonts -->
+<template id="fonts" data-name="Fonts · grotesk, mono and the system UI face" data-w="640">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); }
+    .fam { padding: 26px 28px; display: grid; grid-template-columns: 112px 1fr; gap: 6px 24px; align-items: end; border-top: 1px solid var(--taste-line); }
+    .fam:first-child { border-top: 0; }
+    .aa { font-size: 88px; line-height: .82; letter-spacing: -0.035em; font-weight: 400; }
+    .set { font-size: 15px; line-height: 21px; color: var(--taste-ink-soft); word-break: break-all; }
+    .w { grid-column: 1 / -1; margin-top: 14px; }
+    .w div { display: flex; justify-content: space-between; align-items: baseline; padding: 7px 0; border-top: 1px solid var(--taste-line); font-size: 21px; letter-spacing: -0.01em; }
+    .w span { font: 400 12px/16px var(--taste-ui); letter-spacing: 0; color: var(--taste-ink-faint); }
+    .name { grid-column: 1 / -1; margin-top: 8px; font: 400 12px/16px var(--taste-ui); color: var(--taste-ink-faint); }
+    .sans { font-family: var(--taste-sans); }
+    .mono { font-family: var(--taste-mono); }
+    .mono .aa { letter-spacing: -0.02em; font-size: 76px; }
+    .mono .w div { font-size: 15px; letter-spacing: 0; }
+    .ui { font-family: var(--taste-ui); }
+    .ui .aa { letter-spacing: -0.02em; font-size: 76px; }
+    .ui .w div { font-size: 15px; letter-spacing: 0; }
+  </style>
+  <div class="fam sans">
+    <div class="aa">Aa</div>
+    <div class="set">ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789</div>
+    <div class="w">
+      <div style="font-weight:400">Runs pick up where they left off <span>400 · everything: display, body, labels</span></div>
+      <div style="font-weight:500">Install <span>500 · the primary pill only</span></div>
+    </div>
+    <div class="name">Suisse Intl → Geist (open licence): Suisse is commercially licensed; Geist sets the same widths at the same tracking</div>
+  </div>
+  <div class="fam mono">
+    <div class="aa">Aa</div>
+    <div class="set">ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789 $ ❯ ~/ --</div>
+    <div class="w">
+      <div style="font-weight:400">kiln run --label nightly -- make eval <span>400 · commands, logs, paths</span></div>
+      <div style="font-weight:700">Update(evals/runner.py) <span>700 · tool names in a transcript</span></div>
+    </div>
+    <div class="name">JetBrains Mono, as in the source (OFL), loaded from Google Fonts</div>
+  </div>
+  <div class="fam ui">
+    <div class="aa">Aa</div>
+    <div class="set">ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789</div>
+    <div class="w">
+      <div style="font-weight:400">Rebuild the eval shards <span>400 · rows, menus, captions</span></div>
+      <div style="font-weight:500">nightly-eval <span>500 · tab and pane titles</span></div>
+      <div style="font-weight:600">09:41 <span>600 · status-bar figures</span></div>
+    </div>
+    <div class="name">System UI face (SF Pro on Apple): every piece of app chrome inside the pictures</div>
+  </div>
+</template>
+
+<!-- Type scale -->
+<template id="type-scale" data-name="Type scale · display to app caption" data-w="720">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .row { display: grid; grid-template-columns: 1fr 236px; align-items: baseline; gap: 16px; padding: 13px 28px; border-top: 1px solid var(--taste-line); }
+    .row:first-child { border-top: 0; padding-top: 28px; }
+    .row:last-child { padding-bottom: 28px; }
+    .label { font: 400 12px/16px var(--taste-ui); color: var(--taste-ink-faint); font-variant-numeric: tabular-nums; }
+    .soft { color: var(--taste-ink-soft); }
+  </style>
+  <div class="row"><span style="font-size:34px;line-height:36px;letter-spacing:-0.035em">Every job, every node.<br><span class="soft">Quiet until it needs you.</span></span><span class="label">display · 400 · 34/36 · −0.035em</span></div>
+  <div class="row"><span style="font-size:27.5px;line-height:31.6px;letter-spacing:-0.02em">Queues your scripts can drive</span><span class="label">statement · 400 · 27.5/31.6 · −0.02em</span></div>
+  <div class="row"><span style="font-size:21.2px;line-height:27.5px;letter-spacing:-0.01em">Work restarts on its own. <span class="soft">Each worker tells the queue the exact command that brings it back.</span></span><span class="label">body · 400 · 21.2/27.5 · −0.01em, two inks</span></div>
+  <div class="row"><span style="font-size:19px;line-height:24.8px;letter-spacing:-0.01em">Every action, one keystroke away</span><span class="label">feature · 400 · 19/24.8 · −0.01em</span></div>
+  <div class="row"><span style="font-size:17.4px;line-height:22.6px;letter-spacing:-0.01em" class="soft">Start a job on any node, and wait on its exit status.</span><span class="label">list · 400 · 17.4/22.6 · −0.01em</span></div>
+  <div class="row"><span style="font-size:14px;line-height:20px;letter-spacing:-0.005em">Workers report when they are busy, idle or done.</span><span class="label">small · 400 · 14/20 · −0.005em</span></div>
+  <div class="row"><span style="font:400 13px/16px var(--taste-ui)">Rebuild the eval shards</span><span class="label">app row · system 400 · 13/16 · 0</span></div>
+  <div class="row"><span style="font:500 12px/15px var(--taste-ui)">nightly-eval</span><span class="label">app title · system 500 · 12/15 · 0</span></div>
+  <div class="row"><span style="font:400 11.5px/14px var(--taste-ui)" class="soft">Writing shard 4 of 8</span><span class="label">app meta · system 400 · 11.5/14 · 0</span></div>
+  <div class="row"><span style="font:400 13px/20.8px var(--taste-mono)">$ kiln run --label nightly -- make eval</span><span class="label">mono · 400 · 13/20.8 · 0</span></div>
+</template>
+
+<!-- Signature: the masthead. A pitch pane and a gradient field holding a glass app window, 6px apart on white. -->
+<template id="signature" data-name="Signature · pitch pane beside the gradient field and its app window" data-w="960" data-h="600">
+  <style>
+    :host { display: block; height: 100%; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .mast { display: grid; grid-template-columns: 392px 1fr; gap: 6px; padding: 6px; height: 100%; box-sizing: border-box; }
+    .pitch { background: var(--taste-pane); border-radius: var(--taste-radius); padding: 0 40px 48px 66px; display: flex; flex-direction: column; justify-content: flex-end; }
+    .mark { width: 64px; height: 64px; border-radius: 15px; position: relative; overflow: hidden;
+            background: radial-gradient(90% 80% at 85% 10%, #ffca65, #ff9063 38%, transparent 75%), radial-gradient(100% 80% at 0% 100%, #7dcdfc, transparent 80%), linear-gradient(20deg, #9e7aff 8%, #f379c2 58%, #ff986a);
+            box-shadow: inset 0 0 0 1px rgba(255,255,255,.45), inset 0 2px 2px rgba(255,255,255,.5), 0 1px 1.5px rgba(0,0,0,.1), 0 6px 14px rgba(0,0,0,.12); }
+    .mark svg { position: absolute; inset: 0; }
+    h2 { margin: 38px 0 0; font-weight: 400; font-size: 34px; line-height: 36px; letter-spacing: -0.035em; max-width: 7.6em; text-wrap: balance; }
+    h2 span { color: var(--taste-ink-soft); }
+    .cta { display: flex; gap: 11px; margin-top: 30px; align-items: center; }
+    .btn { font: 500 21px/30px var(--taste-sans); letter-spacing: -0.027em; border: 0; border-radius: 999px; cursor: pointer; padding: 6px 19px; }
+    .btn.ink { background: var(--taste-ink); color: #f5f5f4; padding: 6px 22px 6px 42px; position: relative; transition: opacity .15s; }
+    .btn.ink svg { position: absolute; left: 15px; top: 50%; translate: 0 -50%; }
+    .btn.ink:hover { opacity: .82; }
+    .btn.tint { font-weight: 400; background: color-mix(in srgb, var(--taste-ink) 5%, transparent); color: color-mix(in srgb, var(--taste-ink) 60%, transparent); transition: background-color .15s; }
+    .btn.tint:hover { background: color-mix(in srgb, var(--taste-ink) 9%, transparent); }
+    .btn:focus-visible { outline: 2px solid var(--taste-ink); outline-offset: 2px; }
+    .platforms { display: flex; gap: 26px; margin-top: 30px; color: var(--taste-ink-soft); }
+    .platforms svg { height: 19px; width: auto; display: block; }
+
+    .field { position: relative; overflow: hidden; border-radius: 20px; isolation: isolate;
+             background: radial-gradient(70% 55% at 100% 0%, #c8acf0, transparent 70%), radial-gradient(60% 50% at 0% 0%, #a9b0ee, transparent 75%), linear-gradient(176deg, #b2b1ed 0%, #bdb2ee 30%, #d9a0cf 58%, #e98f9a 80%, #f16c56 100%); }
+    .field::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px rgba(0,0,0,.1); pointer-events: none; z-index: 3; }
+    .grain { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .13; mix-blend-mode: multiply; z-index: 0; }
+
+    .win { position: absolute; left: 40px; top: 92px; width: 720px; height: 412px; z-index: 1; border-radius: 10px; overflow: hidden;
+           background: rgba(249,249,249,.94); -webkit-backdrop-filter: blur(14px) saturate(1.6); backdrop-filter: blur(14px) saturate(1.6);
+           box-shadow: inset 0 0 0 1px rgba(255,255,255,.55), 0 0 0 .5px rgba(0,0,0,.15), 0 4px 12px -4px rgba(40,20,60,.16), 0 24px 48px -16px rgba(40,20,60,.28);
+           font-family: var(--taste-ui); color: #1f2328; }
+    .bar { height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 12px; }
+    .lights { display: flex; gap: 8px; margin-right: 12px; }
+    .lights i { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.12); }
+    .tab { display: flex; align-items: center; gap: 7px; height: 26px; padding: 0 12px; border-radius: 8px; font-size: 12px; color: #5b5f66; white-space: nowrap; }
+    .tab b { font-weight: 500; color: #1f2328; }
+    .tab small { display: block; font-size: 9.5px; line-height: 10px; color: #8a8e94; }
+    .tab.on { background: #fff; box-shadow: inset 0 1px #fff, inset 0 -1px rgba(40,20,60,.04), 0 0 0 .5px rgba(40,20,60,.1), 0 1px 2px rgba(40,20,60,.08), 0 4px 12px -4px rgba(40,20,60,.16); }
+    .tab .dot { width: 14px; height: 14px; border-radius: 4px; }
+    .panes { display: grid; grid-template-columns: 380px 1fr; gap: 6px; padding: 0 6px 6px; height: calc(100% - 46px); }
+    .pane { background: #fff; border-radius: 8px; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.08); padding: 10px 14px; overflow: hidden; position: relative; }
+    .ph { display: flex; align-items: center; gap: 6px; font: 500 12px/16px var(--taste-ui); margin-bottom: 8px; }
+    .ph em { font-style: normal; font-weight: 400; color: #8a8e94; }
+    pre { margin: 0; font: 400 10.5px/15px var(--taste-mono); color: #2b2f36; white-space: pre; }
+    pre b { font-weight: 700; }
+    .f { color: #8a8e94; }
+    .add { background: #e6f2e3; display: block; margin: 0 -14px; padding: 0 14px; }
+    .del { background: #f8e3e1; display: block; margin: 0 -14px; padding: 0 14px; }
+    .k { color: #7b5cd6; } .s { color: #1a7f53; } .p { color: #146ddd; }
+    .prompt { position: absolute; left: 14px; right: 14px; bottom: 30px; height: 22px; border-radius: 4px; box-shadow: inset 0 0 0 1px #c9ccd1; font: 10.5px/22px var(--taste-mono); padding-left: 8px; color: #2b2f36; }
+    .prompt i { display: inline-block; width: 6px; height: 12px; background: #2b2f36; vertical-align: -2px; margin-left: 4px; }
+    .hint { position: absolute; left: 14px; bottom: 10px; font: 10px/12px var(--taste-mono); color: #8a8e94; }
+    .hint span { color: #146ddd; }
+    .pane.log { background: #fbfbfb; padding: 10px 12px; }
+    @media (prefers-reduced-motion: reduce) { .btn.ink, .btn.tint { transition: none; } }
+  </style>
+  <div class="mast">
+    <div class="pitch">
+      <div class="mark" role="img" aria-label="App mark: a glossy gradient tile with a white prompt chevron">
+        <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M20 22 L32 32 L20 42" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><path d="M36 43 H46" stroke="#fff" stroke-width="5" stroke-linecap="round"/></svg>
+      </div>
+      <h2>Meet Kiln.<br><span>The calm, local job runner.</span></h2>
+      <div class="cta">
+        <button class="btn ink" type="button"><svg width="16" height="18" viewBox="0 0 16 18" aria-hidden="true"><path d="M8 1.5v14M2 9.5l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Install</button>
+        <button class="btn tint" type="button">Guide</button>
+      </div>
+      <div class="platforms" aria-label="Platforms">
+        <svg viewBox="0 0 24 20" aria-hidden="true"><rect x="2" y="2" width="20" height="13" rx="2.5" fill="currentColor"/><rect x="8" y="17" width="8" height="2" rx="1" fill="currentColor"/></svg>
+        <svg viewBox="0 0 22 20" aria-hidden="true"><rect x="2" y="1" width="14" height="18" rx="3" fill="currentColor"/><rect x="17" y="6" width="4" height="13" rx="1.5" fill="currentColor"/></svg>
+        <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="7.5" rx="2" fill="currentColor"/><rect x="1" y="11.5" width="18" height="7.5" rx="2" fill="currentColor"/></svg>
+        <svg viewBox="0 0 26 20" aria-hidden="true"><path d="M7 17h13a5 5 0 0 0 .6-9.96A7 7 0 0 0 7.3 6 5.5 5.5 0 0 0 7 17z" fill="currentColor"/></svg>
+      </div>
+    </div>
+    <div class="field">
+      <svg class="grain" aria-hidden="true"><filter id="sig-grain"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 .2  0 0 0 0 .15  0 0 0 0 .25  0 0 0 1.4 -.2"/></filter><rect width="100%" height="100%" filter="url(#sig-grain)"/></svg>
+      <div class="win" role="img" aria-label="A translucent app window: tabs across the top, an agent transcript in the left pane, a worker log in the right">
+        <div class="bar">
+          <div class="lights"><i style="background:#ec6a5e"></i><i style="background:#f4bf4f"></i><i style="background:#61c554"></i></div>
+          <div class="tab"><span><b>build-farm</b><small>Studio</small></span></div>
+          <div class="tab on"><span class="dot" style="background:linear-gradient(#f0866b,#e5573f)"></span><b>Agent</b> ~/jobs/nightly</div>
+          <div class="tab"><span class="dot" style="background:linear-gradient(#f6cf6c,#eaa83a)"></span>Approve deploy</div>
+        </div>
+        <div class="panes">
+          <div class="pane">
+            <div class="ph">✳ Agent <em>~/jobs/nightly</em></div>
+<pre><b>●</b> I'll split the eval run so shard 4 retries on its own.
+
+<b>●</b> <b>Read</b>(evals/config.toml)
+  <span class="f">⎿ Read 88 lines</span>
+
+<b>●</b> <b>Update</b>(evals/runner.py)
+  <span class="f">⎿ Updated with 6 additions and 2 removals</span>
+   <span class="f">31</span>   <span class="k">def</span> run_shard(n, retries=<span class="s">2</span>):
+<span class="del">   <span class="f">32</span> -     pool.submit(n)</span><span class="add">   <span class="f">32</span> +     pool.submit(n, retry=retries)</span><span class="add">   <span class="f">33</span> +     queue.watch(n, on_exit=report)</span>
+<b>●</b> <b>Bash</b>(kiln run eval --shard=4)
+  <span class="s">✓ 412 passed</span> <span class="f">(2m 08s)</span>
+
+<b>●</b> Shard 4 is green again. The other seven</pre>
+            <div class="prompt">&gt;<i></i></div>
+            <div class="hint"><span>▸▸ accept edits on</span> · ? for shortcuts</div>
+          </div>
+          <div class="pane log">
+            <div class="ph">⟲ worker-3</div>
+<pre><span class="p">❯</span> kiln tail
+
+<span class="f">02:14:07</span> <span class="s">✓</span>
+<span class="f">02:14:19</span> <span class="s">✓</span>
+<span class="f">02:15:02</span> <span class="s">✓</span>
+<span class="f">02:15:40</span> <span class="k">↻</span>
+<span class="f">02:16:11</span> <span class="s">✓</span>
+<span class="f">02:16:58</span> <span class="s">✓</span>
+<span class="f">02:17:30</span> <span class="s">✓</span>
+
+<span class="s">✓</span> 8 of 8</pre>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<!-- Button: the ink pill's signature hover, the tinted pill, the small pill and the round media control. -->
+<template id="buttons" data-name="Button · ink pill and tinted pill, rest, hover, focus, press" data-w="640">
+  <style>
+    :host { display: block; background: var(--taste-pane); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 24px; padding: 28px 28px 30px; align-items: center; justify-items: start; }
+    .label { font: 400 12px/16px var(--taste-ui); color: var(--taste-ink-faint); }
+    .cta { display: flex; gap: 11px; align-items: center; }
+    .btn { font: 400 21px/30px var(--taste-sans); letter-spacing: -0.01em; border: 0; border-radius: 999px; cursor: pointer; padding: 6px 19px; background: none; color: inherit; }
+    /* The ink pill: its fill grows 14px left, the label slides 14px right and a disc lifts behind the arrow. */
+    .dl { --grow: 14px; position: relative; isolation: isolate; font-weight: 500; letter-spacing: -0.027em; color: #f5f5f4; padding: 6px 22px 6px 42px; }
+    .dl::before { content: ""; position: absolute; z-index: -1; inset: 0 0 0 calc(-1 * var(--grow)); border-radius: inherit; background: var(--taste-ink);
+                  clip-path: inset(0 0 0 var(--grow) round 999px); transition: clip-path .32s var(--taste-ease); }
+    .dl .label-t { display: inline-block; transition: transform .32s var(--taste-ease); }
+    .dl .glyph { position: absolute; left: 7px; top: 50%; width: 34px; height: 34px; translate: 0 -50%; overflow: visible; transition: transform .32s var(--taste-ease); }
+    .dl .disc { fill: #f5f5f4; transform-box: fill-box; transform-origin: 50%; opacity: 0; scale: .5; transition: scale .32s var(--taste-ease), opacity .2s; }
+    .dl .arrow { stroke: #f5f5f4; transition: stroke .2s; }
+    .dl:is(:hover, :focus-visible, .is-hover)::before { clip-path: inset(0 round 999px); }
+    .dl:is(:hover, :focus-visible, .is-hover) .glyph { transform: translateX(calc(-1 * var(--grow))); }
+    .dl:is(:hover, :focus-visible, .is-hover) .disc { opacity: 1; scale: 1; }
+    .dl:is(:hover, :focus-visible, .is-hover) .arrow { stroke: var(--taste-ink); }
+    .dl:is(:hover, :focus-visible, .is-hover) .label-t { transform: translateX(var(--grow)); }
+    .dl ~ .btn { transition: transform .32s var(--taste-ease), background-color .15s; }
+    .dl:is(:hover, :focus-visible, .is-hover) ~ .btn { transform: translateX(14px); }
+    .tint { background: color-mix(in srgb, var(--taste-ink) 5%, transparent); color: color-mix(in srgb, var(--taste-ink) 60%, transparent); }
+    .tint:hover, .tint.is-hover { background: color-mix(in srgb, var(--taste-ink) 9%, transparent); }
+    .sm { font: 400 14px/20px var(--taste-sans); letter-spacing: -0.005em; padding: 6.4px 12.8px; background: var(--taste-ink); color: #f5f5f4; transition: opacity .15s; }
+    .sm:hover, .sm.is-hover { opacity: .82; }
+    .sm:disabled { opacity: .4; cursor: default; }
+    .btn:focus-visible, .btn.is-focus { outline: 2px solid var(--taste-ink); outline-offset: 2px; }
+    .dl:focus-visible, .dl.is-focus { outline-offset: 2px; }
+    .play { width: 28px; height: 28px; border: 0; border-radius: 50%; padding: 0; display: grid; place-items: center; cursor: pointer; color: rgba(255,255,255,.92);
+            background: rgba(30,30,32,.42); -webkit-backdrop-filter: blur(14px) saturate(1.6); backdrop-filter: blur(14px) saturate(1.6); transition: background-color .2s, scale .2s; }
+    .play:hover, .play.is-hover { background: rgba(30,30,32,.55); }
+    .play:active, .play.is-press { scale: .94; }
+    .play:focus-visible, .play.is-focus { outline: 2px solid rgba(255,255,255,.9); outline-offset: 2px; }
+    .media { display: flex; gap: 14px; padding: 10px 14px; border-radius: 999px; background: linear-gradient(176deg, #b2b1ed, #dd96ab 70%, #f16c56); }
+    @media (prefers-reduced-motion: reduce) { .dl::before, .dl .glyph, .dl .disc, .dl .arrow, .dl .label-t, .dl ~ .btn, .play { transition: none; } }
+  </style>
+  <div class="grid">
+    <span class="label">rest</span><span class="label">hover</span><span class="label">focus</span>
+    <div class="cta"><button class="btn dl" type="button"><svg class="glyph" viewBox="0 0 34 34" aria-hidden="true"><circle class="disc" cx="17" cy="17" r="15"/><path class="arrow" d="M17 9.5v14M11 17.5l6 6 6-6" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="label-t">Install</span></button></div>
+    <div class="cta"><button class="btn dl is-hover" type="button"><svg class="glyph" viewBox="0 0 34 34" aria-hidden="true"><circle class="disc" cx="17" cy="17" r="15"/><path class="arrow" d="M17 9.5v14M11 17.5l6 6 6-6" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="label-t">Install</span></button></div>
+    <div class="cta"><button class="btn dl is-focus" type="button"><svg class="glyph" viewBox="0 0 34 34" aria-hidden="true"><circle class="disc" cx="17" cy="17" r="15"/><path class="arrow" d="M17 9.5v14M11 17.5l6 6 6-6" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="label-t">Install</span></button></div>
+
+    <button class="btn tint" type="button">Guide</button>
+    <button class="btn tint is-hover" type="button">Guide</button>
+    <button class="btn tint is-focus" type="button">Guide</button>
+
+    <div class="cta"><button class="btn sm" type="button">Run now</button><button class="btn sm" type="button" disabled>Run now</button></div>
+    <button class="btn sm is-hover" type="button">Run now</button>
+    <button class="btn sm is-focus" type="button">Run now</button>
+
+    <span class="label">media control</span>
+    <div class="media" style="grid-column: span 2">
+      <button class="play" type="button" aria-label="Pause"><svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true"><rect x="1.5" y="1" width="2.4" height="8" rx=".8"/><rect x="6.1" y="1" width="2.4" height="8" rx=".8"/></svg></button>
+      <button class="play is-hover" type="button" aria-label="Pause"><svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true"><rect x="1.5" y="1" width="2.4" height="8" rx=".8"/><rect x="6.1" y="1" width="2.4" height="8" rx=".8"/></svg></button>
+      <button class="play is-press" type="button" aria-label="Pause"><svg width="10" height="10" viewBox="0 0 10 10" fill="currentColor" aria-hidden="true"><rect x="1.5" y="1" width="2.4" height="8" rx=".8"/><rect x="6.1" y="1" width="2.4" height="8" rx=".8"/></svg></button>
+      <button class="play is-focus" type="button" aria-label="Play"><svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true"><path d="M2.5 1.5v7l6-3.5z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg></button>
+    </div>
+  </div>
+</template>
+
+<!-- Pills: the segmented picker, outline pills, key chips and the inline dot link. -->
+<template id="pills" data-name="Pill · picker, outline, key chip and inline link" data-w="600">
+  <style>
+    :host { display: block; background: var(--taste-pane); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .wrap { padding: 32px 36px; display: grid; gap: 14px; }
+    .group { display: flex; align-items: center; gap: 9.6px; font-size: 14px; line-height: 20px; letter-spacing: -0.005em; }
+    .glabel { width: 90px; color: var(--taste-ink-faint); }
+    .items { display: flex; gap: 6.4px; }
+    .pick { font: inherit; letter-spacing: inherit; border: 0; cursor: pointer; white-space: nowrap; border-radius: 999px; padding: 6.4px 12.8px;
+            background: color-mix(in srgb, var(--taste-ink) 5%, transparent); color: #525650; transition: background .15s, color .15s; }
+    .pick:hover, .pick.is-hover { background: color-mix(in srgb, var(--taste-ink) 9%, transparent); }
+    .pick[aria-selected="true"] { background: var(--taste-ink); color: #f5f5f4; }
+    .pick:focus-visible { outline: 2px solid var(--taste-ink); outline-offset: 2px; }
+    .out { white-space: nowrap; border-radius: 999px; padding: 6.4px 12.8px; box-shadow: inset 0 0 0 1px var(--taste-line); color: #727570; }
+    hr { border: 0; height: 1px; background: color-mix(in srgb, var(--taste-ink) 14%, transparent); margin: 10px 0; }
+    .row { display: flex; align-items: center; gap: 22px; flex-wrap: wrap; }
+    .chipline { display: flex; align-items: center; gap: 8px; font: 500 12px/16px var(--taste-ui); }
+    .chipline em { margin-left: auto; }
+    kbd { font: 500 11px/16px var(--taste-ui); letter-spacing: .03em; padding: 0 5px; border-radius: .4em; background: color-mix(in srgb, var(--taste-ink) 7%, transparent); color: color-mix(in srgb, var(--taste-ink) 75%, transparent); }
+    .card { display: inline-flex; flex-direction: column; gap: 6px; padding: 10px 14px 12px; border-radius: 12px; background: #fff; width: 210px;
+            box-shadow: 0 0 0 .5px rgba(0,0,0,.12), inset 0 1px rgba(255,255,255,.07), 0 2px 5px rgba(0,0,0,.067), 0 13px 24px -7px rgba(34,37,50,.14); }
+    .card code { font: 13px/19.5px var(--taste-mono); white-space: nowrap; }
+    .card code::before { content: "❯ "; color: #146ddd; }
+    .card mark { background: #cfe0f7; color: inherit; }
+    .note { font: 400 13px/22px var(--taste-sans); letter-spacing: -0.003em; color: var(--taste-ink-soft); margin: 0; }
+    .dotlink { display: inline-flex; align-items: center; gap: 5px; padding: 0 7px; line-height: 18px; vertical-align: 1px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--taste-line); color: var(--taste-ink); text-decoration: none; transition: background-color .15s; }
+    .dotlink::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #b182f2; }
+    .dotlink:hover { background: color-mix(in srgb, var(--taste-ink) 5%, transparent); }
+    .dotlink:focus-visible { outline: 2px solid var(--taste-ink); outline-offset: 2px; }
+    .status { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+    .st { font: 400 11.5px/14px var(--taste-ui); padding: 3px 9px; border-radius: 999px; background: color-mix(in srgb, var(--taste-ink) 5%, transparent); color: var(--taste-ink-soft); white-space: nowrap; }
+    .st.dim { color: color-mix(in srgb, var(--taste-ink) 32%, #f5f5f4); }
+    @media (prefers-reduced-motion: reduce) { .pick, .dotlink { transition: none; } }
+  </style>
+  <div class="wrap">
+    <div class="group" role="tablist" aria-label="Region"><span class="glabel">Region</span><div class="items">
+      <button class="pick" role="tab" aria-selected="true" type="button">eu-west</button>
+      <button class="pick is-hover" role="tab" aria-selected="false" type="button">us-east</button>
+      <button class="pick" role="tab" aria-selected="false" type="button">ap-south</button>
+    </div></div>
+    <div class="group"><span class="glabel">Pending</span><div class="items"><span class="out">gpu-a</span><span class="out">gpu-b</span><span class="out">cpu-pool</span></div></div>
+    <hr>
+    <div class="row">
+      <div class="card"><div class="chipline">▤ worker-3 <em><kbd>⌘C</kbd></em></div><code><mark>f41c02e</mark> rerun shard</code></div>
+      <div class="status"><span class="st">Writing shard 4 of 8</span><span class="st">Uploading report</span><span class="st dim">Queued</span></div>
+    </div>
+    <p class="note">Each run writes its own report. Read how retries are scheduled in the <a class="dotlink" href="#retries">retry notes</a> for the queue.</p>
+  </div>
+</template>
+<script>
+  taste.setup('pills', (root) => {
+    const tabs = [...root.querySelectorAll('.pick')]
+    const pick = (e) => { tabs.forEach((t) => { t.setAttribute('aria-selected', String(t === e.currentTarget)); t.classList.remove('is-hover') }) }
+    tabs.forEach((t) => t.addEventListener('click', pick))
+    const link = root.querySelector('.dotlink'); const stop = (e) => e.preventDefault()
+    link.addEventListener('click', stop)
+    return () => { tabs.forEach((t) => t.removeEventListener('click', pick)); link.removeEventListener('click', stop) }
+  })
+</script>
+
+<!-- List row: the session sidebar. Status tile, title, place, age, a status chip; the selected row lifts onto white. -->
+<template id="list-row" data-name="List row · work queue by state, selected and waiting" data-w="400">
+  <style>
+    :host { display: block; background: #f7f7f7; color: var(--taste-ink); font-family: var(--taste-ui); }
+    .side { padding: 14px 10px 16px; }
+    h5 { margin: 4px 10px 6px; font: 400 12px/16px var(--taste-ui); color: var(--taste-ink-faint); }
+    h5 + .row { margin-top: 0; }
+    .row { display: grid; grid-template-columns: 22px 1fr auto; gap: 2px 10px; padding: 8px 10px; border-radius: 12px; cursor: default; position: relative; transition: background-color .08s ease-out; }
+    .row:hover { background: rgba(24,29,22,.035); }
+    .row.sel, .row.sel:hover { background: #fff; box-shadow: inset 0 1px #fff, 0 0 0 .5px rgba(40,20,60,.1), 0 2px 8px -3px rgba(40,20,60,.12); }
+    .row:focus-visible { outline: 2px solid #146ddd; outline-offset: -2px; }
+    .tile { grid-row: span 2; width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; margin-top: 1px;
+            box-shadow: inset 0 .5px 0 .5px rgba(255,255,255,.75), inset 0 -.5px 0 .5px rgba(0,0,0,.03), 0 0 0 .75px rgba(0,0,0,.13), 0 4px 14px rgba(0,0,0,.07); }
+    .tile.run { background: linear-gradient(#f0866b, #e5573f); color: #fff; }
+    .tile.wait { background: linear-gradient(#fff, #f4f4f7); color: #c98a12; }
+    .tile.ok { background: linear-gradient(#fff, #f4f4f7); color: #4f9e2c; }
+    .tile.idle { background: linear-gradient(#fff, #f4f4f7); color: var(--taste-ink-faint); }
+    .title { font-size: 13px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .more { font-size: 11px; line-height: 16px; color: var(--taste-ink-faint); letter-spacing: 1px; }
+    .meta, .age { font-size: 11.5px; line-height: 14px; color: var(--taste-ink-faint); }
+    .age { text-align: right; font-variant-numeric: tabular-nums; }
+    .chip { grid-column: 2 / 4; justify-self: start; margin-top: 4px; font-size: 11.5px; line-height: 14px; padding: 3px 9px; border-radius: 999px; background: rgba(24,29,22,.05); color: var(--taste-ink-soft); }
+    .done .title, .done .chip { color: var(--taste-ink-faint); }
+    svg { display: block; }
+    @keyframes pulse { 0% { opacity: .3 } 25% { opacity: .85 } 50%, 100% { opacity: .3 } }
+    .working .more { animation: pulse 1.2s linear infinite; }
+    @media (prefers-reduced-motion: reduce) { .working .more { animation: none; opacity: .6; } }
+  </style>
+  <div class="side">
+    <h5>Running</h5>
+    <div class="row sel working" tabindex="0">
+      <span class="tile run"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1v10M1 6h10M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></span>
+      <span class="title">Rebuild the eval shards</span><span class="more">•••</span>
+      <span class="meta">gpu-a · nightly</span><span class="age">1m</span>
+      <span class="chip">Writing shard 4 of 8</span>
+    </div>
+    <div class="row working" tabindex="0">
+      <span class="tile run"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M6 1v10M1 6h10M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></span>
+      <span class="title">Warm the feature cache</span><span class="more">•••</span>
+      <span class="meta">cpu-pool · hourly</span><span class="age">3m</span>
+      <span class="chip">Reading 1.2M rows</span>
+    </div>
+    <h5 style="margin-top:12px">Waiting on you</h5>
+    <div class="row" tabindex="0">
+      <span class="tile wait"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="4.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6 3.6V6.3l1.7 1" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg></span>
+      <span class="title">Promote model v14 to serving</span><span class="more">•••</span>
+      <span class="meta">deploy · release</span><span class="age">6m</span>
+      <span class="chip">Needs approval</span>
+    </div>
+    <h5 style="margin-top:12px">Done</h5>
+    <div class="row done" tabindex="0">
+      <span class="tile ok"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.3l2.3 2.3 4.7-5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+      <span class="title">Compact the event log</span><span class="more">•••</span>
+      <span class="meta">storage · daily</span><span class="age">17m</span>
+      <span class="chip">Freed 41 GB</span>
+    </div>
+  </div>
+</template>
+
+<!-- Menu: the host switcher popover. -->
+<template id="menu" data-name="Menu · host switcher, highlighted row and shortcuts" data-w="340">
+  <style>
+    :host { display: block; background: var(--taste-pane); font-family: var(--taste-ui); color: #1f2328; }
+    .stage { padding: 28px 36px 32px; }
+    .menu { width: 252px; border-radius: 10px; padding: 5px; background: rgba(249,249,249,.94); -webkit-backdrop-filter: blur(14px) saturate(1.6); backdrop-filter: blur(14px) saturate(1.6);
+            box-shadow: inset 0 0 0 1px rgba(255,255,255,.55), 0 0 0 .5px rgba(0,0,0,.15), 0 4px 12px -4px rgba(0,0,0,.12), 0 18px 36px -12px rgba(0,0,0,.2); }
+    .search { display: flex; align-items: center; gap: 7px; padding: 5px 8px 8px; margin-bottom: 4px; border-bottom: 1px solid rgba(0,0,0,.08); font-size: 13px; color: #9a9da2; }
+    .host { display: flex; align-items: center; gap: 7px; padding: 5px 8px 3px; font-size: 12px; line-height: 15px; color: #8a8e94; }
+    .row { --sel-fg: #fff; position: relative; display: flex; align-items: center; height: 24px; padding: 0 8px 0 26px; font-size: 13px; color: #1f2328; border-radius: 6px; cursor: default; isolation: isolate; outline: none; }
+    .row::before { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: #146ddd; opacity: 0; transition: opacity .08s ease-out; }
+    .row .sc { margin-left: auto; font-size: 12px; color: #8a8e94; font-variant-numeric: tabular-nums; }
+    .row .chk { position: absolute; left: 9px; font-size: 11px; }
+    .row.hl::before, .row:hover::before, .row:focus-visible::before { opacity: 1; }
+    .row.hl, .row:hover, .row:focus-visible { color: var(--sel-fg); }
+    .row.hl .sc, .row:hover .sc, .row:focus-visible .sc { color: color-mix(in srgb, var(--sel-fg) 70%, transparent); }
+    .menu:has(.row:hover) .row.hl:not(:hover)::before { opacity: 0; }
+    .menu:has(.row:hover) .row.hl:not(:hover) { color: #1f2328; }
+    .menu:has(.row:hover) .row.hl:not(:hover) .sc { color: #8a8e94; }
+    .sep { height: 1px; background: rgba(0,0,0,.08); margin: 5px 8px; }
+    .act { padding-left: 8px; gap: 8px; }
+    svg { flex: none; }
+    @media (prefers-reduced-motion: reduce) { .row::before { transition: none; } }
+  </style>
+  <div class="stage">
+    <div class="menu" role="menu" aria-label="Switch host">
+      <div class="search"><svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><circle cx="6.5" cy="6.5" r="5.5" fill="none" stroke="currentColor"/><path d="M4 5h5M4.8 7h3.4M5.6 9h1.8" stroke="currentColor" stroke-linecap="round"/></svg>Filter or start…</div>
+      <div class="host"><svg width="14" height="12" viewBox="0 0 14 12" aria-hidden="true"><rect x=".5" y=".5" width="13" height="8.5" rx="1.5" fill="none" stroke="currentColor"/><path d="M4.5 11.5h5" stroke="currentColor" stroke-linecap="round"/></svg>This laptop</div>
+      <div class="row" role="menuitem" tabindex="-1"><span class="chk">✓</span>nightly<span class="sc">⌘1</span></div>
+      <div class="row" role="menuitem" tabindex="-1">ingest<span class="sc">⌘2</span></div>
+      <div class="host"><svg width="14" height="12" viewBox="0 0 14 12" aria-hidden="true"><rect x=".5" y=".5" width="13" height="4.5" rx="1" fill="none" stroke="currentColor"/><rect x=".5" y="7" width="13" height="4.5" rx="1" fill="none" stroke="currentColor"/></svg>gpu-a</div>
+      <div class="row hl" role="menuitem" tabindex="-1">eval-shards<span class="sc">⌘3</span></div>
+      <div class="row" role="menuitem" tabindex="-1">train-v14<span class="sc">⌘4</span></div>
+      <div class="host"><svg width="14" height="12" viewBox="0 0 14 12" aria-hidden="true"><path d="M3.5 10.5h7.5a3 3 0 0 0 .3-6A4.2 4.2 0 0 0 3.6 3.6 3.5 3.5 0 0 0 3.5 10.5z" fill="none" stroke="currentColor"/></svg>Cloud pool</div>
+      <div class="row" role="menuitem" tabindex="-1">feature-cache<span class="sc">⌘5</span></div>
+      <div class="row" role="menuitem" tabindex="-1">compaction<span class="sc">⌘6</span></div>
+      <div class="sep"></div>
+      <div class="row act" role="menuitem" tabindex="-1"><svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><rect x=".5" y="2.5" width="10" height="10" rx="2" fill="none" stroke="currentColor"/><path d="M10.5 .5v4M8.5 2.5h4" stroke="currentColor" stroke-linecap="round"/></svg>New job<span class="sc">⇧⌘N</span></div>
+      <div class="row act" role="menuitem" tabindex="-1"><svg width="13" height="13" viewBox="0 0 13 13" aria-hidden="true"><circle cx="6.5" cy="6.5" r="6" fill="none" stroke="currentColor"/><path d="M.5 6.5h12M6.5.5c-2.2 2.6-2.2 9.4 0 12M6.5.5c2.2 2.6 2.2 9.4 0 12" fill="none" stroke="currentColor"/></svg>Add remote node…</div>
+    </div>
+  </div>
+</template>
+
+<!-- Disclosure on the dark band: statement, chevron list, code block, tinted pills, dot grid. -->
+<template id="dark-steps" data-name="Disclosure · command steps on the dark band" data-w="640">
+  <style>
+    :host { --ink: #ececea; --paper: #10120f; --muted: #737b6f; display: block; position: relative; background: #191b18; color: var(--ink); font-family: var(--taste-sans); overflow: hidden; }
+    :host::before { content: ""; position: absolute; inset: 0; background: radial-gradient(circle, color-mix(in oklab, var(--ink) 12%, transparent) 1px, transparent 1.3px) 0 0 / 18px 18px;
+                    -webkit-mask-image: linear-gradient(90deg, transparent 30%, #000 85%); mask-image: linear-gradient(90deg, transparent 30%, #000 85%); pointer-events: none; }
+    .wrap { position: relative; padding: 48px 48px 46px; max-width: 470px; }
+    h3 { margin: 0 0 30px; font-weight: 400; font-size: 27.5px; line-height: 31.6px; letter-spacing: -0.02em; text-wrap: balance; }
+    ul { list-style: none; margin: 0; padding: 0; }
+    .head { all: unset; box-sizing: border-box; display: grid; grid-template-columns: auto 1fr; gap: 9.6px; align-items: baseline; width: 100%; padding-block: 9.6px; cursor: pointer;
+            font-size: 17.4px; line-height: 22.6px; letter-spacing: -0.01em; }
+    .head span { color: var(--muted); transition: color .35s; }
+    .head:hover span, li.open .head span { color: var(--ink); }
+    .head:focus-visible { outline: 2px solid rgba(255,255,255,.9); outline-offset: 2px; border-radius: 4px; }
+    .chev { width: 16px; height: 16px; align-self: center; color: color-mix(in oklab, var(--ink) 45%, var(--paper)); rotate: -90deg; transition: rotate .45s var(--taste-ease); }
+    li.open .chev { rotate: 0deg; }
+    .body { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .42s var(--taste-ease); }
+    li.open .body { grid-template-rows: 1fr; }
+    .body > div { overflow: hidden; }
+    pre { margin: 2.4px 0 12px; border-radius: 8px; border: 1px solid transparent; white-space: pre-wrap;
+          background: linear-gradient(#252924, #252924) padding-box, linear-gradient(to bottom, color-mix(in srgb, var(--ink) 10%, transparent), color-mix(in srgb, var(--ink) 10%, transparent)) border-box;
+          font: 13px/1.6 var(--taste-mono); color: var(--ink); padding: 9px 15px; }
+    .pr { color: var(--muted); user-select: none; } .kw { color: #ff6e81; } .fl { color: #8f9fff; } .op { color: #c0909c; }
+    .note { margin: 30px 0 22px; font-size: 17.4px; line-height: 22.6px; letter-spacing: -0.01em; color: color-mix(in oklab, var(--ink) 58%, var(--paper)); max-width: 26em; }
+    .links { display: flex; gap: 9.6px; }
+    .links a { font-size: 19px; line-height: 24px; letter-spacing: -0.01em; padding: 8px 18px; border-radius: 999px; text-decoration: none;
+               background: color-mix(in srgb, var(--ink) 5%, transparent); color: color-mix(in srgb, var(--ink) 60%, transparent); transition: background-color .15s; }
+    .links a:hover { background: color-mix(in srgb, var(--ink) 9%, transparent); }
+    .links a:focus-visible { outline: 2px solid rgba(255,255,255,.9); outline-offset: 2px; }
+    @media (prefers-reduced-motion: reduce) { .chev, .body, .head span { transition: none; } }
+  </style>
+  <div class="wrap">
+    <h3>Jobs your scripts can start, watch and stop</h3>
+    <ul>
+      <li class="open"><button class="head" type="button" aria-expanded="true"><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Start a job on any node.</span></button>
+        <div class="body"><div><pre><span class="pr">$ </span><span class="kw">kiln</span> run <span class="fl">--label</span> nightly <span class="fl">--node=gpu-a</span> <span class="op">--</span> make eval</pre></div></div></li>
+      <li><button class="head" type="button" aria-expanded="false"><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Block until it ends, and take its exit status.</span></button>
+        <div class="body"><div><pre><span class="pr">$ </span><span class="kw">kiln</span> wait nightly <span class="op">&amp;&amp;</span> echo done</pre></div></div></li>
+      <li><button class="head" type="button" aria-expanded="false"><svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Stream its log as it happens.</span></button>
+        <div class="body"><div><pre><span class="pr">$ </span><span class="kw">kiln</span> tail nightly <span class="fl">--follow</span></pre></div></div></li>
+    </ul>
+    <p class="note">Jobs can start other jobs, wait on them and pass them input, on any node.</p>
+    <div class="links"><a href="#cli">Command line →</a><a href="#api">Scripting →</a></div>
+  </div>
+</template>
+<script>
+  taste.setup('dark-steps', (root) => {
+    const heads = [...root.querySelectorAll('.head')]
+    const toggle = (e) => {
+      heads.forEach((h) => { const on = h === e.currentTarget; h.parentElement.classList.toggle('open', on); h.setAttribute('aria-expanded', String(on)) })
+    }
+    const links = [...root.querySelectorAll('.links a')]; const stop = (e) => e.preventDefault()
+    heads.forEach((h) => h.addEventListener('click', toggle)); links.forEach((a) => a.addEventListener('click', stop))
+    return () => { heads.forEach((h) => h.removeEventListener('click', toggle)); links.forEach((a) => a.removeEventListener('click', stop)) }
+  })
+</script>
+
+<!-- Corners and depth: flat panes, a lifted window, a floating card, a key cap, chips. -->
+<template id="surfaces" data-name="Corners and depth · pane, window, card, key, chips" data-w="640">
+  <style>
+    :host { display: block; background: var(--taste-ground); font-family: var(--taste-ui); color: var(--taste-ink); }
+    .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 6px; }
+    .t { height: 150px; display: grid; place-items: center; position: relative; }
+    .pane { background: var(--taste-pane); border-radius: var(--taste-radius); }
+    .dark { background: #191b18; border-radius: var(--taste-radius); }
+    .win { width: 150px; height: 92px; border-radius: 10px; background: #f9f9f9; overflow: hidden;
+           box-shadow: 0 0 0 1px rgba(0,0,0,.072), inset 0 1px rgba(255,255,255,.07), 0 2px 5px rgba(0,0,0,.067), 0 13px 24px -7px rgba(34,37,50,.14); }
+    .win .b { display: flex; gap: 5px; padding: 8px 9px; }
+    .win .b i { width: 7px; height: 7px; border-radius: 50%; }
+    .win .p { margin: 0 5px; height: 60px; border-radius: 6px; background: #fff; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.08); }
+    .card { width: 150px; padding: 10px 12px; border-radius: 14px; background: #fff; font-size: 11.5px; line-height: 14px; color: var(--taste-ink-faint);
+            box-shadow: 0 0 0 .5px rgba(0,0,0,.12), 0 2px 5px rgba(0,0,0,.067), 0 13px 24px -7px rgba(34,37,50,.14); }
+    .card b { display: block; font-weight: 500; font-size: 12px; color: var(--taste-ink); margin-bottom: 4px; }
+    .keys { display: flex; gap: 8px; }
+    .key { width: 44px; height: 44px; border-radius: 10px; display: grid; place-items: center; font: 500 20px/1 var(--taste-ui); color: #6e7177;
+           background: linear-gradient(#fff, #f4f4f7);
+           box-shadow: inset 0 .5px 0 .5px rgba(255,255,255,.75), inset 0 -.5px 0 .5px rgba(0,0,0,.03), 0 0 0 .75px rgba(0,0,0,.13), 0 4px 14px rgba(0,0,0,.07), 0 2px 0 rgba(0,0,0,.06); }
+    .chips { display: grid; gap: 10px; justify-items: center; }
+    .chip { font: 500 11px/16px var(--taste-ui); letter-spacing: .03em; padding: 0 6px; border-radius: .4em; background: rgba(24,29,22,.07); color: rgba(24,29,22,.75); }
+    .pill { font: 400 14px/20px var(--taste-sans); padding: 6.4px 12.8px; border-radius: 999px; background: var(--taste-ink); color: #f5f5f4; }
+    .opill { font: 400 14px/20px var(--taste-sans); padding: 6.4px 12.8px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--taste-line); color: #727570; }
+    .dk { width: 140px; height: 70px; border-radius: 8px; background: #252924; border: 1px solid rgba(236,236,234,.1); }
+  </style>
+  <div class="grid">
+    <div class="t pane"><div class="win" role="img" aria-label="A small window lifted off the pane"><div class="b"><i style="background:#ec6a5e"></i><i style="background:#f4bf4f"></i><i style="background:#61c554"></i></div><div class="p"></div></div></div>
+    <div class="t pane"><div class="card"><b>worker-3</b>Floating card, one step off the pane</div></div>
+    <div class="t pane"><div class="keys"><span class="key">⌘</span><span class="key">K</span></div></div>
+    <div class="t pane"><div class="chips"><span class="chip">⌘V</span><span class="pill">Ink pill</span><span class="opill">Outline pill</span></div></div>
+    <div class="t dark"><div class="dk" role="img" aria-label="A code surface on the dark pane"></div></div>
+    <div class="t pane" style="background:var(--taste-ground);box-shadow:inset 0 0 0 1px var(--taste-line)"><div class="card" style="box-shadow:none;background:var(--taste-pane)"><b>Flat</b>Panes never take a shadow</div></div>
+  </div>
+</template>
+
+<!-- Icons: 1px line glyphs, a label, a 50% note. -->
+<template id="icons" data-name="Icon · 1px line glyphs with label and note" data-w="680">
+  <style>
+    :host { display: block; background: var(--taste-pane); color: var(--taste-ink); font-family: var(--taste-sans); }
+    ul { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; list-style: none; margin: 0; padding: 48px 32px 50px; }
+    li { display: flex; flex-direction: column; align-items: center; text-align: center; }
+    svg { width: 48px; height: 48px; fill: none; stroke: var(--taste-ink); stroke-width: 1px; stroke-linecap: round; stroke-linejoin: round; margin-bottom: 12px; overflow: visible; }
+    svg * { vector-effect: non-scaling-stroke; }
+    .l, .d { font-size: 19px; line-height: 1.3; letter-spacing: -0.01em; }
+    .d { color: color-mix(in oklab, var(--taste-ink) 50%, #f5f5f4); max-width: 9em; text-wrap: balance; }
+  </style>
+  <ul>
+    <li><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="8" y="9" width="32" height="8" rx="2"/><rect x="8" y="20" width="32" height="8" rx="2"/><rect x="8" y="31" width="32" height="8" rx="2"/><circle cx="13" cy="13" r="1.2"/><circle cx="13" cy="24" r="1.2"/></svg><span class="l">Queues</span><span class="d">Order by state, not by time.</span></li>
+    <li><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M8 34a16 16 0 1 1 32 0"/><path d="M24 34l8-10"/><circle cx="24" cy="34" r="2"/><path d="M12 34h3M33 34h3M24 18v3"/></svg><span class="l">Meters</span><span class="d">Units used, live, per node.</span></li>
+    <li><svg viewBox="0 0 48 48" aria-hidden="true"><rect x="10" y="8" width="11" height="32" rx="2.5"/><rect x="27" y="8" width="11" height="32" rx="2.5"/><circle cx="15.5" cy="15" r="2"/><circle cx="32.5" cy="15" r="2"/><path d="M15.5 17v8h17v-8"/></svg><span class="l">Nodes</span><span class="d">Any machine, one list.</span></li>
+    <li><svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 8v4M24 36v4M8 24h4M36 24h4"/><circle cx="24" cy="24" r="10"/><path d="M24 18v6l4 3"/><circle cx="36" cy="10" r="3"/></svg><span class="l">Schedules</span><span class="d">Retries that wait their turn.</span></li>
+  </ul>
+</template>
+
+<!-- Motion: the line stagger used for copy, and the status pulse. -->
+<template id="motion" data-name="Motion · line stagger and working pulse" data-w="520" data-h="260">
+  <style>
+    :host { display: block; position: relative; height: 100%; background: var(--taste-pane); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .copy { padding: 40px 44px 0; font-size: 21.2px; line-height: 27.5px; letter-spacing: -0.01em; max-width: 400px; }
+    .line { display: block; opacity: 0; transform: translateY(12px); filter: blur(3px);
+            transition: opacity .6s cubic-bezier(.22,1,.36,1), transform .6s cubic-bezier(.22,1,.36,1), filter .6s cubic-bezier(.22,1,.36,1); }
+    .line.soft { color: var(--taste-ink-soft); }
+    .line:nth-child(2) { transition-delay: 40ms; } .line:nth-child(3) { transition-delay: 80ms; }
+    .on .line { opacity: 1; transform: none; filter: blur(0); }
+    .hiding .line { opacity: 0; transform: none; filter: blur(0); transition: opacity .2s; }
+    .status { position: absolute; left: 44px; bottom: 30px; display: flex; align-items: center; gap: 10px; font: 400 13px/16px var(--taste-ui); color: var(--taste-ink-faint); }
+    .dots { display: flex; gap: 3px; }
+    .dots i { width: 4px; height: 4px; border-radius: 50%; background: var(--taste-ink); animation: pulse 1.2s linear infinite; }
+    .dots i:nth-child(2) { animation-delay: .15s; } .dots i:nth-child(3) { animation-delay: .3s; }
+    .spin { width: 13px; height: 13px; border-radius: 50%; border: 1.6px solid rgba(24,29,22,.15); border-top-color: rgba(24,29,22,.65); animation: spin .8s linear infinite; box-sizing: border-box; }
+    @keyframes pulse { 0% { opacity: .3; animation-timing-function: cubic-bezier(.33,0,.67,1) } 25% { opacity: .85; animation-timing-function: cubic-bezier(.33,0,.67,1) } 50%, 100% { opacity: .3 } }
+    @keyframes spin { to { rotate: 1turn } }
+    .paused .dots i, .paused .spin { animation-play-state: paused; }
+    .pause { position: absolute; right: 14px; bottom: 14px; font: 12px var(--taste-ui); background: color-mix(in srgb, var(--taste-ink) 5%, transparent); border: 0; border-radius: 999px; padding: 4px 10px; color: var(--taste-ink-soft); cursor: pointer; }
+    .pause:hover { background: color-mix(in srgb, var(--taste-ink) 9%, transparent); }
+    .pause:focus-visible { outline: 2px solid var(--taste-ink); outline-offset: 2px; }
+    @media (prefers-reduced-motion: reduce) { .line { transition: none; opacity: 1; transform: none; filter: none; } .dots i, .spin { animation: none; } .dots i { opacity: .6; } }
+  </style>
+  <div class="wrap">
+    <div class="copy"><span class="line">Every job, every node.</span><span class="line soft">Sorted into running, waiting on you</span><span class="line soft">and done, as it happens.</span></div>
+    <div class="status"><span class="spin" aria-hidden="true"></span>Rebuilding shards<span class="dots" aria-hidden="true"><i></i><i></i><i></i></span></div>
+  </div>
+  <button class="pause" type="button">Pause</button>
+</template>
+<script>
+  taste.setup('motion', (root) => {
+    const copy = root.querySelector('.copy'), wrap = root.querySelector('.wrap'), btn = root.querySelector('.pause')
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { copy.classList.add('on'); btn.hidden = true; return }
+    let paused = false, step = 0
+    const tick = () => {
+      if (paused) return
+      step = (step + 1) % 3
+      if (step === 1) { copy.classList.remove('hiding'); copy.classList.add('on') }
+      else if (step === 2) { /* hold */ }
+      else { copy.classList.add('hiding'); copy.classList.remove('on') }
+    }
+    tick()
+    const id = setInterval(tick, 1400)
+    const onClick = () => { paused = !paused; btn.textContent = paused ? 'Play' : 'Pause'; wrap.classList.toggle('paused', paused) }
+    btn.addEventListener('click', onClick)
+    return () => { clearInterval(id); btn.removeEventListener('click', onClick) }
+  })
+</script>
+
+<!-- Application: a job queue card with a compute meter, built only from the values and rules. -->
+<template id="application" data-name="Application · job queue card with compute meter" data-w="640">
+  <style>
+    :host { display: block; background: var(--taste-ground); color: var(--taste-ink); font-family: var(--taste-sans); }
+    .pane { margin: 6px; background: var(--taste-pane); border-radius: var(--taste-radius); padding: 40px 44px 36px; }
+    .lead { margin: 0; font-size: 21.2px; line-height: 27.5px; letter-spacing: -0.01em; max-width: 24em; text-wrap: pretty; }
+    .lead span { color: var(--taste-ink-soft); }
+    .meter { margin-top: 32px; }
+    .mlabel { display: flex; justify-content: space-between; font-size: 14px; line-height: 20px; letter-spacing: -0.005em; color: var(--taste-ink-faint); }
+    .num { margin-top: 6px; font-size: 34px; line-height: 36px; letter-spacing: -0.035em; font-variant-numeric: tabular-nums; }
+    .num span { font-size: 21.2px; letter-spacing: -0.01em; color: var(--taste-ink-soft); }
+    .bar { display: flex; gap: 2px; height: 8px; margin-top: 14px; border-radius: 999px; overflow: hidden; background: color-mix(in srgb, var(--taste-ink) 5%, transparent); }
+    .bar i { display: block; height: 100%; }
+    .legend { display: flex; gap: 18px; margin-top: 10px; font-size: 14px; line-height: 20px; letter-spacing: -0.005em; color: var(--taste-ink-faint); font-variant-numeric: tabular-nums; }
+    .legend b { font-weight: 400; color: var(--taste-ink); }
+    .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
+    .list { margin: 28px -10px 0; display: grid; gap: 2px; font-family: var(--taste-ui); }
+    .row { display: grid; grid-template-columns: 22px 1fr auto; gap: 2px 10px; padding: 8px 10px; border-radius: 12px; transition: background-color .08s ease-out; }
+    .row:hover { background: rgba(24,29,22,.035); }
+    .row.sel, .row.sel:hover { background: #fff; box-shadow: inset 0 1px #fff, 0 0 0 .5px rgba(40,20,60,.1), 0 2px 8px -3px rgba(40,20,60,.12); }
+    .tile { grid-row: span 2; width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; margin-top: 1px; background: linear-gradient(#fff, #f4f4f7);
+            box-shadow: inset 0 .5px 0 .5px rgba(255,255,255,.75), 0 0 0 .75px rgba(0,0,0,.13), 0 4px 14px rgba(0,0,0,.07); }
+    .tile i { width: 8px; height: 8px; border-radius: 50%; }
+    .t { font-size: 13px; line-height: 16px; }
+    .cu { font-size: 13px; line-height: 16px; text-align: right; font-variant-numeric: tabular-nums; }
+    .m, .a { font-size: 11.5px; line-height: 14px; color: var(--taste-ink-faint); font-variant-numeric: tabular-nums; }
+    .a { text-align: right; }
+    .chip { margin-left: 6px; padding: 1px 8px; border-radius: 999px; background: rgba(24,29,22,.05); color: var(--taste-ink-soft); }
+    @keyframes pulse { 0% { opacity: .3 } 25% { opacity: .85 } 50%, 100% { opacity: .3 } }
+    .live i { animation: pulse 1.2s linear infinite; }
+    .foot { display: flex; align-items: center; gap: 9.6px; margin-top: 26px; }
+    .btn { font: 400 14px/20px var(--taste-sans); letter-spacing: -0.005em; border: 0; border-radius: 999px; padding: 6.4px 12.8px; cursor: pointer; }
+    .btn.ink { background: var(--taste-ink); color: #f5f5f4; transition: opacity .15s; }
+    .btn.ink:hover { opacity: .82; }
+    .btn.tint { background: color-mix(in srgb, var(--taste-ink) 5%, transparent); color: #525650; transition: background-color .15s; }
+    .btn.tint:hover { background: color-mix(in srgb, var(--taste-ink) 9%, transparent); }
+    .btn:focus-visible { outline: 2px solid var(--taste-ink); outline-offset: 2px; }
+    code { margin-left: auto; font: 12px/18px var(--taste-mono); padding: 1px 7px; border-radius: .45rem; background: color-mix(in srgb, var(--taste-ink) 7%, transparent); color: color-mix(in srgb, var(--taste-ink) 75%, transparent); white-space: nowrap; }
+    @media (prefers-reduced-motion: reduce) { .live i { animation: none; } }
+  </style>
+  <div class="pane">
+    <p class="lead">Nightly evals. <span>Three jobs running across four nodes; one is waiting on you before it can ship.</span></p>
+    <div class="meter">
+      <div class="mlabel"><span>Compute units this cycle</span><span>resets in 6h 12m</span></div>
+      <div class="num">1,284 <span>of 2,000</span></div>
+      <div class="bar" role="img" aria-label="1,284 of 2,000 compute units used: gpu-a 702, gpu-b 388, cpu-pool 194">
+        <i style="width:35.1%;background:var(--taste-ink)"></i><i style="width:19.4%;background:var(--taste-ink-soft)"></i><i style="width:9.7%;background:#b9bbb7"></i>
+      </div>
+      <div class="legend"><span><i style="background:var(--taste-ink)"></i><b>702</b> gpu-a</span><span><i style="background:var(--taste-ink-soft)"></i><b>388</b> gpu-b</span><span><i style="background:#b9bbb7"></i><b>194</b> cpu-pool</span></div>
+    </div>
+    <div class="list">
+      <div class="row live"><span class="tile"><i style="background:#7fce4a"></i></span><span class="t">eval-shards <span class="m">· running</span></span><span class="cu">412 CU</span><span class="m">gpu-a · shard 4 of 8<span class="chip">2m 08s</span></span><span class="a">+3.1/min</span></div>
+      <div class="row sel"><span class="tile"><i style="background:#f1bd50"></i></span><span class="t">promote-v14 <span class="m">· waiting on you</span></span><span class="cu">0 CU</span><span class="m">deploy · needs approval<span class="chip">6m</span></span><span class="a">held</span></div>
+      <div class="row live"><span class="tile"><i style="background:#7fce4a"></i></span><span class="t">feature-cache <span class="m">· running</span></span><span class="cu">194 CU</span><span class="m">cpu-pool · 1.2M rows<span class="chip">3m 40s</span></span><span class="a">+0.9/min</span></div>
+      <div class="row"><span class="tile"><i style="background:#ec776b"></i></span><span class="t">train-v15 <span class="m">· failed, retrying</span></span><span class="cu">290 CU</span><span class="m">gpu-b · exit 137<span class="chip">retry 2 of 3</span></span><span class="a">in 40s</span></div>
+    </div>
+    <div class="foot"><button class="btn ink" type="button">Approve promote-v14</button><button class="btn tint" type="button">Open logs</button><code>$ kiln jobs ls --state running</code></div>
+  </div>
+</template>
+</body>
+</html>

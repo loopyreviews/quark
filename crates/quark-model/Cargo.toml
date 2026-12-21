@@ -1,0 +1,18 @@
+[package]
+name = "quark-model"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+description = "Wire types shared by the Quark server, the quark command and the dashboard: the API contract."
+
+[dependencies]
+chrono.workspace = true
+rand.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+serde_yaml.workspace = true

@@ -1,0 +1,25 @@
+/target
+**/*.rs.bk
+.DS_Store
+*.log
+*.tgz
+
+# Agent worktrees
+.claude/worktrees/
+
+# Web build output and dependencies
+node_modules/
+/web/dist/
+/web/.vite/
+
+# Local runtime state (dev server data dir, kind clusters, secrets)
+/.quark/
+/data/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+.env
+.env.*
+!.env.example
+/deploy/**/secrets*.yaml
+/deploy/**/*.secret.*
