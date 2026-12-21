@@ -43,6 +43,9 @@ impl Authenticator for Host {
         };
         Ok(
             matches!(username.as_str(), "ada" | "grace" | "linus").then(|| Identity {
+                push: true,
+                delete: true,
+                token_name: None,
                 admin: username == "linus",
                 username,
             }),

@@ -43,8 +43,13 @@ fn request(viewer: Viewer<'_>, input: &MetricQuery) -> Result<Upstream, PromErro
         (Some(start), Some(end), step) => {
             let step = step.map_or(30, |s| s.secs());
             let span = (end - start).num_seconds();
-            if start > end || step == 0 || step > 31_536_000 || span as u64 / step >= 11000 {
-                return Err(PromError::BadQuery("Use ordered times, a positive step of at most one year and at most 11000 points per series.".into()));
+            if start > end
+                || end - start > chrono::Duration::days(365)
+                || step == 0
+                || step > 31_536_000
+                || span as u64 / step >= 11000
+            {
+                return Err(PromError::BadQuery("Use ordered times at most a year apart, a positive step of at most one year and at most 11000 points per series.".into()));
             }
             params.extend([
                 ("start".into(), start.to_rfc3339()),
@@ -71,6 +76,15 @@ impl Prometheus {
         })
     }
 
+    /// Whether the sidecar is currently accepting queries.
+    pub async fn ready(&self) -> bool {
+        self.http
+            .get(format!("{}/-/ready", self.base))
+            .send()
+            .await
+            .is_ok_and(|r| r.status().is_success())
+    }
+
     /// Confine and run an instant or range query. Range step defaults to 30s.
     pub async fn query(
         &self,
@@ -80,13 +94,35 @@ impl Prometheus {
         let Upstream::Request { path, params } = request(viewer, input)? else {
             return Err(PromError::Unsupported);
         };
-        let mut response = self
-            .http
-            .post(format!("{}{path}", self.base))
-            .form(&params)
-            .send()
-            .await
-            .map_err(|_| PromError::Unavailable)?;
+        let bytes = self.fetch(&path, &params).await?;
+        decode(&bytes)
+    }
+
+    /// Forward only validated read endpoints and freshly encoded parameters.
+    pub async fn datasource(
+        &self,
+        viewer: Viewer<'_>,
+        path: &str,
+        params: Vec<(String, String)>,
+    ) -> Result<Vec<u8>, PromError> {
+        match upstream(viewer, path, params)? {
+            Upstream::EmptyMetadata => Ok(br#"{"status":"success","data":{}}"#.to_vec()),
+            Upstream::Request { path, params } => self.fetch(&path, &params).await,
+        }
+    }
+
+    async fn fetch(&self, path: &str, params: &[(String, String)]) -> Result<Vec<u8>, PromError> {
+        // Label values, metadata and exemplars have GET-only routes.
+        let url = format!("{}{path}", self.base);
+        let request = if matches!(
+            path,
+            "/api/v1/query" | "/api/v1/query_range" | "/api/v1/series" | "/api/v1/labels"
+        ) {
+            self.http.post(url).form(params)
+        } else {
+            self.http.get(url).query(params)
+        };
+        let mut response = request.send().await.map_err(|_| PromError::Unavailable)?;
         let status = response.status();
         if status.is_server_error() {
             return Err(PromError::Unavailable);
@@ -112,7 +148,7 @@ impl Prometheus {
         if !status.is_success() {
             return Err(PromError::Unavailable);
         }
-        decode(&bytes)
+        Ok(bytes)
     }
 }
 

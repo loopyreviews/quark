@@ -114,24 +114,43 @@ async fn info(
         None => Vec::new(),
     };
     let public_services = !public_domains.is_empty();
+    // Where images go and how services are reached describe the inside of an installation, and
+    // this route answers anyone who can reach the server. Only a signed-in caller reads them.
+    let (registry, private_url) = match &caller {
+        Some(_) => (
+            RegistryInfo {
+                architectures: crate::images::architectures(&state, caller.as_ref()).await?,
+                push_host: c.registry.push_host.clone(),
+                pull_host: c.registry.pull_host.clone(),
+                insecure: c.registry.insecure,
+            },
+            c.gateway.private_url.clone().unwrap_or_default(),
+        ),
+        None => (
+            RegistryInfo {
+                architectures: Vec::new(),
+                push_host: String::new(),
+                pull_host: String::new(),
+                insecure: false,
+            },
+            String::new(),
+        ),
+    };
     Ok(Json(ServerInfo {
         name: "quark".into(),
         version: env!("CARGO_PKG_VERSION").into(),
         setup_required,
         base_url: c.base_url.as_str().trim_end_matches('/').into(),
-        registry: RegistryInfo {
-            push_host: c.registry.push_host.clone(),
-            pull_host: c.registry.pull_host.clone(),
-            insecure: c.registry.insecure,
-        },
+        registry,
         gateway: GatewayInfo {
-            private_url: c.gateway.private_url.clone().unwrap_or_default(),
+            private_url,
             public_domains,
         },
         // Configured is not enough: the module that serves the feature must be mounted too.
         features: Features {
-            metrics: c.metrics.prometheus_url.is_some() && state.has_module("metrics"),
-            grafana: c.metrics.grafana_url.is_some() && state.has_module("metrics"),
+            registry: state.has_module("registry"),
+            metrics: crate::observability::prometheus_ready(&state),
+            grafana: crate::observability::grafana_ready(&state),
             public_services,
             native_runtime,
         },

@@ -17,6 +17,11 @@ pub fn grafana_env(base: &str) -> Vec<(&'static str, String)> {
         ("GF_SERVER_HTTP_ADDR", "127.0.0.1"),
         ("GF_SERVER_SERVE_FROM_SUB_PATH", "true"),
         ("GF_AUTH_PROXY_ENABLED", "true"),
+        ("GF_AUTH_PROXY_WHITELIST", "127.0.0.1"),
+        ("GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION", "true"),
+        ("GF_USERS_AUTO_ASSIGN_ORG_ROLE", "Viewer"),
+        ("GF_USERS_ALLOW_SIGN_UP", "false"),
+        ("GF_LOG_MODE", "console"),
         ("GF_AUTH_PROXY_HEADER_NAME", USER_HEADER),
         ("GF_AUTH_PROXY_HEADER_PROPERTY", "username"),
         ("GF_AUTH_PROXY_AUTO_SIGN_UP", "true"),
@@ -137,7 +142,7 @@ impl Grafana {
     }
 
     /// Ensure a stable folder and replace inherited viewer permissions with
-    /// the owner. The shared platform folder uses default reader permissions.
+    /// the owner. The platform folder is restricted to administrators.
     pub async fn ensure_folder(&self, owner: Viewer<'_>) -> Result<String, GrafanaError> {
         let user = if owner.username == "platform" {
             None
@@ -164,10 +169,15 @@ impl Grafana {
         } else {
             checked(r)?;
         }
-        if let Some(id) = user {
+        {
+            let items = if let Some(id) = user {
+                json!([{"userId":id,"permission":1}])
+            } else {
+                json!([{"role":"Admin","permission":4}])
+            };
             checked(
                 self.request(Method::POST, &format!("{path}/permissions"))
-                    .json(&json!({"items":[{"userId":id,"permission":1}]}))
+                    .json(&json!({"items":items}))
                     .send()
                     .await?,
             )?;
@@ -229,6 +239,59 @@ impl Grafana {
             return Err(GrafanaError::InvalidResponse);
         }
         Ok(format!("/grafana{path}?kiosk"))
+    }
+
+    /// Return only dashboards tagged by the Quark renderer. Keep paging
+    /// until Grafana returns fewer than the requested number.
+    pub async fn managed(&self) -> Result<Vec<String>, GrafanaError> {
+        let mut uids = Vec::new();
+        for page in 1.. {
+            let r = self
+                .request(Method::GET, "/search")
+                .query(&[
+                    ("type", "dash-db"),
+                    ("tag", "quark-managed"),
+                    ("limit", "500"),
+                    ("page", &page.to_string()),
+                ])
+                .send()
+                .await?;
+            let items: Vec<Value> = checked(r)?.json().await?;
+            for item in &items {
+                let uid = item["uid"].as_str().ok_or(GrafanaError::InvalidResponse)?;
+                uids.push(uid.to_owned());
+            }
+            if items.len() < 500 {
+                break;
+            }
+        }
+        Ok(uids)
+    }
+
+    /// Skip writes when the folder and all fields owned by Quark agree.
+    pub async fn ensure_dashboard(
+        &self,
+        folder: &str,
+        uid: &str,
+        spec: &DashboardSpec,
+    ) -> Result<(), GrafanaError> {
+        let model = dashboard(uid, spec)?;
+        let r = self
+            .request(Method::GET, &format!("/dashboards/uid/{uid}"))
+            .send()
+            .await?;
+        if r.status() != StatusCode::NOT_FOUND {
+            let stored: Value = checked(r)?.json().await?;
+            if stored["meta"]["folderUid"] == folder
+                && model
+                    .as_object()
+                    .is_some_and(|obj| obj.iter().all(|(k, v)| stored["dashboard"][k] == *v))
+            {
+                return Ok(());
+            }
+        }
+        self.save(folder, uid, spec).await?;
+        Ok(())
     }
 
     /// Delete by stable dashboard UID. Missing dashboards are already reconciled.

@@ -344,11 +344,26 @@ async fn check_volumes(
     Ok(mine)
 }
 
-async fn resolve_image(state: &AppState, owner: &UserRow, image: &str, p: &mut Problems) -> String {
-    match seams::resolve_image(state, owner, image).await {
+async fn resolve_image(
+    state: &AppState,
+    owner: &UserRow,
+    image: &str,
+    arches: Vec<String>,
+    p: &mut Problems,
+) -> String {
+    match state
+        .seams
+        .image_resolver()
+        .resolve_for(state, owner, image, &arches)
+        .await
+    {
         Ok(r) => r.reference,
         Err(e) => {
-            p.refuse("image", e);
+            if e.code == ErrorCode::ValidationFailed && !e.violations.is_empty() {
+                p.validation.extend(e.violations);
+            } else {
+                p.refuse("image", e);
+            }
             image.to_string()
         }
     }
@@ -438,7 +453,23 @@ async fn draft_job(
     .await?;
     let volumes = check_volumes(state, who.owner, &spec.volumes, creating, &mut p).await?;
     let image = match (&spec.runtime, &spec.image) {
-        (Runtime::Container, Some(image)) => resolve_image(state, who.owner, image, &mut p).await,
+        (Runtime::Container, Some(image)) => {
+            resolve_image(
+                state,
+                who.owner,
+                image,
+                crate::images::candidates(
+                    snap,
+                    who.owner,
+                    &spec.node,
+                    &spec.pool,
+                    spec.resources,
+                    &spec.volumes,
+                ),
+                &mut p,
+            )
+            .await
+        }
         _ => String::new(),
     };
 
@@ -516,7 +547,21 @@ async fn draft_service(
     }
     check_secrets(state, who.owner, secret_names.into_iter(), &mut p).await?;
     let volumes = check_volumes(state, who.owner, &spec.volumes, creating, &mut p).await?;
-    let image = resolve_image(state, who.owner, &spec.image, &mut p).await;
+    let image = resolve_image(
+        state,
+        who.owner,
+        &spec.image,
+        crate::images::candidates(
+            snap,
+            who.owner,
+            &spec.node,
+            &spec.pool,
+            spec.resources,
+            &spec.volumes,
+        ),
+        &mut p,
+    )
+    .await;
     let routes = match exposure::plan_routes(state, who.owner, &spec, &id).await {
         Ok(r) => r,
         Err(e) => {
@@ -694,6 +739,7 @@ pub async fn submit_job(
     spec: JobSpec,
     dry_run: bool,
 ) -> Result<Outcome<Job>, AppError> {
+    let _pin = crate::images::submitting(state).await;
     let world = snapshot::world(state).await?;
     let policy = state.policy_of(who.owner);
     let mut creating = Vec::new();
@@ -746,6 +792,7 @@ pub async fn submit_service(
     spec: ServiceSpec,
     dry_run: bool,
 ) -> Result<Outcome<Service>, AppError> {
+    let _pin = crate::images::submitting(state).await;
     let world = snapshot::world(state).await?;
     let policy = state.policy_of(who.owner);
     let count = state.store.live_services_of(&who.owner.id).await?.len();
@@ -803,6 +850,7 @@ pub async fn patch_service(
     patch: ServicePatch,
     dry_run: bool,
 ) -> Result<Outcome<Service>, AppError> {
+    let _pin = crate::images::submitting(state).await;
     let now = state.now();
     let policy = state.policy_of(who.owner);
     let mut spec = row.spec.clone();
@@ -810,7 +858,6 @@ pub async fn patch_service(
     let mut image = row.image.clone();
     if let Some(i) = &patch.image {
         spec.image = i.clone();
-        image = resolve_image(state, who.owner, i, &mut p).await;
     }
     if let Some(r) = patch.replicas {
         spec.replicas = r;
@@ -892,6 +939,23 @@ pub async fn patch_service(
     let world = snapshot::world(state).await?;
     let mut snap = world.snap;
     snap.pods.retain(|pod| pod.id != row.id);
+    if let Some(i) = &patch.image {
+        image = resolve_image(
+            state,
+            who.owner,
+            i,
+            crate::images::candidates(
+                &snap,
+                who.owner,
+                &spec.node,
+                &spec.pool,
+                spec.resources,
+                &spec.volumes,
+            ),
+            &mut p,
+        )
+        .await;
+    }
     let mut quoted = spec.clone();
     quoted.ttl = Some(ttl);
     let mut estimate = quark_sched::estimate_service(&quoted, &who.owner.username, &snap);
@@ -990,6 +1054,7 @@ pub async fn apply(
     dry_run: bool,
     replace: bool,
 ) -> Result<ApplyOutcome, AppError> {
+    let _pin = crate::images::submitting(state).await;
     let now = state.now();
     let mut problems = Problems::default();
     problems.validation.extend(manifest.validate());

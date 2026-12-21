@@ -1,5 +1,5 @@
 global:
-  scrape_interval: 30s
+  scrape_interval: 15s
   scrape_timeout: 10s
 scrape_configs:
 - authorization:
@@ -9,6 +9,7 @@ scrape_configs:
   - targets:
     - 127.0.0.1:QUARK_API_PORT
 - body_size_limit: 8MB
+  fallback_scrape_protocol: PrometheusText0.0.4
   follow_redirects: false
   honor_labels: false
   honor_timestamps: false

@@ -246,7 +246,13 @@ pub fn metrics(ctx: &Ctx, cmd: MetricsSub) -> Result<i32> {
     let c = ctx.authed()?;
     let body = serde_json::to_value(&q)
         .map_err(|e| CliError::local(format!("Could not encode the query: {e}.")))?;
-    let v = c.send(Call::post("/metrics/query").json(body))?;
+    let v = c.send(
+        Call::post("/metrics/query")
+            .query_opt("job", a.job.as_deref())
+            .query_opt("service", a.service.as_deref())
+            .query_opt("pipeline", a.pipeline.as_deref())
+            .json(body),
+    )?;
     show(ctx, &v, render::metric_result)
 }
 

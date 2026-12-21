@@ -1539,18 +1539,20 @@ pub fn info(color: bool, v: &Value) -> Result<String> {
     let mut d = Details::new(color);
     d.add("server", format!("{} {}", i.name, i.version));
     d.add("address", &i.base_url);
-    d.add(
-        "registry",
-        format!(
-            "{}{}",
-            i.registry.push_host,
-            if i.registry.insecure {
-                " (plain HTTP)"
-            } else {
-                ""
-            }
-        ),
-    );
+    if i.features.registry && !i.registry.push_host.is_empty() {
+        d.add(
+            "registry",
+            format!(
+                "{}{}",
+                i.registry.push_host,
+                if i.registry.insecure {
+                    " (plain HTTP)"
+                } else {
+                    ""
+                }
+            ),
+        );
+    }
     d.add(
         "setup required",
         if i.setup_required { "yes" } else { "no" },
@@ -1559,6 +1561,7 @@ pub fn info(color: bool, v: &Value) -> Result<String> {
     d.add(
         "features",
         [
+            (f.registry, "registry"),
             (f.metrics, "metrics"),
             (f.grafana, "grafana"),
             (f.public_services, "public services"),

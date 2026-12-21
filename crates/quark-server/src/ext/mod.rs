@@ -75,6 +75,34 @@ pub fn all(config: &Config) -> Vec<Arc<dyn Module>> {
     .collect()
 }
 
+/// Paths that belong to a slot, with what the slot offers in words that finish "This server does
+/// not offer ...". A request for one of these while its slot is empty asked for something this
+/// server leaves out, which is a different answer from a path nothing would ever serve.
+const SLOT_PATHS: &[(&str, &str, &str)] = &[
+    ("/api/v1/images", "registry", "the image registry"),
+    ("/api/v1/registry", "registry", "the image registry"),
+    ("/v2", "registry", "the image registry"),
+    ("/api/v1/metrics", "metrics", "metrics"),
+    ("/api/v1/dashboards", "dashboards", "dashboards"),
+    ("/api/v1/integrations", "integrations", "integrations"),
+    ("/api/v1/controls", "controls", "control pages"),
+    ("/metrics", "metrics", "metrics"),
+    ("/internal", "metrics", "metrics"),
+    ("/grafana", "metrics", "Grafana"),
+];
+
+/// The slot whose module serves `path`, and what that slot offers: `("registry", "the image
+/// registry")` for `/v2/ada/train/manifests/1`. `None` for a path no slot owns.
+pub fn slot_of(path: &str) -> Option<(&'static str, &'static str)> {
+    SLOT_PATHS
+        .iter()
+        .find(|(prefix, _, _)| {
+            path.strip_prefix(prefix)
+                .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+        })
+        .map(|&(_, slot, offers)| (slot, offers))
+}
+
 /// State modules keep for themselves, one value per type. Insert during
 /// [`Module::register`]; read anywhere with `state.extensions.get::<T>()`.
 #[derive(Default)]
@@ -106,6 +134,28 @@ impl Extensions {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_path_belongs_to_the_slot_that_serves_it() {
+        let slot = |p| slot_of(p).map(|(slot, _)| slot);
+        assert_eq!(slot("/v2"), Some("registry"));
+        assert_eq!(slot("/v2/ada/train/manifests/1"), Some("registry"));
+        assert_eq!(slot("/api/v1/images/ada/train/tags"), Some("registry"));
+        assert_eq!(slot("/api/v1/metrics/query"), Some("metrics"));
+        assert_eq!(slot("/internal/prometheus/sd"), Some("metrics"));
+        assert_eq!(slot("/grafana/d/1"), Some("metrics"));
+        assert_eq!(slot("/api/v1/controls/c-1"), Some("controls"));
+        // The core's own paths, and names that only start like a slot's.
+        for p in [
+            "/",
+            "/api/v1/jobs",
+            "/api/v1/imagesx",
+            "/v2x",
+            "/metricsboard",
+        ] {
+            assert_eq!(slot(p), None, "{p}");
+        }
+    }
 
     #[derive(Debug, PartialEq)]
     struct Counter(u32);

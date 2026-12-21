@@ -31,6 +31,9 @@ impl Authenticator for Users {
                 Credentials::Bearer(value) => value == token,
             };
             valid.then(|| Identity {
+                push: true,
+                delete: true,
+                token_name: None,
                 username: name.clone(),
                 admin: *admin,
             })

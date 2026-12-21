@@ -82,9 +82,11 @@ dashboards:
       - {title: Throughput, query: 'train_samples_per_second{quark_id="$job"}', legend: samples/s}
       - {title: Held-out accuracy, query: 'eval_accuracy{quark_pipeline="$pipeline"}', kind: stat, unit: percentunit, width: 6}
       - {title: Steps done, query: 'train_step{quark_id="$job"}', kind: stat, width: 6}
-      - {title: CPU, query: 'rate(pod_cpu_usage_seconds_total{quark_pipeline="$pipeline"}[5m])', legend: '{{quark_name}}'}
-      - {title: Memory, query: 'pod_memory_working_set_bytes{quark_pipeline="$pipeline"}', unit: bytes, legend: '{{quark_name}}'}
-      - {title: Compute units per hour held (all your work), query: quark_owner_cu_rate, kind: stat, width: 12}
+      # The node measures CPU and memory per pod and knows the job by id, not by name.
+      - {title: CPU, query: 'rate(pod_cpu_usage_seconds_total{quark_id="$job"}[5m])', legend: '{{pod}}'}
+      - {title: Memory, query: 'pod_memory_working_set_bytes{quark_id="$job"}', unit: bytes, legend: '{{pod}}'}
+      - {title: Compute units this run has used, query: 'quark_workload_cu_used{quark_id="$job"}', kind: stat, width: 6}
+      - {title: Compute units per hour held (all your work), query: quark_owner_cu_rate, kind: stat, width: 6}
 
 controls:
   # Stop cancels the training job (it checkpoints first); start submits it again and it resumes;

@@ -166,6 +166,13 @@ pub fn registry(ctx: &Ctx, cmd: RegistrySub) -> Result<i32> {
         }
         RegistrySub::Login(a) => {
             let info: ServerInfo = parse(&c.get("/info")?)?;
+            if !info.features.registry {
+                return Err(CliError::api(
+                    quark_model::ErrorCode::NotConfigured,
+                    "This server has no image registry.",
+                )
+                .hint("Check the selected server with quark version."));
+            }
             let me: Me = parse(&c.get("/auth/me")?)?;
             if let Some(t) = &me.token
                 && !t.scopes.contains(&Scope::Registry)

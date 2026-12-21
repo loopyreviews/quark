@@ -1,5 +1,5 @@
 use prometheus::{
-    GaugeVec, HistogramOpts, HistogramVec, IntCounterVec, Opts, Registry, TextEncoder,
+    CounterVec, GaugeVec, HistogramOpts, HistogramVec, IntCounterVec, Opts, Registry, TextEncoder,
 };
 
 // Keep names, help strings and the order of label values next to each handle.
@@ -43,11 +43,17 @@ macro_rules! metrics {
 
 metrics! {
     queue_depth: GaugeVec, "Jobs awaiting admission.", ["priority","pool"];
-    jobs: GaugeVec, "Jobs by state (queued or running).", ["quark_owner","state"];
+    jobs: GaugeVec, "Jobs by state.", ["quark_owner","state"];
     owner_cu_rate: GaugeVec, "Admitted compute units per hour by owner.", ["quark_owner"];
     node_cu_rate: GaugeVec, "Admitted compute units per hour by node.", ["node"];
+    cu_consumed_total: CounterVec, "Lifetime compute units from settled ledger intervals.", ["quark_owner"];
+    cu_limit: GaugeVec, "Configured compute unit limit.", ["quark_owner","window"];
+    workload_cu_used: GaugeVec, "Ledger units of an admitted workload across all runs.", ["quark_owner","quark_kind","quark_id","quark_name","quark_pipeline"];
+    running_pods: GaugeVec, "Running containers by owner and node.", ["quark_owner","node"];
+    scheduler_passes_total: IntCounterVec, "Scheduler passes.", [];
+    scheduler_pass_duration_seconds: HistogramVec, "Scheduler pass latency in seconds.", [];
     cu_used: GaugeVec, "Compute units used in this week or month.", ["quark_owner","window"];
-    node_resources: GaugeVec, "Node cores, bytes or GPUs by category (allocatable, allocated or reserve).", ["node","resource","category"];
+    node_resources: GaugeVec, "Node cores, bytes or GPUs by category (allocatable, allocated, free or reserve).", ["node","resource","category"];
     services: GaugeVec, "Services by state.", ["quark_owner","state"];
     registry_bytes: GaugeVec, "Total registry storage in bytes.", [];
     api_requests_total: IntCounterVec, "API requests by route template.", ["method","route","status"];

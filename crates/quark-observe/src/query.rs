@@ -206,6 +206,10 @@ mod tests {
     fn confined_trees() {
         for (q, want) in [
             ("up", "up{OWNER}"),
+            (
+                "count by (pod) (x or y)",
+                "count by(pod) (x{OWNER} or y{OWNER})",
+            ),
             (r#"absent(x{quark_owner="ada"})"#, "absent(x{OWNER})"),
             (
                 "(a > bool 3) * on(pod) group_right(zone) b",

@@ -44,6 +44,7 @@ mod macros;
 
 pub mod audit;
 pub mod controls;
+pub mod dashboards;
 pub mod devices;
 pub mod housekeeping;
 pub mod idempotency;

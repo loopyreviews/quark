@@ -26,7 +26,7 @@ const KEY_FINGERPRINT: &str = "master_key_fingerprint";
 
 /// Cheap to clone; every clone is the same state.
 #[derive(Clone)]
-pub struct AppState(Arc<Inner>);
+pub struct AppState(pub(crate) Arc<Inner>);
 
 pub struct Inner {
     pub store: Store,

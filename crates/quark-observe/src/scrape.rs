@@ -103,7 +103,11 @@ impl ScrapeConfig<'_> {
             "global":{"scrape_interval":format!("{}s",self.interval),"scrape_timeout":format!("{timeout}s")},
             "scrape_configs":[
                 {"job_name":"quark","static_configs":targets,"authorization":auth},
+                // A workload is whatever somebody wrote: a script behind a file server answers
+                // with no Content-Type at all, which Prometheus refuses unless told what to
+                // assume. The text format is what such a target means.
                 {"job_name":"workloads","honor_labels":false,"honor_timestamps":false,
+                 "fallback_scrape_protocol":"PrometheusText0.0.4",
                  "follow_redirects":false,"body_size_limit":"8MB","sample_limit":20000,
                  "label_limit":64,"label_name_length_limit":256,"label_value_length_limit":4096,
                  "http_sd_configs":[{"url":format!("http://{}/internal/prometheus/sd",self.address),

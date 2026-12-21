@@ -9,6 +9,7 @@ mod errors;
 mod events;
 mod first_run;
 mod idempotency;
+mod images;
 mod invites;
 mod jobs;
 mod login;

@@ -1774,6 +1774,20 @@ fn version_and_completion_work_offline() {
 }
 
 #[test]
+fn doctor_skips_registry_advice_when_the_server_has_none() {
+    let fake = Fake::start();
+    let mut server = info();
+    server["features"]["registry"] = json!(false);
+    fake.on("GET", "/healthz", vec![Reply::text(200, "ok")]);
+    fake.ok("GET", "/info", server);
+    fake.ok("GET", "/auth/me", me("ada", &["read", "write"]));
+    let result = Quark::new(&fake).run(&["doctor"]);
+    assert_eq!(result.code, 0, "{}", result.stderr);
+    assert!(!result.stdout.contains("registry login"));
+    assert!(!result.stdout.contains("no registry scope"));
+}
+
+#[test]
 fn doctor_reports_each_check() {
     let fake = Fake::start();
     fake.on("GET", "/healthz", vec![Reply::text(200, "ok")]);
@@ -2092,6 +2106,48 @@ fn a_domain_made_outside_quark_needs_no_token_and_takes_one_only_off_argv() {
     let empty = q.run_with_stdin(&[&base[..], &["--tunnel-token-stdin"]].concat(), "  \n");
     assert_eq!(empty.code, exit::USAGE);
     assert_eq!(fake.requests("POST", "/integrations/domain").len(), 3);
+}
+
+#[test]
+fn a_query_names_what_its_placeholders_stand_for() {
+    let fake = Fake::start();
+    fake.ok("POST", "/metrics/query", json!({"series": []}));
+    let q = Quark::new(&fake);
+    let r = q.run(&[
+        "metrics",
+        "query",
+        r#"pod_memory_working_set_bytes{quark_id="$job"}"#,
+        "--job",
+        "train",
+        "--json",
+    ]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let seen = fake.requests("POST", "/metrics/query");
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].param("job").as_deref(), Some("train"));
+    assert_eq!(seen[0].param("service"), None);
+    assert_eq!(seen[0].param("pipeline"), None);
+    // The query goes as written: the server puts the id in, not the shell and not the CLI.
+    assert_eq!(
+        seen[0].json()["query"],
+        r#"pod_memory_working_set_bytes{quark_id="$job"}"#
+    );
+
+    let r = q.run(&[
+        "metrics",
+        "query",
+        "up",
+        "--service",
+        "api",
+        "--pipeline",
+        "nightly",
+        "--json",
+    ]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let seen = fake.requests("POST", "/metrics/query");
+    assert_eq!(seen[1].param("service").as_deref(), Some("api"));
+    assert_eq!(seen[1].param("pipeline").as_deref(), Some("nightly"));
+    assert_eq!(seen[1].param("job"), None);
 }
 
 #[test]
