@@ -43,9 +43,11 @@ mod error;
 mod macros;
 
 pub mod audit;
+pub mod controls;
 pub mod devices;
 pub mod housekeeping;
 pub mod idempotency;
+pub mod integrations;
 pub mod invites;
 pub mod jobs;
 pub mod kv;
@@ -61,10 +63,12 @@ mod workload_tests;
 pub mod workloads;
 
 pub use audit::{AuditFilter, NewAuditEvent};
+pub use controls::{ControlRow, NewControl};
 pub use devices::{DeviceRow, DeviceStatus, NewDeviceCode};
 pub use error::{Result, StoreError};
 pub use housekeeping::{Housekeeping, Retention};
 pub use idempotency::Claim;
+pub use integrations::{IntegrationConfig, IntegrationRow};
 pub use invites::{InviteRow, NewInvite};
 pub use jobs::{Back, Cancel, Ending, JobChanges, JobFilter, JobRow, NewJob, Requeue, Wait};
 pub use ledger::{IntervalRow, NewInterval};
