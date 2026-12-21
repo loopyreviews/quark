@@ -49,7 +49,10 @@ fn restrict(selector: &mut VectorSelector, username: &str) -> Result<(), QueryEr
     }
     let matchers = &mut selector.matchers.matchers;
     // Existing constraints must remain conjuncts, even if contradictory.
-    matchers.push(Matcher::new(MatchOp::Equal, "quark_owner", username));
+    let owner = Matcher::new(MatchOp::Equal, "quark_owner", username);
+    if !matchers.contains(&owner) {
+        matchers.push(owner);
+    }
     // The parser's Display sorts matchers by their escaped spelling.
     matchers.sort_by_cached_key(ToString::to_string);
     Ok(())
@@ -203,6 +206,15 @@ mod tests {
     fn confined_trees() {
         for (q, want) in [
             ("up", "up{OWNER}"),
+            (r#"absent(x{quark_owner="ada"})"#, "absent(x{OWNER})"),
+            (
+                "(a > bool 3) * on(pod) group_right(zone) b",
+                "(a{OWNER} > bool 3) * on(pod) group_right(zone) b{OWNER}",
+            ),
+            (
+                "absent_over_time(x[10m]) unless y",
+                "absent_over_time(x{OWNER}[10m]) unless y{OWNER}",
+            ),
             (
                 r#"x{quark_owner=~".*",zone!~"a|b"}"#,
                 r#"x{OWNER,quark_owner=~".*",zone!~"a|b"}"#,

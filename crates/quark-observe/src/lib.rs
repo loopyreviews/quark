@@ -11,3 +11,7 @@ mod query;
 pub use query::*;
 mod client;
 pub use client::*;
+mod dashboard;
+pub use dashboard::*;
+mod grafana;
+pub use grafana::*;
