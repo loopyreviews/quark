@@ -58,9 +58,11 @@ export interface AutoTextFieldProps {
   disabled?: boolean;
   inputMode?: "text" | "numeric" | "decimal";
   className?: string;
+  /** Hears every keystroke, and the value the field goes back to, for previews that follow typing. */
+  onDraft?: (draft: string) => void;
 }
 
-export function AutoTextField({ value, validate, save, label, showLabel, mono, placeholder, suffix, disabled, inputMode, className }: AutoTextFieldProps) {
+export function AutoTextField({ value, validate, save, label, showLabel, mono, placeholder, suffix, disabled, inputMode, className, onDraft }: AutoTextFieldProps) {
   const [draft, setDraft] = useState(value);
   const [editing, setEditing] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -73,6 +75,10 @@ export function AutoTextField({ value, validate, save, label, showLabel, mono, p
       setServerError(null);
     }
   }, [value, editing, mark]);
+
+  const draftRef = useRef(onDraft);
+  draftRef.current = onDraft;
+  useEffect(() => draftRef.current?.(draft), [draft]);
 
   const problem = draft !== value ? (validate?.(draft) ?? null) : null;
 

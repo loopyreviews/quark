@@ -15,6 +15,13 @@ import { Later } from "./pages/Later.tsx";
 import { NewJob } from "./pages/NewJob.tsx";
 import { Overview } from "./pages/Overview.tsx";
 import { Queue } from "./pages/Queue.tsx";
+import { NodePage } from "./pages/nodes/NodePage.tsx";
+import { Nodes } from "./pages/nodes/Nodes.tsx";
+import { Usage } from "./pages/usage/Usage.tsx";
+import { People } from "./pages/admin/People.tsx";
+import { Person } from "./pages/admin/Person.tsx";
+import { AdminSettings } from "./pages/admin/AdminSettings.tsx";
+import { Audit } from "./pages/admin/Audit.tsx";
 
 // The kit is a development page: in a production build this branch is dead code and the module is
 // never bundled.
@@ -36,6 +43,24 @@ function activeKey(r: Route): NavKey {
       return "kit";
     case "later":
       return r.section;
+    case "nodes":
+    case "node":
+      return "nodes";
+    case "usage":
+      return "usage";
+    case "dashboards":
+    case "dashboard":
+    case "dashboard-new":
+    case "dashboard-edit":
+    case "explore":
+      return "dashboards";
+    case "people":
+    case "person":
+      return "users";
+    case "admin-settings":
+      return "settings";
+    case "audit":
+      return "audit";
     default:
       return "overview";
   }
@@ -60,6 +85,20 @@ function page(r: Route): ReactNode {
       return <Queue />;
     case "account":
       return <Account />;
+    case "nodes":
+      return <Nodes />;
+    case "node":
+      return <NodePage key={r.id} name={r.id} />;
+    case "usage":
+      return <Usage />;
+    case "people":
+      return <People />;
+    case "person":
+      return <Person key={r.username} username={r.username} />;
+    case "admin-settings":
+      return <AdminSettings />;
+    case "audit":
+      return <Audit />;
     case "later":
       return <Later key={`${r.section}/${r.param ?? ""}`} section={r.section} param={r.param} />;
     case "kit":

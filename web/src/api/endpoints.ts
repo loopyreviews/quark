@@ -8,6 +8,7 @@ import type {
   CreateUser,
   Dashboard,
   DashboardSpec,
+  DashboardTarget,
   MetricQuery,
   MetricResult,
   NodePatch,
@@ -154,4 +155,6 @@ export const getDashboard = (id: string, o: Signal = {}) => api<Dashboard>(`/das
 export const createDashboard = (body: DashboardSpec, idempotencyKey = newIdempotencyKey()) => api<Dashboard>("/dashboards", { method: "POST", body, idempotencyKey });
 export const putDashboard = (id: string, body: DashboardSpec) => api<Dashboard>(`/dashboards/${enc(id)}`, { method: "PUT", body });
 export const deleteDashboard = (id: string) => api<null>(`/dashboards/${enc(id)}`, { method: "DELETE" });
-export const queryMetrics = (body: MetricQuery, o: Signal = {}) => api<MetricResult>("/metrics/query", { ...o, method: "POST", body });
+/** `target` fills `$job`, `$service` and `$pipeline` in the query on the server. */
+export const queryMetrics = (body: MetricQuery, target: DashboardTarget = {}, o: Signal = {}) =>
+  api<MetricResult>("/metrics/query", { ...o, method: "POST", body, query: { job: target.job, service: target.service, pipeline: target.pipeline } });

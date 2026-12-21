@@ -91,6 +91,16 @@
 .origin.is-own {
   color: var(--select);
 }
+/* In a settings row the origin takes a fixed width, so the controls under each other line up. */
+.setting-control .origin {
+  justify-content: flex-end;
+  min-width: 64px;
+}
+/* Holds the place of a row's trailing icon button where the row has none. */
+.control-slot {
+  flex-shrink: 0;
+  width: 24px;
+}
 .setting-control .control-line {
   display: flex;
   align-items: center;
@@ -168,4 +178,128 @@
   color: var(--ink-soft);
   font-size: 12px;
   line-height: 16px;
+}
+
+/* A hairline between two parts of one card. */
+.card-rule {
+  border-top: 1px solid var(--line);
+}
+
+/* A figure past its limit. */
+.over {
+  color: var(--red);
+}
+
+/* A column of blocks with even room between them. */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--stack-gap, 16px);
+}
+
+/* A line of controls that wraps on a phone: range, step, group. */
+.control-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+/* One quiet sentence under a card, such as how a unit is counted. */
+.footnote {
+  margin: 0;
+  padding: 0 2px;
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+.stack.is-tight {
+  --stack-gap: 10px;
+}
+
+/* A person in a table cell: picture, name, then the username in grey. */
+.cell-person {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.cell-person > span:not(.avatar) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A result whose picture is a person: the avatar fills the round, the check sits on its edge. */
+.result-pic.is-avatar {
+  background: none;
+}
+
+/* A modal's fields, stacked with a little less room than page blocks. */
+.stack.is-form {
+  --stack-gap: 14px;
+}
+
+/* Two figures side by side at a row's end, such as this week's and this month's units. */
+.usage-pair {
+  display: inline-flex;
+  gap: 14px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ Receipt */
+
+/* A worked sum: each line a thing, how it is counted, and its figure; the total under a rule. */
+.receipt {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  row-gap: 6px;
+  max-width: 440px;
+  font-size: 13px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.receipt-line {
+  display: contents;
+}
+.receipt-line > span:first-child {
+  color: var(--ink-soft);
+}
+.receipt-line.is-picked > span:first-child,
+.receipt-line.is-picked .receipt-figure {
+  color: var(--ink);
+}
+.receipt-line > span + span {
+  padding-left: 16px;
+}
+.receipt-figure {
+  text-align: right;
+}
+.receipt-line.is-total > span {
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+}
+
+/* ------------------------------------------------------------------ Audit */
+
+/* The platform's own mark, where a person's picture would be. */
+.audit-system {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--card);
+  font-size: 11px;
+}
+.audit-sub {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
 }

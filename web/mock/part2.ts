@@ -172,75 +172,93 @@ function seedWorld(world: World, s: Part2State) {
     n.runtimes = n.name === "cpu-2" ? ["container", "native"] : ["container"];
   }
 
-  // Dashboards: two built in, two of Ada's and one of Grace's.
-  const dash = (owner: string, name: string, title: string, charts: Chart[], target: DashboardSpec["target"], ago: number): Dashboard => {
-    const id = `d-${name}`;
-    return {
-      id,
-      owner,
-      spec: { name, title, target, charts },
-      builtin: owner === "platform",
-      url: `/dashboards/${id}`,
-      embed_path: `/grafana/d/${id}?kiosk`,
-      created_at: iso(t - ago),
-      updated_at: iso(t - ago / 3),
-    };
-  };
+  // Dashboards, as the server lists them: "My work" for everyone, the platform's for admins, one
+  // per job or service that exposes metrics, and the ones people made.
+  const dash = (owner: string, id: string, name: string, title: string, charts: Chart[], target: DashboardSpec["target"], ago: number): Dashboard => ({
+    id,
+    owner,
+    spec: { name, title, target, charts },
+    builtin: owner === "platform",
+    url: `${world.info().base_url}/dashboards/${id}`,
+    embed_path: world.info().features.grafana ? `/grafana/d/${id}/${name}?kiosk` : "",
+    created_at: iso(t - ago),
+    updated_at: iso(t - ago / 3),
+  });
+  const resnet = world.jobs.find((j) => j.spec.name === "train-resnet" && j.owner === "ada")?.id ?? "j-000000";
+  const evals = world.jobs.find((j) => j.spec.name === "eval-shards" && j.owner === "grace")?.id ?? "j-000001";
+  const ch = (title: string, query: string, unit: string, legend?: string, kind: Chart["kind"] = "timeseries", width?: number): Chart => ({ title, query, kind, unit, legend, width });
   s.dashboards = [
     dash(
       "platform",
-      "cluster",
-      "Cluster",
+      "platform",
+      "platform",
+      "Quark platform",
       [
-        { title: "CPU in use", query: 'sum by (node) (rate(node_cpu_seconds_total{mode!="idle"}[5m]))', kind: "timeseries", unit: "short", legend: "{{node}}", width: 12 },
-        { title: "Memory in use", query: "sum by (node) (node_memory_used_bytes)", kind: "timeseries", unit: "bytes", legend: "{{node}}", width: 12 },
-        { title: "GPU busy", query: "avg(gpu_utilization_ratio)", kind: "gauge", unit: "percentunit", width: 8 },
-        { title: "Pods running", query: "sum(kube_pod_status_running)", kind: "stat", unit: "short", width: 8 },
-        { title: "Network in", query: "sum(rate(node_network_receive_bytes_total[5m]))", kind: "stat", unit: "Bps", width: 8 },
+        ch("Queue depth", 'quark_queue_depth{job="quark"}', "short", "{{pool}} {{priority}}"),
+        ch("Running jobs", 'quark_jobs{job="quark",state="running"}', "short", "{{quark_owner}}"),
+        ch("Compute units per hour by owner", 'quark_owner_cu_rate{job="quark"}', "short", "{{quark_owner}}"),
+        ch("Compute units per hour by node", 'quark_node_cu_rate{job="quark"}', "short", "{{node}}"),
+        ch("Node allocation", 'quark_node_resources{job="quark",category="allocated"} / ignoring(category) quark_node_resources{job="quark",category="allocatable"}', "percentunit", "{{node}} {{resource}}"),
+        ch("Registry storage", 'quark_registry_bytes{job="quark"}', "bytes", "Stored"),
       ],
       undefined,
-      200 * DAY,
+      400 * DAY,
     ),
     dash(
       "platform",
-      "workload",
-      "Workload",
+      resnet,
+      "job",
+      `Job ${resnet}`,
       [
-        { title: "CPU per worker", query: 'sum by (worker) (rate(container_cpu_usage_seconds_total{quark_id="$job"}[5m]))', kind: "timeseries", unit: "short", legend: "worker {{worker}}", width: 12 },
-        { title: "Memory per worker", query: 'sum by (worker) (container_memory_working_set_bytes{quark_id="$job"})', kind: "timeseries", unit: "bytes", legend: "worker {{worker}}", width: 12 },
+        ch("CPU usage and limit", 'rate(pod_cpu_usage_seconds_total{job="nodes",quark_id="$job"}[5m]) or quark_pod_limit{job="quark",resource="cores",quark_id="$job"}', "cores", "{{pod}} {{resource}}"),
+        ch("Memory and limit", 'pod_memory_working_set_bytes{job="nodes",quark_id="$job"} or quark_pod_limit{job="quark",resource="bytes",quark_id="$job"}', "bytes", "{{pod}} {{resource}}"),
       ],
-      undefined,
-      200 * DAY,
+      { job: resnet },
+      190 * MIN,
+    ),
+    dash(
+      "platform",
+      "s-model-api",
+      "service",
+      "Service s-model-api",
+      [
+        ch("CPU usage", 'rate(pod_cpu_usage_seconds_total{job="nodes",quark_id="$service"}[5m])', "cores", "{{pod}}"),
+        ch("Memory", 'pod_memory_working_set_bytes{job="nodes",quark_id="$service"}', "bytes", "{{pod}}"),
+      ],
+      { service: "s-model-api" },
+      2 * DAY,
     ),
     dash(
       "ada",
+      "d-7ka2m1",
       "resnet-training",
       "ResNet training",
       [
-        { title: "Loss", query: 'avg by (worker) (train_loss{quark_name="train-resnet"})', kind: "timeseries", unit: "short", legend: "worker {{worker}}", width: 16 },
-        { title: "Accuracy", query: 'max(train_accuracy_ratio{quark_name="train-resnet"})', kind: "gauge", unit: "percentunit", width: 8 },
-        { title: "Samples per second", query: 'sum(rate(train_samples_total{quark_name="train-resnet"}[1m]))', kind: "stat", unit: "short", width: 8 },
-        { title: "Step time", query: 'avg(train_step_seconds{quark_name="train-resnet"})', kind: "stat", unit: "s", width: 8 },
-        { title: "GPU memory per worker", query: 'max by (worker) (gpu_memory_used_bytes{quark_name="train-resnet"})', kind: "bar", unit: "bytes", legend: "worker {{worker}}", width: 8 },
-        { title: "Checkpoints", query: 'train_checkpoint_bytes{quark_name="train-resnet"}', kind: "table", unit: "bytes", legend: "{{step}}", width: 24 },
+        ch("Loss", 'avg by (worker) (train_loss{quark_id="$job"})', "short", "worker {{worker}}", "timeseries", 16),
+        ch("Accuracy", 'max(train_accuracy_ratio{quark_id="$job"})', "percentunit", undefined, "gauge", 8),
+        ch("Samples per second", 'sum(rate(train_samples_total{quark_id="$job"}[1m]))', "short", undefined, "stat", 8),
+        ch("Step time", 'avg(train_step_seconds{quark_id="$job"})', "s", undefined, "stat", 8),
+        ch("GPU memory per worker", 'max by (worker) (gpu_memory_used_bytes{quark_id="$job"})', "bytes", "worker {{worker}}", "bar", 8),
+        ch("Checkpoints", 'train_checkpoint_bytes{quark_id="$job"}', "bytes", "step {{step}}", "table", 24),
       ],
-      { job: "train-resnet" },
+      { job: resnet },
       9 * DAY,
     ),
     dash(
       "ada",
+      "d-3pq9x0",
       "model-api",
       "Model API",
       [
-        { title: "Requests", query: 'sum(rate(http_requests_total{quark_name="model-api"}[5m]))', kind: "timeseries", unit: "reqps", width: 12 },
-        { title: "Latency p95", query: 'histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{quark_name="model-api"}[5m])))', kind: "timeseries", unit: "s", width: 12 },
-        { title: "Errors", query: 'sum(rate(http_requests_total{quark_name="model-api",code=~"5.."}[5m])) / sum(rate(http_requests_total{quark_name="model-api"}[5m]))', kind: "stat", unit: "percentunit", width: 12 },
-        { title: "Queue depth", query: 'nothing_here{quark_name="model-api"}', kind: "timeseries", unit: "short", width: 12 },
+        ch("Requests", 'sum(rate(http_requests_total{quark_id="$service"}[5m]))', "reqps", undefined, "timeseries", 12),
+        ch("Latency p95", 'histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{quark_id="$service"}[5m])))', "s", undefined, "timeseries", 12),
+        ch("Errors", 'sum(rate(http_requests_total{quark_id="$service",code=~"5.."}[5m])) / sum(rate(http_requests_total{quark_id="$service"}[5m]))', "percentunit", undefined, "stat", 12),
+        ch("Queue depth", 'nothing_here{quark_id="$service"}', "short", undefined, "timeseries", 12),
       ],
-      { service: "model-api" },
+      { service: "s-model-api" },
       30 * DAY,
     ),
-    dash("grace", "evals", "Evals", [{ title: "Shards done", query: 'sum(evals_shards_done_total{quark_name="eval-shards"})', kind: "stat", unit: "short", width: 12 }], { job: "eval-shards" }, 4 * DAY),
+    dash("grace", "d-8gr4c3", "evals", "Evals", [ch("Shards done", 'sum(evals_shards_done_total{quark_id="$job"})', "short", undefined, "stat", 12)], { job: evals }, 4 * DAY),
   ];
 
   // The audit log: a few days of what happened, newest last as it is written.
@@ -842,13 +860,13 @@ function dashboardRoutes(c: Part2Context): boolean {
   }
   const s = state(world);
   const u = c.me();
-  const visible = (d: Dashboard) => d.builtin || d.owner === u.username || u.role === "admin";
+  const mine = (d: Dashboard) => d.owner === u.username;
+  /** What the server lists for this person: theirs, "My work", the platform's for admins, and their workloads'. */
+  const visible = (d: Dashboard) =>
+    mine(d) || (d.builtin && (d.id === "platform" ? u.role === "admin" : d.spec.target?.job || d.spec.target?.service ? workloadOf(world, d) === u.username : true));
   let m: RegExpExecArray | null;
   if (path === "/dashboards" && method === "GET") {
-    c.send(
-      200,
-      s.dashboards.filter((d) => d.builtin || d.owner === u.username),
-    );
+    c.send(200, [...s.dashboards.filter((d) => !d.builtin && mine(d)), myWork(world, u.username), ...s.dashboards.filter((d) => d.builtin && visible(d))]);
     return true;
   }
   if (path === "/dashboards" && method === "POST") {
@@ -870,9 +888,9 @@ function dashboardRoutes(c: Part2Context): boolean {
     c.send(201, d);
     return true;
   }
-  if ((m = /^\/dashboards\/([\w.-]+)$/.exec(path))) {
+  if ((m = /^\/dashboards\/([^/]+)$/.exec(path))) {
     const key = decodeURIComponent(m[1]);
-    const d = s.dashboards.find((x) => (x.id === key || (x.spec.name === key && (x.owner === u.username || x.builtin))) && visible(x));
+    const d = key === "my-work" ? myWork(world, u.username) : s.dashboards.find((x) => (x.id === key || (!x.builtin && x.spec.name === key && mine(x))) && visible(x));
     if (!d) {
       c.fail("not_found", `No dashboard is called ${key}.`, { hint: "GET /dashboards lists yours and the built-in ones." });
     }
@@ -918,10 +936,53 @@ function dashboardRoutes(c: Part2Context): boolean {
     if (problem) {
       c.fail("invalid_request", `Prometheus could not read the query: ${problem}.`, { violations: [{ field: "query", code: "bad_query", message: `Prometheus could not read the query: ${problem}.` }] });
     }
-    c.send(200, { series: metricSeries(text, q.start, q.end, q.step, u.username, u.role === "admin") });
+    let expanded = text;
+    for (const v of ["job", "service", "pipeline"] as const) {
+      if (expanded.includes(`$${v}`)) {
+        const value = c.query.get(v);
+        if (!value) {
+          c.fail("invalid_request", `Specify the target for $${v}.`);
+        }
+        expanded = expanded.replaceAll(`$${v}`, value);
+      }
+    }
+    if (q.start && q.end && Date.parse(q.end) - Date.parse(q.start) > 365 * DAY) {
+      c.fail("invalid_request", "Check the Prometheus request. A range is at most 365 days.");
+    }
+    c.send(200, { series: metricSeries(expanded, q.start, q.end, q.step, u.username, u.role === "admin") });
     return true;
   }
   return false;
+}
+
+function workloadOf(world: World, d: Dashboard): string | undefined {
+  const t = d.spec.target;
+  return t?.job ? world.jobs.find((j) => j.id === t.job)?.owner : t?.service ? world.services.find((x) => x.id === t.service)?.owner : undefined;
+}
+
+/** The built-in "My work" dashboard, written for one person as the server writes it. */
+function myWork(world: World, owner: string): Dashboard {
+  const user = world.user(owner);
+  const at = user?.created_at ?? iso(world.t0);
+  return {
+    id: "my-work",
+    owner: "platform",
+    builtin: true,
+    spec: {
+      name: "my-work",
+      title: "My work",
+      charts: [
+        { title: "Jobs", query: `quark_jobs{job="quark",quark_owner="${owner}"}`, kind: "timeseries", unit: "short", legend: "{{state}}" },
+        { title: "Services", query: `quark_services{job="quark",quark_owner="${owner}"}`, kind: "timeseries", unit: "short", legend: "{{state}}" },
+        { title: "Compute units used", query: `quark_cu_used{job="quark",quark_owner="${owner}"}`, kind: "timeseries", unit: "short", legend: "{{window}}" },
+        { title: "Compute units per hour", query: `quark_owner_cu_rate{job="quark",quark_owner="${owner}"}`, kind: "timeseries", unit: "short", legend: "Rate" },
+      ],
+    },
+    url: `${world.info().base_url}/dashboards/my-work`,
+    embed_path: world.info().features.grafana ? "/grafana/d/b-3f9a0c/my-work?kiosk" : "",
+    created_at: at,
+    updated_at: at,
+  };
 }
 
 /** The first thing a PromQL parser would refuse, or null: unbalanced brackets and quotes. */
@@ -961,8 +1022,35 @@ function metricSeries(q: string, start: string | undefined, end: string | undefi
   if (/nothing/.test(q)) {
     return [];
   }
-  const by = /by \(([^)]*)\)/.exec(q)?.[1]?.split(",")[0]?.trim();
-  const keys = by === "worker" ? ["0", "1", "2", "3"] : by === "node" ? ["gpu-a", "gpu-b", "cpu-1", "cpu-2", "cpu-3"] : by === "step" || /checkpoint/.test(q) ? ["2000", "4000", "6000", "8000"] : [""];
+  let by = /by \(([^)]*)\)/.exec(q)?.[1]?.split(",")[0]?.trim();
+  if (!by) {
+    by = /quark_node|node_resources/.test(q)
+      ? "node"
+      : /owner_cu_rate|state="running"/.test(q)
+        ? "quark_owner"
+        : /quark_jobs|quark_services/.test(q)
+          ? "state"
+          : /cu_used\{/.test(q)
+            ? "window"
+            : /pod_/.test(q)
+              ? "pod"
+              : /queue_depth/.test(q)
+                ? "pool"
+                : /checkpoint/.test(q)
+                  ? "step"
+                  : undefined;
+  }
+  const KEYS: Record<string, string[]> = {
+    worker: ["0", "1", "2", "3"],
+    node: ["gpu-a", "gpu-b", "cpu-1", "cpu-2", "cpu-3"],
+    step: ["2000", "4000", "6000", "8000"],
+    quark_owner: admin ? ["ada", "grace", "linus", "tomas"] : [owner],
+    state: ["running", "queued"],
+    window: ["week", "month"],
+    pod: ["w0", "w1"],
+    pool: ["gpu", "cpu"],
+  };
+  const keys = (by && KEYS[by]) || [""];
   const name = /quark_name="([^"]+)"/.exec(q)?.[1];
   const scale = /bytes/.test(q) ? (/gpu_memory/.test(q) ? 38e9 : /network/.test(q) ? 4.2e7 : 6e10) : /ratio|accuracy|utilization|code=~/.test(q) ? 0.8 : /seconds|_s\b|latency|quantile|step_seconds/.test(q) ? 0.35 : /loss/.test(q) ? 2.2 : /samples/.test(q) ? 1450 : /requests/.test(q) ? 240 : /running/.test(q) ? 37 : /shards/.test(q) ? 812 : 18;
   let seed = [...q].reduce((s, ch) => (s * 31 + ch.charCodeAt(0)) % 233280, 7);
@@ -982,8 +1070,8 @@ function metricSeries(q: string, start: string | undefined, end: string | undefi
     if (by && k) {
       labels[by] = k;
     }
-    if (/checkpoint/.test(q)) {
-      labels.step = k;
+    if (/node_resources/.test(q)) {
+      labels.resource = "cpu";
     }
     const base = scale * (0.6 + ki * 0.12);
     const points: [number, number][] = [];

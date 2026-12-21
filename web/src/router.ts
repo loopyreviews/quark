@@ -159,6 +159,15 @@ export function parseRoute(pathname: string): Route {
   return { name: "notfound" };
 }
 
+/** A path segment decoded, or as it stands when its escapes are broken. */
+function safeDecode(s: string): string {
+  try {
+    return decodeURIComponent(s);
+  } catch {
+    return s;
+  }
+}
+
 /** The routes of the nodes, usage, dashboards and admin pages. */
 function parsePart2(p: string): Route | null {
   let m: RegExpExecArray | null;
@@ -180,11 +189,12 @@ function parsePart2(p: string): Route | null {
   if (p === "/dashboards/explore") {
     return { name: "explore" };
   }
-  if ((m = new RegExp(`^/dashboards/${ID}/edit$`).exec(p))) {
-    return { name: "dashboard-edit", id: decodeURIComponent(m[1]) };
+  // Dashboard ids include built-in keys like `my-work` and `pipeline:nightly`.
+  if ((m = /^\/dashboards\/([^/]{1,200})\/edit$/.exec(p))) {
+    return { name: "dashboard-edit", id: safeDecode(m[1]) };
   }
-  if ((m = new RegExp(`^/dashboards/${ID}$`).exec(p))) {
-    return { name: "dashboard", id: decodeURIComponent(m[1]) };
+  if ((m = /^\/dashboards\/([^/]{1,200})$/.exec(p))) {
+    return { name: "dashboard", id: safeDecode(m[1]) };
   }
   if (p === "/admin/users") {
     return { name: "people" };
