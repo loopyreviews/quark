@@ -261,3 +261,4 @@ fn job(id: &str, owner: &str, cores: u32, h: u64) -> Job {
         url: None,
     }
 }
+mod properties;

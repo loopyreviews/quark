@@ -132,6 +132,6 @@ fn admit(
         }
     }
     shape.place(shape.room(&snapshot.pods, None, &[]), Some(spread)).ok_or_else(|| AdmissionError::Capacity(
-        format!("Eligible nodes cannot place {count} additional replica(s) at {} each. Reduce the replica count or resources.", spec.resources)
+        format!("Eligible nodes lack room for the requested replicas ({count} at {} each). Reduce the replica count or resources.", spec.resources)
     ))
 }

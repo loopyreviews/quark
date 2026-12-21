@@ -6,15 +6,15 @@
 
 mod accounting;
 mod estimate;
-pub use estimate::{estimate, estimate_service};
 mod placement;
 mod preemption;
 mod queue;
-pub use queue::{Failure, Plan, Start, Waiting, plan, queue_view};
 mod service;
 
 pub use accounting::{Interval, Reservation, usage_in_window, usage_summary, window_usage};
+pub use estimate::{estimate, estimate_service};
 pub use placement::{capacity, node_view};
+pub use queue::{Failure, Plan, Start, Waiting, plan, queue_view};
 pub use service::{AdmissionError, admit_rollout, admit_scale_up, admit_service};
 
 use std::collections::BTreeMap;

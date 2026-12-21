@@ -75,7 +75,8 @@ pub(crate) fn displace(
         largest.memory = largest.memory.max(freed.memory);
         largest.gpu = largest.gpu.max(freed.gpu);
     }
-    let total = available(&[])
+    let current = available(&[]);
+    let total = current
         .values()
         .fold(Resources::ZERO, |sum, r| sum.saturating_add(r));
     let need = shape.unit.times(shape.count).saturating_sub(&total);
@@ -90,6 +91,50 @@ pub(crate) fn displace(
                 .div_ceil(largest.memory.0.max(1))
                 .min(u64::from(u32::MAX)) as u32,
         );
+
+    // Scattered holes cannot be pooled. On any node, one victim
+    // can increase the slot count by at most its largest release in
+    // worker units, rounded up. This also bounds how many single-node
+    // jobs must stop when a gang needs many separate machines.
+    let slots = current
+        .values()
+        .map(|&r| shape.slots(r))
+        .fold(0u32, u32::saturating_add);
+    let mut gains: Vec<_> = candidates
+        .iter()
+        .map(|c| {
+            c.releases
+                .iter()
+                .map(|(node, r)| {
+                    let cpu = r.cpu.0.div_ceil(shape.unit.cpu.0);
+                    let mem = r
+                        .memory
+                        .0
+                        .div_ceil(shape.unit.memory.0)
+                        .min(u64::from(u32::MAX)) as u32;
+                    let gpu = if shape.unit.gpu == 0 {
+                        0
+                    } else {
+                        r.gpu.div_ceil(shape.unit.gpu)
+                    };
+                    cpu.max(mem)
+                        .max(gpu)
+                        .min(shape.slots(limits[node]) - shape.slots(current[node]))
+                })
+                .fold(0u32, u32::saturating_add)
+        })
+        .collect();
+    gains.sort_unstable_by_key(|&gain| Reverse(gain));
+    let mut missing = shape.count.saturating_sub(slots);
+    let mut count = 0;
+    for gain in gains {
+        if missing == 0 {
+            break;
+        }
+        missing = missing.saturating_sub(gain);
+        count += 1;
+    }
+    let minimum = minimum.max(count);
 
     // Explicit stack avoids recursion proportional to the number of pods.
     // Identical releases are interchangeable, so only take them in rank order.

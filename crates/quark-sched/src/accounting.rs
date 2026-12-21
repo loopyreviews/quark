@@ -131,7 +131,7 @@ impl Budget {
 
     pub fn stop(&mut self, id: &str, now: Time) {
         for (key, span) in &mut self.spans {
-            if key == id {
+            if key == id && span.end.is_none_or(|end| end > now) {
                 span.end = Some(now);
             }
         }

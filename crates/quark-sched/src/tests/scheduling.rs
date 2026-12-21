@@ -325,3 +325,86 @@ fn sunday_training_and_a_short_preparation_chain() {
         ]
     );
 }
+
+#[test]
+fn forecast_requeues_preempted_job_before_its_dependent() {
+    let mut s = cluster(&[4]);
+    s.settings.queue.preemption = true;
+    let mut running = job("prep", "ada", 4, 4);
+    running.state = JobState::Running;
+    running.spec.preemptible = true;
+    running.spec.priority = Priority::Low;
+    running.submitted_at -= hours(1);
+    s.pods.push(pod("prep", "n0", 4, 3));
+    let mut urgent = job("urgent", "grace", 4, 1);
+    urgent.spec.priority = Priority::Urgent;
+    let mut next = job("score", "ada", 1, 1);
+    next.spec.after.push("prep".into());
+    s.jobs = vec![running, urgent, next];
+    let p = plan(&s);
+    assert_eq!(p.preempt, ["prep"]);
+    assert_eq!(p.waiting[0].queue.estimated_start, Some(now() + hours(5)));
+}
+
+#[test]
+fn dry_runs_check_permissions_defaults_and_missing_accounts() {
+    let mut s = cluster(&[4]);
+    let mut service = service().spec;
+    let mut spec = job("a", "ada", 2, 1).spec;
+    spec.max_runtime = None;
+    assert_eq!(estimate(&spec, "ada", &s).max_cost, Cu(8.));
+    let e = estimate_service(&service, "ada", &s);
+    assert!(e.fits_now && e.within_limits);
+    assert_eq!(e.max_cost, Cu(1.));
+    service.persistent = true;
+    let e = estimate_service(&service, "ada", &s);
+    assert_eq!(e.max_cost, Cu(265.));
+    assert_eq!(e.week.reserved, Cu(1.));
+    assert!(!e.warnings.is_empty());
+    s.owners.get_mut("ada").unwrap().policy = Policy::default_for(Role::Viewer);
+    for e in [
+        estimate(&spec, "ada", &s),
+        estimate(&spec, "linus", &s),
+        estimate_service(&service, "ada", &s),
+    ] {
+        assert!(!e.violations.is_empty() && !e.fits_now);
+    }
+}
+
+#[test]
+fn failed_dependencies_propagate_upward_across_priorities() {
+    let mut s = cluster(&[1]);
+    let mut prep = job("prep", "ada", 1, 1);
+    prep.spec.after = vec!["lost".into()];
+    prep.spec.priority = Priority::Low;
+    let mut score = job("score", "ada", 1, 1);
+    score.spec.after = vec!["prep".into()];
+    s.dependencies.insert("lost".into(), JobState::TimedOut);
+    s.jobs = vec![prep, score];
+    let p = plan(&s);
+    assert_eq!(
+        p.fail.iter().map(|f| f.id.as_str()).collect::<Vec<_>>(),
+        ["score", "prep"]
+    );
+    s.jobs[0].held = true;
+    assert!(plan(&s).fail.is_empty());
+    s.jobs[0].held = false;
+    s.jobs[1].spec.after_policy = AfterPolicy::Finished;
+    assert_eq!(starts(&plan(&s)), ["score"]);
+}
+
+#[test]
+fn gang_preemption_accounts_for_fragmentation() {
+    let mut s = cluster(&[4; 32]);
+    s.settings.queue.preemption = true;
+    s.pods = (0..32)
+        .map(|i| pod(&format!("p{i}"), &format!("n{i}"), 1, 1))
+        .collect();
+    let mut j = job("train", "grace", 4, 1);
+    j.spec.priority = Priority::Urgent;
+    j.spec.workers = 16;
+    s.jobs = vec![j];
+    let p = plan(&s);
+    assert_eq!(p.preempt.len(), 16);
+    assert_eq!(p.start[0].nodes.len(), 16);
+}

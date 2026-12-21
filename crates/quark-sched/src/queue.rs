@@ -28,7 +28,9 @@ pub struct Plan {
     pub fail: Vec<Failure>,
     /// Running job ids to stop in full and requeue with reason preempted.
     pub preempt: Vec<String>,
-    /// Every remaining job and its current reason.
+    /// Every remaining job and its current reason. Start estimates assume
+    /// successful runs to deadline. Quota-only retries stop after 62 days
+    /// without a change, leaving distant or unknown start times unset.
     pub waiting: Vec<Waiting>,
 }
 
@@ -153,8 +155,34 @@ impl<'a> World<'a> {
         queue.sort_by(|a, b| order(a).cmp(&order(b)));
         let mut states = snapshot.dependencies.clone();
         states.extend(snapshot.jobs.iter().map(|j| (j.id.clone(), j.state)));
+        // A later, lower-priority prerequisite can already be doomed.
+        // Propagate terminal failures before ordering admission decisions.
+        let mut dependents: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for job in &queue {
+            if !job.held && job.spec.after_policy == AfterPolicy::Succeeded {
+                for dep in &job.spec.after {
+                    dependents.entry(dep).or_default().push(&job.id);
+                }
+            }
+        }
+        let mut failed: Vec<_> = dependents
+            .keys()
+            .copied()
+            .filter(|id| {
+                states
+                    .get(*id)
+                    .is_some_and(|s| s.is_terminal() && *s != JobState::Succeeded)
+            })
+            .collect();
+        while let Some(id) = failed.pop() {
+            for child in dependents.remove(id).unwrap_or_default() {
+                if states.insert(child.to_owned(), JobState::Failed) == Some(JobState::Queued) {
+                    failed.push(child);
+                }
+            }
+        }
         let mut budgets = BTreeMap::new();
-        for j in &queue {
+        for j in snapshot.jobs.iter().filter(|j| !j.state.is_terminal()) {
             if let Some(owner) = snapshot.owners.get(&j.owner) {
                 budgets
                     .entry(j.owner.clone())
@@ -231,7 +259,7 @@ impl<'a> World<'a> {
     fn pass(&mut self, probe: Option<&str>) -> (Plan, Option<Quote>) {
         let mut plan = Plan::default();
         let mut quote = None;
-        let mut shadows = Vec::new();
+        let mut shadows: Vec<Shadow> = Vec::new();
         self.quota_retry = None;
         for i in 0..self.queue.len() {
             let job = self.queue[i];
@@ -346,26 +374,31 @@ impl<'a> World<'a> {
             }
             let shape = Shape::job(job, self.snapshot);
             let mut room = shape.room(&self.pods, None, &[]);
+            let fits_alone = shape.fits(&room);
+            let can_preempt = !fits_alone
+                && self.snapshot.settings.queue.preemption
+                && job.spec.priority == Priority::Urgent
+                && account.policy.preempt;
             let mut limits = shape.idle.clone();
             let mut blockers = Vec::new();
-            for shadow in &shadows {
-                let shadow: &Shadow = shadow;
-                if shadow.restrict(self, job, request, &mut limits) {
-                    blockers.push(shadow.job.id.clone());
+            // In a full cluster most jobs cannot start even without the
+            // queue. Avoid comparing every such pair at every forecast step.
+            if fits_alone || can_preempt {
+                for shadow in &shadows {
+                    if shadow.restrict(self, job, request, &mut limits) {
+                        blockers.push(shadow.job.id.clone());
+                    }
+                    if !shape.fits(&limits) {
+                        break;
+                    }
                 }
             }
-            let fits_alone = shape.fits(&room);
             cap(&mut room, &limits);
             let placement = shape
                 .place(room, None)
                 .map(|nodes| (nodes, vec![]))
                 .or_else(|| {
-                    if !fits_alone
-                        && self.snapshot.settings.queue.preemption
-                        && job.spec.priority == Priority::Urgent
-                        && account.policy.preempt
-                        && shape.fits(&limits)
-                    {
+                    if can_preempt && shape.fits(&limits) {
                         displace(&shape, &self.pods, &limits)
                     } else {
                         None
@@ -396,18 +429,29 @@ impl<'a> World<'a> {
                 wait(
                     reason::CAPACITY,
                     format!(
-                        "Eligible nodes need room for all {} workers at {} each.",
+                        "The job needs {} worker slots with {} per slot. Eligible nodes do not have enough free room.",
                         shape.count, shape.unit
                     ),
                     vec![],
                 );
-                if shape.fits(&shape.idle) {
+                if shape.idle.values().any(|r| shape.unit.fits_in(r)) {
                     shadows.push(Shadow::new(self, job, &shape, request));
                 }
             }
         }
         self.queue
             .retain(|j| self.states[&j.id] == JobState::Queued);
+        // Only the forecast needs another pass. A displaced job keeps
+        // its original order and retries for its full admitted runtime.
+        if !plan.preempt.is_empty() {
+            self.queue.extend(
+                self.snapshot
+                    .jobs
+                    .iter()
+                    .filter(|j| plan.preempt.contains(&j.id)),
+            );
+            self.queue.sort_by(|a, b| order(a).cmp(&order(b)));
+        }
         (plan, quote)
     }
 }
@@ -486,7 +530,9 @@ impl<'a> Shadow<'a> {
                 return false;
             }
         }
-        let shared = limits.keys().any(|n| self.slack.contains_key(n));
+        let shared = limits
+            .iter()
+            .any(|(n, r)| self.slack.get(n).is_some_and(|free| !r.fits_in(free)));
         cap(limits, &self.slack);
         shared
     }
@@ -511,7 +557,13 @@ pub(crate) fn simulate(snapshot: &Snapshot, probe: Option<&str>) -> (Plan, Optio
         .map(|w| (w.id.clone(), w))
         .collect();
     let mut last_change = world.now;
-    while !world.queue.is_empty() {
+    let mut requeued = !result.preempt.is_empty();
+    while !pending.is_empty() && !world.queue.is_empty() {
+        if let Some(id) = probe
+            && !pending.contains_key(id)
+        {
+            break;
+        }
         let release = world
             .pods
             .iter()
@@ -523,11 +575,16 @@ pub(crate) fn simulate(snapshot: &Snapshot, probe: Option<&str>) -> (Plan, Optio
         let retry = world
             .quota_retry
             .filter(|t| *t - last_change <= TimeDelta::days(62));
-        let Some(next) = release.into_iter().chain(retry).min() else {
+        let next = if requeued {
+            world.now
+        } else if let Some(t) = release.into_iter().chain(retry).min() {
+            world.advance(t);
+            t
+        } else {
             break;
         };
-        world.advance(next);
         let (pass, _) = world.pass(None);
+        requeued = !pass.preempt.is_empty();
         if !pass.start.is_empty() || !pass.fail.is_empty() || Some(next) == release {
             last_change = next;
         }
