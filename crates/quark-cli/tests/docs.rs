@@ -12,13 +12,19 @@
 //!   `ServiceSpec::validate` and the rest. A YAML block that is only part of a spec is fenced as
 //!   "```yaml fragment" and skipped.
 //! - The example shipped inside the `quark-pipelines` skill is the same as `examples/`.
+//! - The training example's stages are run, in the manifest's order with the manifest's
+//!   arguments, on a directory standing for its volume. A stage that mounts the volume read-only
+//!   has to leave it untouched.
 //! - Each example manifest goes through `quark apply --dry-run` and each service file through
 //!   `quark service create --dry-run`, against a fake API, so the command's own reading of the
 //!   files is covered too.
 
 mod support;
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
 
 use clap::error::ErrorKind;
 use serde_json::{Value, json};
@@ -822,6 +828,171 @@ fn the_example_shipped_in_the_pipelines_skill_is_the_example() {
             "skills/quark-pipelines/example/{n} differs from examples/training-pipeline/{n}; copy the example over"
         );
     }
+}
+
+/// Every file under `dir`, by its path from there.
+fn contents(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    fn walk(at: &Path, top: &Path, out: &mut BTreeMap<PathBuf, Vec<u8>>) {
+        for e in std::fs::read_dir(at).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                walk(&p, top, out);
+            } else {
+                let name = p.strip_prefix(top).unwrap().to_path_buf();
+                out.insert(name, std::fs::read(&p).unwrap());
+            }
+        }
+    }
+    let mut out = BTreeMap::new();
+    walk(dir, dir, &mut out);
+    out
+}
+
+/// One stage of the training example, as its container would run it: the image's entry point
+/// with the spec's arguments and environment, and `volume` where the spec mounts `/data`.
+fn stage(args: &[String], env: &BTreeMap<String, String>, volume: &Path) -> Command {
+    let example = root().join("examples/training-pipeline");
+    let mut c = Command::new("python3");
+    c.arg(example.join("train.py"))
+        .args(args)
+        .current_dir(&example)
+        .envs(env)
+        // Small enough to finish in a second or two; what each stage reads and writes is the
+        // same at any size. Nothing is pushed: outside Quark there is no address to push to.
+        .env("DATA_DIR", volume)
+        .env("SAMPLES", "400")
+        .env("STEPS", "40")
+        .env("BATCH", "64")
+        .env("CHECKPOINT_EVERY", "10")
+        .env("PROCS", "1")
+        .env("MIN_ACCURACY", "0")
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .env_remove("QUARK_METRICS_URL")
+        .env_remove("QUARK_METRICS_TOKEN")
+        .env_remove("CHECKPOINT_DIR");
+    c
+}
+
+/// `GET path` from a server on this machine: the status line's code and the body.
+fn get_local(port: u16, path: &str) -> std::io::Result<(u16, String)> {
+    use std::io::{Read, Write};
+    let mut s = std::net::TcpStream::connect(("127.0.0.1", port))?;
+    s.set_read_timeout(Some(Duration::from_secs(5)))?;
+    write!(s, "GET {path} HTTP/1.0\r\nHost: localhost\r\n\r\n")?;
+    let mut answer = String::new();
+    s.read_to_string(&mut answer)?;
+    let code = answer
+        .split_whitespace()
+        .nth(1)
+        .and_then(|c| c.parse().ok())
+        .unwrap_or(0);
+    let body = answer.split_once("\r\n\r\n").map(|(_, b)| b).unwrap_or("");
+    Ok((code, body.to_string()))
+}
+
+/// The example is run the way its manifest runs it. On a cluster a write to a volume mounted
+/// read-only fails the stage; here the same write is seen as a change to the directory. The
+/// example's evaluation once wrote its report to a volume its manifest mounted read-only, which
+/// every other check let through and a real cluster did not.
+#[test]
+fn the_training_example_runs_with_the_mounts_its_manifest_gives_it() {
+    if Command::new("python3").arg("--version").output().is_err() {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "python3 is needed to run the training example"
+        );
+        eprintln!("skipped: python3 is not installed");
+        return;
+    }
+    let text =
+        std::fs::read_to_string(root().join("examples/training-pipeline/pipeline.yaml")).unwrap();
+    let manifest: Manifest = serde_yaml::from_str(&text).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let volume = dir.path();
+    let mounts = |volumes: &[quark_model::VolumeMount], what: &str| {
+        let [mount] = volumes else {
+            panic!("{what} mounts {} volumes, not the one", volumes.len());
+        };
+        assert_eq!(mount.path, "/data", "{what}");
+        mount.read_only
+    };
+
+    assert_eq!(
+        manifest.jobs.iter().map(|j| &j.name).collect::<Vec<_>>(),
+        ["prepare", "train", "evaluate"]
+    );
+    for job in &manifest.jobs {
+        let read_only = mounts(&job.volumes, &job.name);
+        let before = contents(volume);
+        let out = stage(&job.args, &job.env, volume).output().unwrap();
+        assert!(
+            out.status.success(),
+            "{} failed:\n{}{}",
+            job.name,
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        if read_only {
+            assert!(
+                contents(volume) == before,
+                "{} mounts its volume read-only and wrote to it; on a cluster that write fails",
+                job.name
+            );
+        }
+    }
+    let written = contents(volume);
+    for file in ["dataset.json", "checkpoints/latest.json", "eval.json"] {
+        assert!(
+            written.contains_key(Path::new(file)),
+            "no {file} among {:?}",
+            written.keys().collect::<Vec<_>>()
+        );
+    }
+
+    // The status page, which reads what the stages wrote.
+    let [service] = &manifest.services[..] else {
+        panic!("the example has one service");
+    };
+    assert!(mounts(&service.volumes, &service.name));
+    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    assert_eq!(service.port, 8080);
+    let mut page = stage(&service.args, &service.env, volume)
+        .env("PORT", port.to_string())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let health = service.health.as_ref().map(|h| h.path.as_str()).unwrap();
+    let asked = (|| {
+        let until = std::time::Instant::now() + Duration::from_secs(20);
+        loop {
+            match get_local(port, health) {
+                Ok((200, _)) => break,
+                _ if std::time::Instant::now() > until => return Err("it never became ready"),
+                _ => std::thread::sleep(Duration::from_millis(50)),
+            }
+        }
+        let (code, status) = get_local(port, "/status.json").map_err(|_| "no status")?;
+        let (page_code, _) = get_local(port, "/").map_err(|_| "no page")?;
+        let metrics = service.metrics.as_ref().map(|m| m.path.clone()).unwrap();
+        let (metrics_code, _) = get_local(port, &metrics).map_err(|_| "no metrics")?;
+        Ok((code, status, page_code, metrics_code))
+    })();
+    page.kill().unwrap();
+    page.wait().unwrap();
+    let (code, status, page_code, metrics_code) = asked.unwrap();
+    assert_eq!((code, page_code, metrics_code), (200, 200, 200));
+    let status: Value = serde_json::from_str(&status).unwrap();
+    assert_eq!(status["training"]["step"], 40, "{status}");
+    assert!(status["evaluation"]["accuracy"].is_number(), "{status}");
+    assert!(
+        contents(volume) == written,
+        "the status page mounts its volume read-only and wrote to it"
+    );
 }
 
 #[test]
