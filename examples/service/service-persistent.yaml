@@ -1,0 +1,24 @@
+# The same service, persistent and public. Persistent needs the persistent_services permission and
+# runs until it is stopped or deleted; public needs the public_services permission and a Cloudflare
+# integration (quark whoami and quark integration list say whether you have both).
+#
+# Anyone with the URL and the password gets in. The password lives in the secret hello-password,
+# which you create first, from a file or stdin, never on the command line:
+#
+#   quark secret set hello-password --from-file ./hello.password
+#   quark service create -f service-persistent.yaml --dry-run
+#   quark service create -f service-persistent.yaml --wait
+#
+# Rate 0.5 CU/h, two replicas: 1 CU/h for as long as it runs, about 720 CU in a 30-day month.
+# The dry run quotes the cost to the end of the current month.
+name: hello-public
+image: ada/hello:1
+port: 8080
+replicas: 2
+resources: {cpu: 500m, memory: 512Mi}
+persistent: true
+health: {path: /healthz}
+metrics: {port: 8080, path: /metrics}
+expose:
+  public: true
+  access: {mode: password, secret: hello-password}

@@ -22,7 +22,7 @@ pub const TOPICS: &[Topic] = &[
     },
     Topic {
         name: "service-spec",
-        aliases: &["service", "services"],
+        aliases: &["service", "services", "access", "expose"],
         summary: "Every field of a service spec, access modes and lifetimes.",
         body: SERVICE_SPEC,
     },
@@ -64,8 +64,8 @@ pub const TOPICS: &[Topic] = &[
     },
     Topic {
         name: "policy",
-        aliases: &["policies", "roles", "permissions"],
-        summary: "Roles, permissions and limits, and how overrides work.",
+        aliases: &["policies", "roles", "permissions", "settings", "limits"],
+        summary: "Roles, permissions and limits, how overrides work, and the platform settings.",
         body: POLICY,
     },
     Topic {
@@ -77,7 +77,7 @@ pub const TOPICS: &[Topic] = &[
     Topic {
         name: "dashboards",
         aliases: &["dashboard", "metrics", "charts"],
-        summary: "Dashboards, charts, metrics queries and exposing your own metrics.",
+        summary: "Exposing or pushing your own metrics, the labels Quark adds, queries and dashboards.",
         body: DASHBOARDS,
     },
     Topic {
@@ -135,9 +135,10 @@ JSON), or both: flags override the file. Maps (env, labels) merge; lists replace
   runtime                    --runtime       container (default) or native.
   node / pool                --node, --pool  Pin to a node or a pool.
   working_dir                --working-dir
-  volumes                    --volume NAME:/path[:SIZE]
+  volumes                    --volume NAME:/path[:SIZE][:ro]
                                              A named volume of yours; created on first use and
                                              kept after the job, so pipeline stages can share it.
+                                             In a file: {name, path, size, read_only}.
   labels                     --label K=V
   metrics                    --metrics-port, --metrics-path, --metrics-interval
                                              A Prometheus endpoint Quark scrapes.
@@ -180,11 +181,25 @@ A service is long-running HTTP behind Quark's gateway. Flags, a file (-f), or bo
   expose.public         --public     Also publish on a public hostname via a Cloudflare
                                      integration (needs public_services).
   expose.hostname       --hostname   A full hostname in an integration's zone.
-  expose.access         --access     quark (default): signed-in users you allow
-                                     (--allow-user); password: anyone with the password kept in
-                                     one of your secrets (--password-secret); open: anyone.
+  expose.access         --access     Who gets in; see below.
   health.path           --health-path  Ready when it answers 2xx or 3xx.
   metrics, volumes, node, pool, labels: as for jobs.
+
+Addresses: every service has a private URL on Quark's gateway, reachable wherever the gateway
+is. --public also publishes it on <name>-<you>.<domain> through a Cloudflare integration
+(quark integration list); it needs the public_services permission (quark whoami).
+
+Access (expose.access in a file):
+  quark      {mode: quark, users: [grace]}   The default. Signed-in Quark users: you, admins and
+                                             the users listed (--allow-user).
+  password   {mode: password, secret: NAME}  Anyone with the password, which lives in your
+                                             secret NAME and never in a spec or command line.
+                                             Set it first: quark secret set NAME --from-file F,
+                                             or give it on stdin to quark service expose
+                                             --password-stdin.
+  open       {mode: open}                    Anyone who can reach the URL. Needs the
+                                             public_services permission.
+Control pages take quark or password, never open.
 
 A running service is charged its rate for as long as its replicas hold their resources, so a
 temporary service with a ttl is the cheap way to demo something. `service stop` keeps the spec and
@@ -216,14 +231,29 @@ name, and dashboards and controls may point at the manifest's jobs and services 
       ttl: 4h
   dashboards:
     - name: sweep
-      targets: [{job: train}]
+      target: {job: train, pipeline: sweep}
+      charts:
+        - {title: Loss, query: 'loss{quark_id=\"$job\"}'}
   controls:
     - name: sweep
       jobs: [train]
       services: [board]
+      actions: [start, stop, restart, logs]
+      expose: {access: {mode: password, secret: sweep-password}}
+      ttl: 1d
 
-  --dry-run    Prints the plan: what would be created, each job's estimate and any violation.
-               Nothing is created. Exit 2 if the plan is not ok.
+Every job and service field is the same as in its own spec (quark explain job-spec,
+service-spec); a dashboard is a DashboardSpec (quark explain dashboards) and a control has
+name, title, jobs, services, actions (start, stop, restart, logs), expose and ttl. A volume
+mounted by several jobs pins them all to the node where it was created.
+
+  --dry-run    Prints the plan and creates nothing. Exit 2 if the plan is not ok. Its JSON:
+                 ok            false when anything would be refused
+                 jobs[], services[]   {name, estimate} per item, in manifest order
+                 max_cost      the most the jobs can cost together, in CU
+                 service_rate  CU per hour the services hold while they run
+                 violations    {field, code, message}, field like jobs[1].resources.cpu
+                 warnings      worth knowing; nothing is refused for them
   --replace    Applying a pipeline name again is refused while its earlier work is unfinished;
                --replace cancels that work first.
   --wait       Waits until every job finished (exit 1 if one failed).
@@ -246,15 +276,24 @@ A job reserves rate x max_runtime against your weekly and monthly limits when it
 gives back what it did not use when it ends. A job that would take you past a limit waits with
 reason quota. Weeks start Monday 00:00 UTC; months are calendar months in UTC.
 
-`quark estimate` (or submit --dry-run) answers before you submit:
-  can_run       no node could ever run it when false; see reasons
-  rate, max_cu  the rate and the most it can cost (rate x max_runtime)
-  start         now, after a queue position, or after a quota window opens
-  node          where it would run now
-  violations    policy problems that would refuse it (exit 3)
+`quark estimate` (or submit --dry-run) answers before you submit. Its JSON:
+  rate            CU per hour, all workers together
+  max_cost        the most it can cost: rate x max_runtime. Reserved when it starts.
+  max_runtime     the runtime it is held to, in seconds
+  schedulable     false: no node could ever run it as asked; change the spec
+  fits_now        true: it would start now
+  estimated_start when it should start, if that can be worked out
+  queue_ahead     jobs that would be ahead of it
+  week, month     your windows after reserving it: used, reserved, limit, remaining
+  within_limits   false: it would wait with reason quota
+  violations      what policy or the cluster refuses, {field, code, message} (exit 3)
+  warnings        why it would wait, and what the start estimate assumes
+  suggestions     how to start sooner or pay less: a shorter max_runtime that starts now,
+                  memory or CPU that costs nothing extra, a worker count that fits
+A service's estimate is of its ttl, or for a persistent one of the rest of the month.
 
-`quark estimate --compare cpu=8,memory=32Gi --compare workers=2` estimates other shapes
-side by side. `quark usage` shows your windows; `quark usage --by kind --from ...` a series.
+`quark estimate` with a job's flags (or -f) and `--compare cpu=8,memory=32Gi --compare workers=2`
+estimates other shapes side by side. `quark usage` shows your windows; `quark usage --by kind --from ...` a series.
 ";
 
 const QUEUE: &str = "\
@@ -272,7 +311,8 @@ States: queued -> starting -> running -> succeeded | failed | cancelled | timed_
   held               Held. `quark job release` it.
   behind             Jobs ahead need the same room and it may not jump them. Wait, or raise
                      its priority if your policy allows (quark job priority).
-  preempted          An urgent job displaced it; it is queued again and resumes from scratch.
+  preempted          An urgent job displaced it; it is queued again and starts over with
+                     QUARK_ATTEMPT one higher (resume from a checkpoint if it writes one).
   node_lost          Its node went away; it is queued again.
   unschedulable      No node can ever run it (too big, missing pool or GPU). Change the spec.
   exit_code          A worker exited non-zero. Read quark job logs; retry with quark job retry.
@@ -388,6 +428,19 @@ pools (null = every pool), cu_weekly, cu_monthly, registry_quota (null = unlimit
   quark user policy set grace --reset --dry-run  preview dropping every override
 
 A request beyond policy is refused with exit 3 and code policy_denied, listing each violation.
+
+PLATFORM SETTINGS (admins change them: quark settings set PATH=VALUE, --dry-run first)
+
+  cu.cpu_core, cu.memory_gib, cu.gpu   CU per core-hour, GiB-hour, GPU-hour (1, 0.5, 10)
+  cu.mode                              max (the largest of the three, default) or sum
+  queue.backfill                       let small jobs start early when that delays no one (true)
+  queue.preemption                     let urgent jobs stop preemptible ones (false)
+  defaults.job_max_runtime             a job's max_runtime when it names none (4h)
+  defaults.job_retries                 a job's retries when it names none (0)
+  defaults.service_ttl                 a temporary service's ttl when it names none (1h)
+  defaults.node_reserve                held back on nodes without their own ({cpu: 1, memory: 2Gi})
+  defaults.log_retention               how long finished jobs' logs are kept (30d)
+  roles.<admin|member|viewer>.<field>  each role's default policy, fields as above
 ";
 
 const IMAGES: &str = "\
@@ -413,22 +466,39 @@ docker buildx build --platform linux/amd64,linux/arm64.
 ";
 
 const DASHBOARDS: &str = "\
-DASHBOARDS AND METRICS
+METRICS AND DASHBOARDS
 
-Workloads expose Prometheus metrics with metrics.port/path in their spec (--metrics-port).
-Quark scrapes them and labels each series with the workload. Queries are confined to what you
-may see.
+A workload gets its metrics to Quark in one of two ways:
+  scrape  It serves the Prometheus text format; metrics.port (--metrics-port), metrics.path
+          (default /metrics) and metrics.interval (default 15s, 5s to 1h) in its spec.
+  push    It POSTs the text format to $QUARK_METRICS_URL with the header
+          Authorization: Bearer $QUARK_METRICS_TOKEN. Quark sets both in every workload. Send
+          every series in each push: a series not pushed for 5 minutes is dropped. At most
+          1 MiB and 5000 series per push.
 
-  quark metrics query 'rate(steps_total[5m])' --since 1h
+Quark adds quark_owner, quark_kind (job or service), quark_id, quark_name and quark_pipeline
+to every series, replacing any a workload sends. Select your workload by these:
+  train_loss{quark_id=\"j-4kz7n2qf8m\"}     train_loss{quark_pipeline=\"nightly\"}
+Your queries only see your own series. The platform adds, per pod,
+rate(pod_cpu_usage_seconds_total[5m]) and pod_memory_working_set_bytes, and per owner
+quark_owner_cu_rate (CU per hour held now).
+
+  quark metrics query 'train_loss{quark_name=\"train\"}' --since 1h
+
+A dashboard is a name, a title, a target and charts. The target is {job, service, pipeline}
+(ids, or names in a manifest); $job, $service and $pipeline in queries become the target's
+id or pipeline name. A chart is title, query, kind (timeseries, the default, stat, gauge,
+bar or table), unit (a Grafana unit: short, percentunit, bytes, s, reqps), legend (like
+{{quark_name}}) and width (columns out of 24, default 12). At most 48 charts.
+
   quark dashboard create --name train --job train \\
-      --chart 'title=Loss;query=loss{job=\"train\"};kind=line'
-  quark dashboard url train --embed
+      --chart 'title=Loss;query=train_loss{quark_id=\"$job\"}' \\
+      --chart 'title=Accuracy;query=train_accuracy{quark_id=\"$job\"};kind=stat;unit=percentunit'
+  quark dashboard create --name train --job train      # without --chart: the default charts
+  quark dashboard url train                            # the link to send
+  quark dashboard get train -o yaml > train.yaml       # edit, then dashboard update -f
 
-A chart is title=...;query=...;kind (line, area, bar, stat);unit;legend;width (1-12).
-`quark dashboard get <name> -o yaml` gives a spec to edit and apply again.
-
-Controls are small pages to start, stop and watch jobs and services, for people without the
-command: quark control create --name demo --service demo --public.
+In a manifest, dashboards: [{name, title, target, charts}] (quark explain manifest).
 ";
 
 const WORKFLOWS: &str = "\

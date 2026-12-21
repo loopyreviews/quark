@@ -62,8 +62,9 @@ pub fn decode<T: serde::de::DeserializeOwned>(v: Value, what: &str) -> Result<T>
     })
 }
 
-/// Reads a secret value from stdin. Refuses a terminal unless a person may type it, and never
-/// echoes it back.
+/// Reads a secret value from stdin. Refuses a terminal unless a person may type it; typed at a
+/// terminal the input is not hidden (the prompt says so), so prefer a pipe or a file. The value is
+/// never printed back.
 pub fn read_secret_stdin(out: &Output, what: &str, keep_newline: bool) -> Result<String> {
     if out.stdin_tty {
         if !out.stderr_tty {

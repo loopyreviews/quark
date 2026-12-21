@@ -398,19 +398,19 @@ Options:
           - name:  Ids (or names) only, one per line
 
       --server <URL>
-          
+          The new server's address
 
       --json
           Shorthand for --output json
 
       --name <CONTEXT>
-          
+          Save under this context name. Default: "default"
 
       --context <NAME>
           Use this context (a server and its credentials) instead of the current one
 
       --username <USERNAME>
-          
+          The admin's username
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -419,10 +419,10 @@ Options:
           is attribution only and grants nothing.
 
       --email <EMAIL>
-          
+          The admin's email address
 
       --display-name <DISPLAY_NAME>
-          
+          The admin's name as people see it
 
       --no-color
           No colour, even on a terminal. NO_COLOR does the same
@@ -614,7 +614,7 @@ Usage: quark token create [OPTIONS] --name <NAME>
 
 Options:
       --name <NAME>
-          
+          What to call the token, shown in lists and the audit log
 
   -o, --output <FORMAT>
           Output format: table, json, yaml or name (ids, one per line).
@@ -896,7 +896,7 @@ Options:
           - name:  Ids (or names) only, one per line
 
       --server <URL>
-          
+          The server's address, like https://quark.example.com
 
       --json
           Shorthand for --output json
@@ -1247,13 +1247,13 @@ Options:
           Shorthand for --output json
 
       --name <NAME>
-          
+          Only jobs with this name
 
       --context <NAME>
           Use this context (a server and its credentials) instead of the current one
 
       --pipeline <PIPELINE>
-          
+          Only jobs of this pipeline
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -1552,7 +1552,7 @@ Options:
           Use this context (a server and its credentials) instead of the current one
 
       --timeout <DURATION>
-          
+          With --wait: give up after this long (exit 9)
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -1934,13 +1934,13 @@ Options:
           Shorthand for --output json
 
       --name <NAME>
-          
+          Only jobs with this name
 
       --context <NAME>
           Use this context (a server and its credentials) instead of the current one
 
       --pipeline <PIPELINE>
-          
+          Only jobs of this pipeline
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -2289,7 +2289,7 @@ Options:
           Use this context (a server and its credentials) instead of the current one
 
       --image <IMAGE>
-          
+          The image: ada/demo:1 is in Quark's registry; ghcr.io/org/app:1 is pulled from there
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -2345,49 +2345,50 @@ Options:
           A path that answers 2xx when a replica is ready, like /healthz
 
       --env <KEY=VALUE>
-          
+          An environment variable, KEY=VALUE. Repeat for several. Not for secrets: use --secret
 
       --env-file <PATH>
-          
+          Read KEY=VALUE lines from a file (# comments allowed)
 
       --secret <NAME[:ENV]>
-          
+          One of your secrets as an environment variable: NAME, or NAME:ENV_VAR
 
       --volume <NAME:PATH[:SIZE][:ro]>
-          
+          Mount a volume: NAME:/path, with :SIZE to create it at that size and :ro for read-only
 
       --label <KEY=VALUE>
-          
+          A label, KEY=VALUE. Repeat for several
 
       --metrics-port <PORT>
-          
+          Quark scrapes Prometheus metrics from this port
 
       --metrics-path <PATH>
-          
+          The metrics path. Default /metrics
 
       --metrics-interval <DURATION>
-          
+          Time between scrapes. Default 15s
 
       --node <NODE>
-          
+          Run only on this node
 
       --pool <POOL>
-          
+          Run only on nodes of this pool
 
       --pipeline <PIPELINE>
-          
+          Group it under this pipeline name
 
       --arg <ARG>
-          
+          An argument for the image's entrypoint (replaces its default arguments). Repeat for
+          several
 
       --dry-run
-          
+          Validate and estimate only; create nothing
 
       --wait
           Wait until it is running
 
       --timeout <DURATION>
-          
+          With --wait: give up after this long (exit 9)
 
       --idempotency-key <KEY>
           Make a retried command safe: the server answers a repeat with what the first one did.
@@ -2436,13 +2437,13 @@ Options:
           Shorthand for --output json
 
       --pipeline <PIPELINE>
-          
+          Only services of this pipeline
 
       --context <NAME>
           Use this context (a server and its credentials) instead of the current one
 
       --user <USER>
-          
+          Another user's services (admins)
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -2451,7 +2452,7 @@ Options:
           is attribution only and grants nothing.
 
       --all
-          
+          Everyone's services
 
       --limit <N>
           Return at most this many items. 0 means all.
@@ -2540,7 +2541,7 @@ Arguments:
 
 Options:
   -f, --follow
-          
+          Keep streaming until interrupted
 
   -o, --output <FORMAT>
           Output format: table, json, yaml or name (ids, one per line).
@@ -2558,13 +2559,13 @@ Options:
           Shorthand for --output json
 
       --tail <N>
-          
+          Only the last N lines
 
       --context <NAME>
           Use this context (a server and its credentials) instead of the current one
 
       --since <DURATION>
-          
+          Only lines from this long ago, like 15m
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -2579,7 +2580,7 @@ Options:
           No colour, even on a terminal. NO_COLOR does the same
 
       --timestamps
-          
+          Prefix each line with its time
 
   -h, --help
           Print help (see a summary with '-h')
@@ -2654,7 +2655,7 @@ Arguments:
 
 Options:
       --image <IMAGE>
-          
+          A new image; rolls the replicas
 
   -o, --output <FORMAT>
           Output format: table, json, yaml or name (ids, one per line).
@@ -2672,13 +2673,13 @@ Options:
           Shorthand for --output json
 
       --replicas <N>
-          
+          Replicas
 
       --context <NAME>
           Use this context (a server and its credentials) instead of the current one
 
       --cpu <CPU>
-          
+          CPU per replica
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -2687,19 +2688,19 @@ Options:
           is attribution only and grants nothing.
 
       --memory <SIZE>
-          
+          Memory per replica
 
       --gpu <N>
-          
+          GPUs per replica
 
       --no-color
           No colour, even on a terminal. NO_COLOR does the same
 
       --env <KEY=VALUE>
-          
+          Add or change an environment variable, KEY=VALUE. Repeat for several
 
       --unset-env <KEY>
-          
+          Remove an environment variable. Repeat for several
 
       --extend <DURATION>
           Push the expiry this far from now
@@ -2711,7 +2712,7 @@ Options:
           Make it temporary again
 
       --dry-run
-          
+          Show the change and its estimate without making it
 
   -h, --help
           Print help (see a summary with '-h')
@@ -3017,9 +3018,11 @@ Options:
           Use this context (a server and its credentials) instead of the current one
 
       --hostname <HOSTNAME>
-          
+          The public hostname to use instead of <name>-<you>.<domain>
 
       --access <ACCESS>
+          Who may open it: quark, password or open
+
           Possible values:
           - quark:    Signed-in Quark users: the owner, admins and --allow-user names
           - password: Anyone with the password kept in one of your secrets
@@ -3032,19 +3035,19 @@ Options:
           is attribution only and grants nothing.
 
       --allow-user <USERNAME>
-          
+          With --access quark: another user who may open it. Repeat for several
 
       --no-color
           No colour, even on a terminal. NO_COLOR does the same
 
       --password-secret <SECRET>
-          
+          With --access password: the secret that holds the password
 
       --password-stdin
           Read the password from stdin and store it in a secret
 
       --dry-run
-          
+          Show the change without making it
 
   -h, --help
           Print help (see a summary with '-h')
@@ -3249,7 +3252,7 @@ Options:
           - name:  Ids (or names) only, one per line
 
       --dry-run
-          
+          Validate and print the plan; create nothing
 
       --json
           Shorthand for --output json
@@ -3258,7 +3261,7 @@ Options:
           Use this context (a server and its credentials) instead of the current one
 
       --replace
-          
+          First cancel and remove what an earlier apply of this pipeline left unfinished
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -3267,13 +3270,13 @@ Options:
           is attribution only and grants nothing.
 
       --wait
-          
+          Wait for the pipeline to finish; exit 1 if it fails
 
       --no-color
           No colour, even on a terminal. NO_COLOR does the same
 
       --timeout <DURATION>
-          
+          With --wait: give up after this long (exit 9)
 
       --idempotency-key <KEY>
           Make a retried command safe: the server answers a repeat with what the first one did.
@@ -3980,7 +3983,7 @@ Arguments:
 
 Options:
       --keep-last <N>
-          
+          Keep the N most recently pushed tags
 
   -o, --output <FORMAT>
           Output format: table, json, yaml or name (ids, one per line).
@@ -3998,13 +4001,13 @@ Options:
           Shorthand for --output json
 
       --keep-within <DURATION>
-          
+          Keep tags pushed or pulled within this long, like 14d
 
       --context <NAME>
           Use this context (a server and its credentials) instead of the current one
 
       --keep-tag <PATTERN>
-          
+          Always keep tags matching this pattern (`*` matches anything). Repeat for several
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -4013,7 +4016,7 @@ Options:
           is attribution only and grants nothing.
 
       --untagged-after <DURATION>
-          
+          Remove images no tag points to after this long. Default 24h
 
       --clear
           Remove the repository's own rule; the platform default applies
@@ -4231,7 +4234,7 @@ Usage: quark secret [OPTIONS] <COMMAND>
 Commands:
   set     Set a secret's value, creating it if needed
   list    List secrets (names only) and what uses them [alias: ls]
-  delete  Confirmation of a destructive command [alias: rm]
+  delete  Delete a secret. [alias: rm]
   help    Print this message or the help of the given subcommand(s)
 
 Options:
@@ -4383,7 +4386,7 @@ Examples:
   quark secret list --json
 
 ===== quark secret delete --help
-Confirmation of a destructive command
+Delete a secret.
 
 Workloads that name it in their spec fail to start until it exists again.
 
@@ -4591,7 +4594,7 @@ Commands:
   list    List dashboards. [alias: ls]
   get     Show a dashboard's spec and addresses.
   update  Replace a dashboard's spec from a file
-  delete  Confirmation of a destructive command [alias: rm]
+  delete  Delete a dashboard. [alias: rm]
   url     Print the dashboard's address
   help    Print this message or the help of the given subcommand(s)
 
@@ -4667,13 +4670,13 @@ Options:
           Shorthand for --output json
 
       --name <NAME>
-          
+          Unique among your dashboards
 
       --context <NAME>
           Use this context (a server and its credentials) instead of the current one
 
       --title <TITLE>
-          
+          The heading people see. Default: the name
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -4712,7 +4715,8 @@ Options:
 
 Examples:
   quark dashboard create --name train --job train
-  quark dashboard create --name loss --job train --chart 'title=Loss;query=loss;kind=line'
+  quark dashboard create --name loss --job train --chart
+  'title=Loss;query=train_loss{quark_id="$job"}'
   quark dashboard create -f dashboard.yaml
 
 ===== quark dashboard list --help
@@ -4821,7 +4825,7 @@ Arguments:
 
 Options:
   -f, --file <FILE>
-          
+          The whole DashboardSpec in YAML or JSON; `-` reads stdin. It replaces the current one
 
   -o, --output <FORMAT>
           Output format: table, json, yaml or name (ids, one per line).
@@ -4860,7 +4864,7 @@ Examples:
   quark dashboard update train -f train.yaml
 
 ===== quark dashboard delete --help
-Confirmation of a destructive command
+Delete a dashboard.
 
 Removes the dashboard. The metrics it charted are kept.
 
@@ -5071,8 +5075,8 @@ Options:
 
 Examples:
   quark metrics query 'rate(steps_total[5m])' --since 2h
-  quark metrics query 'quark_job_cpu_cores{job="train"}' --start 2026-01-05T09:00:00Z --end
-  2026-01-05T12:00:00Z --json
+  quark metrics query 'pod_memory_working_set_bytes{quark_name="train"}' --start
+  2026-01-05T09:00:00Z --end 2026-01-05T12:00:00Z --json
 
 ===== quark control --help
 Create control pages: buttons that start, stop or restart chosen jobs and services.
@@ -5086,7 +5090,7 @@ Commands:
   create  Create a control page from flags or a file
   list    List control pages. [alias: ls]
   get     Show a control page.
-  delete  Confirmation of a destructive command [alias: rm]
+  delete  Delete a control page. [alias: rm]
   url     Print the control page's URLs
   help    Print this message or the help of the given subcommand(s)
 
@@ -5160,13 +5164,13 @@ Options:
           Shorthand for --output json
 
       --name <NAME>
-          
+          Unique among your control pages
 
       --context <NAME>
           Use this context (a server and its credentials) instead of the current one
 
       --title <TITLE>
-          
+          The heading people see. Default: the name
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -5194,16 +5198,16 @@ Options:
           [possible values: quark, password]
 
       --allow-user <USERNAME>
-          
+          With --access quark: another user who may use it. Repeat for several
 
       --password-secret <SECRET>
-          
+          With --access password: the secret that holds the password
 
       --public
-          
+          Also publish it on a public hostname through a Cloudflare integration
 
       --hostname <HOSTNAME>
-          
+          The public hostname to use instead of the default
 
       --ttl <DURATION>
           Remove the page after this long
@@ -5320,7 +5324,7 @@ Examples:
   quark control get demo -o yaml
 
 ===== quark control delete --help
-Confirmation of a destructive command
+Delete a control page.
 
 Removes the page. The jobs and services it controlled are not touched.
 
@@ -5722,7 +5726,7 @@ Usage: quark integration cloudflare add [OPTIONS] --name <NAME> --account-id <AC
 
 Options:
       --name <NAME>
-          
+          What to call the integration
 
   -o, --output <FORMAT>
           Output format: table, json, yaml or name (ids, one per line).
@@ -5737,7 +5741,7 @@ Options:
           - name:  Ids (or names) only, one per line
 
       --account-id <ACCOUNT_ID>
-          
+          The Cloudflare account id (on the account's overview page)
 
       --json
           Shorthand for --output json
@@ -5746,7 +5750,7 @@ Options:
           Use this context (a server and its credentials) instead of the current one
 
       --zone <ZONE>
-          
+          The zone (domain) its DNS records go in, like example.com
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -5764,10 +5768,10 @@ Options:
           For every user (admins). Default: your own
 
       --token-file <PATH>
-          
+          A file holding the API token. Without it or --token-env the token is read from stdin
 
       --token-env <VAR>
-          
+          An environment variable holding the API token
 
       --idempotency-key <KEY>
           Make a retried command safe: the server answers a repeat with what the first one did.
@@ -5961,7 +5965,7 @@ Options:
           - name:  Ids (or names) only, one per line
 
       --pool <POOL>
-          
+          Put it in this pool. Policies can limit who uses a pool
 
       --json
           Shorthand for --output json
@@ -5984,13 +5988,13 @@ Options:
           is attribution only and grants nothing.
 
       --reserve-memory <SIZE>
-          
+          Memory held back from Quark on this node
 
       --no-color
           No colour, even on a terminal. NO_COLOR does the same
 
       --reserve-gpu <N>
-          
+          GPUs held back from Quark on this node
 
   -h, --help
           Print help (see a summary with '-h')
@@ -6126,7 +6130,7 @@ Manage users and their policies (admins)
 Usage: quark user [OPTIONS] <COMMAND>
 
 Commands:
-  list       Paging of list commands [alias: ls]
+  list       List users. [alias: ls]
   create     Create a user. Without a password the answer carries an invite link valid for 7 days
   get        Show a user, their policy and overrides.
   update     Change a user's email, display name or role.
@@ -6181,7 +6185,7 @@ Examples:
 Policy fields: quark explain policy
 
 ===== quark user list --help
-Paging of list commands
+List users.
 
 Each user with role, status, and when they were created and last seen.
 
@@ -6249,7 +6253,7 @@ Arguments:
 
 Options:
       --email <EMAIL>
-          
+          Their email address
 
   -o, --output <FORMAT>
           Output format: table, json, yaml or name (ids, one per line).
@@ -6264,7 +6268,7 @@ Options:
           - name:  Ids (or names) only, one per line
 
       --display-name <DISPLAY_NAME>
-          
+          Their name as people see it
 
       --json
           Shorthand for --output json
@@ -6365,7 +6369,7 @@ Arguments:
 
 Options:
       --email <EMAIL>
-          
+          A new email address
 
   -o, --output <FORMAT>
           Output format: table, json, yaml or name (ids, one per line).
@@ -6380,7 +6384,7 @@ Options:
           - name:  Ids (or names) only, one per line
 
       --display-name <DISPLAY_NAME>
-          
+          A new display name
 
       --json
           Shorthand for --output json
@@ -6389,7 +6393,7 @@ Options:
           Use this context (a server and its credentials) instead of the current one
 
       --role <ROLE>
-          
+          admin, member or viewer
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -6798,7 +6802,7 @@ Options:
           Use this context (a server and its credentials) instead of the current one
 
       --max-priority <PRIORITY>
-          
+          The highest priority they may use: low, normal, high or urgent
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -6807,37 +6811,37 @@ Options:
           is attribution only and grants nothing.
 
       --max-cpu <CPU>
-          
+          CPU per worker or replica
 
       --max-memory <SIZE>
-          
+          Memory per worker or replica
 
       --no-color
           No colour, even on a terminal. NO_COLOR does the same
 
       --max-gpu <N>
-          
+          GPUs per worker or replica
 
       --max-workers <N>
-          
+          Workers per job
 
       --max-replicas <N>
-          
+          Replicas per service
 
       --max-runtime <DURATION>
-          
+          A job's longest max_runtime
 
       --max-temporary-ttl <DURATION>
-          
+          A temporary service's longest ttl
 
       --max-running-jobs <N>
-          
+          Jobs running at once
 
       --max-queued-jobs <N>
-          
+          Jobs waiting in the queue at once
 
       --max-services <N>
-          
+          Services at once
 
       --pools <POOLS>
           Node pools their work may use, comma-separated
@@ -7008,7 +7012,7 @@ Options:
           - name:  Ids (or names) only, one per line
 
       --dry-run
-          
+          Show the result without saving it
 
       --json
           Shorthand for --output json
@@ -7091,7 +7095,7 @@ Usage: quark audit [OPTIONS]
 
 Options:
       --actor <ACTOR>
-          
+          Only what this user did (`system` for the platform itself)
 
   -o, --output <FORMAT>
           Output format: table, json, yaml or name (ids, one per line).
@@ -7106,7 +7110,7 @@ Options:
           - name:  Ids (or names) only, one per line
 
       --action <ACTION>
-          
+          Only this action, like job.submit or user.policy
 
       --json
           Shorthand for --output json
@@ -7115,7 +7119,7 @@ Options:
           Use this context (a server and its credentials) instead of the current one
 
       --target <TARGET>
-          
+          Only what was done to this, like j-4kz7n2qf8m or a username
 
       --agent <NAME>
           Name the coding agent running this command, for the audit log. Detected when left out.
@@ -7124,13 +7128,13 @@ Options:
           is attribution only and grants nothing.
 
       --since <TIME>
-          
+          From this time, RFC 3339 like 2026-01-01T00:00:00Z
 
       --no-color
           No colour, even on a terminal. NO_COLOR does the same
 
       --until <TIME>
-          
+          Up to this time, RFC 3339
 
       --limit <N>
           Return at most this many items. 0 means all.
