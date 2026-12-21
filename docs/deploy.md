@@ -86,10 +86,13 @@ custom DNS suffix. `QUARK_STORAGE_CLASS` controls workload volumes separately.
 The default `in-cluster` mode projects a rotating service-account token. For `kubeconfig`
 mode set `kubeconfigSecret`, `QUARK_KUBECONFIG` (for example `/etc/quark/kube/config`)
 and `QUARK_KUBE_CONTEXT`. Use `fake` only for development. Prometheus discovers nodes
-in the hosting cluster. The chart sets loopback URLs for enabled sidecars. Override
-`QUARK_PROMETHEUS_URL` or `QUARK_GRAFANA_URL` when providing your own service. Keep
-Grafana isolated because it trusts Quark's identity header. Never publish ports 3000
-or 9090. Grafana's browser path is `/grafana/`.
+in the hosting cluster. The chart sets loopback URLs for enabled sidecars, in both
+directions: the sidecars reach the server over the pod's loopback as well. Override
+`QUARK_PROMETHEUS_URL` or `QUARK_GRAFANA_URL` when providing your own service. A
+Grafana of your own queries the server at `QUARK_API_INTERNAL_URL`, or at
+`QUARK_GRAFANA_DATASOURCE_URL` when that is set. Keep Grafana isolated because it
+trusts Quark's identity header. Never publish ports 3000 or 9090. Grafana's browser
+path is `/grafana/`.
 
 ## No ingress or existing registry
 

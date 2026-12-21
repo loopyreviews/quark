@@ -142,8 +142,11 @@ pub(super) async fn proxy(State(s): State<AppState>, req: Request) -> ApiResult<
 
 async fn sync(s: &AppState, g: &Grafana) -> anyhow::Result<()> {
     g.health().await?;
-    g.ensure_datasource(s.config.api_internal_url.as_str(), &metrics::secret(s))
-        .await?;
+    g.ensure_datasource(
+        s.config.grafana_datasource_url().as_str(),
+        &metrics::secret(s),
+    )
+    .await?;
     let mut stale: HashSet<_> = g.managed().await?.into_iter().collect();
     let mut platform = false;
     for u in s.store.active_users().await? {

@@ -148,7 +148,9 @@ async fn binary_and_sidecars() {
             .env("QUARK_SETUP_TOKEN", &setup)
             .env("QUARK_LISTEN", format!("0.0.0.0:{port}"))
             .env("QUARK_BASE_URL", &api.base)
-            .env("QUARK_API_INTERNAL_URL", format!("http://{address}"))
+            // Grafana's own way back to the server, which the chart points at the pod's loopback.
+            // The way workloads take keeps its default, an address that leads nowhere from here.
+            .env("QUARK_GRAFANA_DATASOURCE_URL", format!("http://{address}"))
             .env("QUARK_PROMETHEUS_URL", &prom)
             .env("QUARK_GRAFANA_URL", &grafana)
             .env("QUARK_METRICS_TOKEN", &token)

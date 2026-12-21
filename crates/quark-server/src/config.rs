@@ -110,6 +110,9 @@ pub struct Args {
     pub prometheus_url: Option<String>,
     #[arg(long, env = "QUARK_GRAFANA_URL")]
     pub grafana_url: Option<String>,
+    /// How Grafana reaches this API for its data source. `QUARK_API_INTERNAL_URL` when not set.
+    #[arg(long, env = "QUARK_GRAFANA_DATASOURCE_URL")]
+    pub grafana_datasource_url: Option<String>,
     /// The bearer token Prometheus presents. Generated when not set.
     #[arg(long, env = "QUARK_METRICS_TOKEN", hide_env_values = true)]
     pub metrics_token: Option<String>,
@@ -325,6 +328,8 @@ impl std::fmt::Display for Cidr {
 pub struct MetricsConfig {
     pub prometheus_url: Option<Url>,
     pub grafana_url: Option<Url>,
+    /// How Grafana reaches this API. `None` means the way workloads do.
+    pub grafana_datasource_url: Option<Url>,
     /// `None` means the server generates one.
     pub token: Option<Secret>,
 }
@@ -558,6 +563,9 @@ impl Config {
                 grafana_url: nonempty(a.grafana_url)
                     .map(|u| http_url("QUARK_GRAFANA_URL", &u))
                     .transpose()?,
+                grafana_datasource_url: nonempty(a.grafana_datasource_url)
+                    .map(|u| http_url("QUARK_GRAFANA_DATASOURCE_URL", &u))
+                    .transpose()?,
                 token: metrics_token,
             },
         })
@@ -586,6 +594,15 @@ impl Config {
     /// `base_url` with `path` appended, for links people open.
     pub fn link(&self, path: &str) -> String {
         format!("{}{}", self.base_url.as_str().trim_end_matches('/'), path)
+    }
+
+    /// Where Grafana reaches this API for its data source. A Grafana beside the server reaches
+    /// it over loopback: a pod's own Service address does not lead back to it on every cluster.
+    pub fn grafana_datasource_url(&self) -> &Url {
+        self.metrics
+            .grafana_datasource_url
+            .as_ref()
+            .unwrap_or(&self.api_internal_url)
     }
 }
 
@@ -802,6 +819,7 @@ mod tests {
         assert_eq!(c.gateway.private_url, None);
         assert_eq!(c.gateway.cloudflared_image, DEFAULT_CLOUDFLARED_IMAGE);
         assert_eq!(c.metrics.prometheus_url, None);
+        assert_eq!(c.grafana_datasource_url(), &c.api_internal_url);
         assert!(
             !format!("{c:?}").contains(KEY),
             "debug output hides the key"
@@ -827,6 +845,8 @@ mod tests {
             "https://{label}.apps.example.com",
             "--prometheus-url",
             "http://127.0.0.1:9090",
+            "--grafana-datasource-url",
+            "http://127.0.0.1:8080",
             "--log-format",
             "json",
         ])
@@ -847,6 +867,11 @@ mod tests {
             Some("https://{label}.apps.example.com")
         );
         assert_eq!(c.log_format, LogFormat::Json);
+        assert_eq!(
+            c.grafana_datasource_url().as_str(),
+            "http://127.0.0.1:8080/"
+        );
+        assert_ne!(c.grafana_datasource_url(), &c.api_internal_url);
     }
 
     fn variable_of(extra: &[&str]) -> &'static str {
@@ -903,6 +928,10 @@ mod tests {
         assert_eq!(
             variable_of(&["--prometheus-url", "localhost:9090"]),
             "QUARK_PROMETHEUS_URL"
+        );
+        assert_eq!(
+            variable_of(&["--grafana-datasource-url", "127.0.0.1:8080"]),
+            "QUARK_GRAFANA_DATASOURCE_URL"
         );
         assert_eq!(
             variable_of(&["--setup-token", "short"]),

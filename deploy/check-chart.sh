@@ -42,6 +42,19 @@ if [ "$(grep -c 'nodePort: 31' <<<"$ports")" != 100 ] \
   echo "Port mode must expose every port of the range and set QUARK_GATEWAY_PORTS." >&2
   exit 1
 fi
+# The Grafana sidecar is told to reach the server over the pod's loopback, on the port the server
+# listens on: a pod's own Service address does not lead back to it on every cluster. A Grafana
+# elsewhere is left to reach the server as workloads do.
+function grafana_source() {
+  render_quark_chart "$@" | grep -A1 'name: QUARK_GRAFANA_DATASOURCE_URL' | tail -n 1 || true
+}
+if ! grafana_source | grep -q '"http://127.0.0.1:8080"' \
+  || ! grafana_source --set config.QUARK_LISTEN=0.0.0.0:9000 | grep -q '"http://127.0.0.1:9000"' \
+  || [ -n "$(grafana_source --set grafana.enabled=false)" ] \
+  || [ -n "$(grafana_source --set config.QUARK_GRAFANA_URL=http://grafana.example.com:3000)" ]; then
+  echo "The Grafana sidecar, and only the sidecar, must reach the server over loopback." >&2
+  exit 1
+fi
 # Offline upgrades cannot look up the original key and must fail closed.
 reject_quark_values --is-upgrade
 # Quark writes services and secrets with server-side apply. Without the create verb the first

@@ -96,7 +96,8 @@
           "type": "string"
         },
         "QUARK_PROMETHEUS_URL": {"type": "string"},
-        "QUARK_GRAFANA_URL": {"type": "string"}
+        "QUARK_GRAFANA_URL": {"type": "string"},
+        "QUARK_GRAFANA_DATASOURCE_URL": {"type": "string"}
       }
     },
     "nodePort": {

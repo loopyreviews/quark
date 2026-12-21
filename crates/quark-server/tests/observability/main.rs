@@ -359,11 +359,23 @@ async fn definitions_and_manifests() {
     status(u.post("/api/v1/apply").json(&manifest), 403).await;
 }
 
-async fn fixture(req: axum::extract::Request) -> axum::Json<Value> {
+/// The data source addresses the stand-in Grafana was given, oldest first.
+type Sources = Arc<std::sync::Mutex<Vec<String>>>;
+
+async fn fixture(sources: Sources, req: axum::extract::Request) -> axum::Json<Value> {
     let h = req.headers();
     let name = h.get("x-webauth-user").and_then(|v| v.to_str().ok());
     let v = match req.uri().path() {
         "/grafana/api/health" => json!({"database":"ok"}),
+        "/grafana/api/datasources/uid/quark-prometheus" if req.method() == Method::PUT => {
+            let body = axum::body::to_bytes(req.into_body(), 1048576)
+                .await
+                .unwrap();
+            let body: Value = serde_json::from_slice(&body).unwrap();
+            let url = body["url"].as_str().unwrap().to_owned();
+            sources.lock().unwrap().push(url);
+            json!({})
+        }
         "/grafana/api/search" => json!([]),
         "/grafana/api/user" => json!({"login":name,"id":2}),
         "/grafana/check" => {
@@ -385,14 +397,18 @@ async fn fixture(req: axum::extract::Request) -> axum::Json<Value> {
 async fn both_proxy_boundaries() {
     let socket = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", socket.local_addr().unwrap());
+    let sources = Sources::default();
+    let seen = sources.clone();
     let fixture = tokio::spawn(async move {
-        axum::serve(socket, axum::Router::new().fallback(fixture))
-            .await
-            .unwrap()
+        let grafana = axum::Router::new().fallback(move |req| fixture(seen.clone(), req));
+        axum::serve(socket, grafana).await.unwrap()
     });
+    // A Grafana beside the server is told to come back over loopback, not the way workloads do.
+    let loopback = "http://127.0.0.1:8080";
     let t = Test::new(|c| {
         c.metrics.prometheus_url = Some(url.parse().unwrap());
         c.metrics.grafana_url = Some(url.parse().unwrap());
+        c.metrics.grafana_datasource_url = Some(loopback.parse().unwrap());
     })
     .await;
     let a = t.api.setup(&t.setup).await;
@@ -409,6 +425,14 @@ async fn both_proxy_boundaries() {
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+    assert_ne!(
+        t.state.config.api_internal_url.as_str(),
+        format!("{loopback}/")
+    );
+    assert_eq!(
+        sources.lock().unwrap().first().map(String::as_str),
+        Some(format!("{loopback}/internal/prom").as_str())
+    );
     let path = "/grafana/check";
     let token = value(
         a.post("/api/v1/tokens")

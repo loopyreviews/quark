@@ -11,6 +11,10 @@
 {{- $_ := set $env "QUARK_PROMETHEUS_URL" (default "http://127.0.0.1:9090" $env.QUARK_PROMETHEUS_URL) -}}
 {{- end -}}
 {{- if .Values.grafana.enabled -}}
+{{- /* The sidecar reaches the server over the pod's loopback: a pod's own Service address does not lead back to it on every cluster. */ -}}
+{{- if not $env.QUARK_GRAFANA_URL -}}
+{{- $_ := set $env "QUARK_GRAFANA_DATASOURCE_URL" (default (printf "http://127.0.0.1:%s" (include "quark.port" $env.QUARK_LISTEN)) $env.QUARK_GRAFANA_DATASOURCE_URL) -}}
+{{- end -}}
 {{- $_ := set $env "QUARK_GRAFANA_URL" (default "http://127.0.0.1:3000" $env.QUARK_GRAFANA_URL) -}}
 {{- end -}}
 {{- if and (eq $env.QUARK_CLUSTER "kubeconfig") (not (and .Values.kubeconfigSecret $env.QUARK_KUBECONFIG $env.QUARK_KUBE_CONTEXT)) -}}

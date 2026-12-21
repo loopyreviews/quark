@@ -51,6 +51,7 @@ config:
   QUARK_TRUSTED_PROXIES: "" # Comma-separated CIDRs whose forwarding headers count
   QUARK_PROMETHEUS_URL: "" # Local sidecar when enabled
   QUARK_GRAFANA_URL: "" # Local sidecar when enabled
+  QUARK_GRAFANA_DATASOURCE_URL: "" # The server over loopback for the sidecar
 
 nodePort:
   enabled: false

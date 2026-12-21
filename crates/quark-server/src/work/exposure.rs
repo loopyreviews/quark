@@ -54,7 +54,7 @@ pub fn own_hostnames(state: &AppState) -> Vec<String> {
 /// [`own_hostnames`] from the settings alone.
 pub fn own_hostnames_of(c: &crate::config::Config) -> Vec<String> {
     let mut out = Vec::new();
-    for url in [&c.base_url, &c.api_internal_url] {
+    for url in [&c.base_url, &c.api_internal_url, c.grafana_datasource_url()] {
         if let Some(h) = url.host_str() {
             out.push(h.to_ascii_lowercase());
         }
