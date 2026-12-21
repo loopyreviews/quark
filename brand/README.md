@@ -1,8 +1,8 @@
 # Quark brand
 
 Quark's name is set in a joined script, and its mark is a four-pointed star with rounded
-points. The star stands on its own, never on a tile: white on a dark ground such as the
-product's night colour, `#10120f`, and in the product's ink, `#181d16`, on a light one.
+points. Both take the colour of the text around them, with nothing around them: white on the
+product's night colour, `#10120f`, and the product's ink, `#181d16`, on a light ground.
 Nothing in the brand is coloured.
 
 | File | What it is |
@@ -10,7 +10,7 @@ Nothing in the brand is coloured.
 | `quark-wordmark.svg` | The word `quark` in Macintosh Skeletal Filled, as one merged outline. |
 | `quark-mark.svg` | The star on a 24 × 24 box, its points touching the edges. Use it from 24 px up. |
 | `quark-mark-small.svg` | The star cut for small sizes, on a 16 × 16 box: a fuller body and rounder points. Use it below 24 px. |
-| `quark-icon.svg` | The white star on a rounded night tile: the app icon, only where a platform asks for a square icon. Never the mark on a page. |
+| `quark-icon.svg` | The white star on a rounded night tile: the app icon, for a place that needs a square of its own. Never the mark on a page. |
 | `quark-lockup.svg` | The star and the wordmark side by side: the main logo. |
 | `favicon.svg` | The small cut of the star on its own, for 16 to 32 px: ink in a light theme, white in a dark one. |
 | `apple-touch-icon.png` | 180 px: the white star on the night colour. The system rounds the corners. |
@@ -19,8 +19,8 @@ Nothing in the brand is coloured.
 | `tools/mark.py` | Generates the star, the icon and the favicon from two numbers. |
 | `tools/lockup.py` | Composes the lockup, touch icon and preview image from the wordmark and the star. |
 
-The star, the small cut, the lockup and the wordmark fill with `currentColor`, so they take the
-text colour set where they stand. Set it to white on a dark surface and to ink on a light one:
+The star, the small cut, the lockup and the wordmark fill with `currentColor`, so they take
+the text colour of the surface they sit on: white on night, ink on a light ground.
 
 ```html
 <span style="color: #fff; background: #10120f"><!-- quark-lockup.svg, inlined --></span>
@@ -61,10 +61,10 @@ crop to a square; on a page the star stands on its own.
 
 ## Colour
 
-The star and the word are white (`#ffffff`) on night (`#10120f`) and on any dark ground, and
-both are in the product's ink (`#181d16`) on a light one. The star is never put on a tile on a
-page, never tinted, and never set on a colour or a photograph where neither white nor ink is
-clearly legible.
+The star and the word are white (`#ffffff`) on night (`#10120f`) and ink (`#181d16`) on a
+light ground: one colour for both, with nothing around them. The tile belongs to the app icon.
+Do not put it around the star to make a logo for a light ground. Do not tint the star or the
+word, and do not set them on a colour or a photograph they are hard to read against.
 
 ## Clear space and minimum size
 

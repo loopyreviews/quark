@@ -46,8 +46,8 @@ STAR_SHARE = 240 / 337.2
 # The gap between the star and the word, as a share of the star's height.
 GAP_SHARE = 52 / 240
 
-# The touch icon and the preview card are dark: the white star and lockup on
-# the product's night colour (see taste/rex).
+# The touch icon and the preview image: white on the product's night colour
+# (see taste/rex).
 NIGHT = mark.NIGHT
 WHITE = mark.WHITE
 
