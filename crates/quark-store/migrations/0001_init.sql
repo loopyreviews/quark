@@ -2,6 +2,10 @@
 --
 -- Times are integers: milliseconds since the Unix epoch, UTC. Booleans are 0 or 1. Columns that
 -- hold a wire type hold its JSON, named for the type in a comment. Durations are whole seconds.
+--
+-- A user's own records cascade when the user is deleted: the server refuses (or first stops) a
+-- deletion while work is unfinished, so what cascades is history. The ledger and the audit log
+-- keep usernames and ids rather than foreign keys, so they outlive the account.
 
 -- People ----------------------------------------------------------------------------------------
 
@@ -30,6 +34,7 @@ CREATE TABLE sessions (
     user_agent   TEXT
 ) STRICT;
 CREATE INDEX sessions_user ON sessions(user_id);
+CREATE INDEX sessions_expiry ON sessions(expires_at);
 
 CREATE TABLE api_tokens (
     id           TEXT PRIMARY KEY,               -- t-...
@@ -53,6 +58,7 @@ CREATE TABLE invites (
     expires_at  INTEGER NOT NULL,
     accepted_at INTEGER
 ) STRICT;
+CREATE INDEX invites_user ON invites(user_id);
 
 -- Sign-in from the command line: the CLI holds the device code, a person confirms the user code.
 CREATE TABLE device_codes (
@@ -61,10 +67,13 @@ CREATE TABLE device_codes (
     client_name TEXT NOT NULL,
     scopes      TEXT NOT NULL,                   -- [Scope]
     status      TEXT NOT NULL DEFAULT 'pending', -- pending | approved | denied | used
-    user_id     TEXT REFERENCES users(id) ON DELETE CASCADE,
+    user_id     TEXT REFERENCES users(id) ON DELETE CASCADE, -- who approved or denied it
     created_at  INTEGER NOT NULL,
-    expires_at  INTEGER NOT NULL
+    expires_at  INTEGER NOT NULL,
+    decided_at  INTEGER,
+    polled_at   INTEGER                          -- the last poll, to refuse clients that poll too fast
 ) STRICT;
+CREATE INDEX device_codes_expiry ON device_codes(expires_at);
 
 -- Platform --------------------------------------------------------------------------------------
 
@@ -96,16 +105,21 @@ CREATE TABLE audit_log (
 ) STRICT;
 CREATE INDEX audit_actor ON audit_log(actor, id DESC);
 CREATE INDEX audit_target ON audit_log(target, id DESC);
+CREATE INDEX audit_action ON audit_log(action, id DESC);
+CREATE INDEX audit_at ON audit_log(at);
 
+-- A key is claimed before the request runs (status NULL) and completed with the response, so a
+-- second request with the same key waits for the first instead of creating a second thing.
 CREATE TABLE idempotency_keys (
     user_id      TEXT NOT NULL,
     key          TEXT NOT NULL,
-    request_hash TEXT NOT NULL,                  -- sha256 of method, path and body
-    status       INTEGER NOT NULL,
-    body         TEXT NOT NULL,
+    request_hash TEXT NOT NULL,                  -- sha256 of method, path, query and body, hex
+    status       INTEGER,                        -- the response's HTTP status; NULL while in flight
+    response     BLOB,                           -- the response, sealed by the server: it can hold a secret shown once
     created_at   INTEGER NOT NULL,
     PRIMARY KEY (user_id, key)
 ) STRICT;
+CREATE INDEX idempotency_age ON idempotency_keys(created_at);
 
 -- Compute ---------------------------------------------------------------------------------------
 
@@ -129,7 +143,7 @@ CREATE TABLE nodes (
 
 CREATE TABLE jobs (
     id            TEXT PRIMARY KEY,              -- j-...
-    user_id       TEXT NOT NULL REFERENCES users(id),
+    user_id       TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     name          TEXT NOT NULL,
     pipeline      TEXT,
     spec          TEXT NOT NULL,                 -- JobSpec, with defaults filled in
@@ -169,7 +183,7 @@ CREATE INDEX job_deps_after ON job_deps(after_id);
 
 CREATE TABLE services (
     id             TEXT PRIMARY KEY,             -- s-...
-    user_id        TEXT NOT NULL REFERENCES users(id),
+    user_id        TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     name           TEXT NOT NULL,
     pipeline       TEXT,
     spec           TEXT NOT NULL,                -- ServiceSpec
@@ -234,7 +248,7 @@ CREATE TABLE secrets (
 
 CREATE TABLE volumes (
     id         TEXT PRIMARY KEY,                 -- v-...
-    user_id    TEXT NOT NULL REFERENCES users(id),
+    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     name       TEXT NOT NULL,
     size_mib   INTEGER NOT NULL,
     node       TEXT,                             -- where its data lives, once bound
@@ -274,7 +288,7 @@ CREATE INDEX routes_target ON routes(target_id);
 
 CREATE TABLE controls (
     id         TEXT PRIMARY KEY,                 -- c-...
-    user_id    TEXT NOT NULL REFERENCES users(id),
+    user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     name       TEXT NOT NULL,
     spec       TEXT NOT NULL,                    -- ControlSpec, with names swapped for ids
     expires_at INTEGER,

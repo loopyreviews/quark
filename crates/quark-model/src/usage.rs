@@ -151,6 +151,8 @@ pub enum UsageGroup {
     Node,
     /// Jobs against services.
     Kind,
+    /// One series per job or service, keyed by its id.
+    Workload,
 }
 
 /// Units consumed per time bucket.
@@ -166,7 +168,7 @@ pub struct UsageSeries {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct UsageLine {
-    /// The username, node name or kind; `total` when not grouped.
+    /// The username, node name, kind or workload id; `total` when not grouped.
     pub key: String,
     /// One value per bucket, oldest first: units consumed in that bucket.
     pub values: Vec<Cu>,
@@ -177,6 +179,29 @@ pub struct UsageLine {
 mod tests {
     use super::*;
     use crate::cu::week_window;
+
+    #[test]
+    fn usage_groups_keep_their_wire_names() {
+        let names: Vec<String> = [
+            UsageGroup::Total,
+            UsageGroup::User,
+            UsageGroup::Node,
+            UsageGroup::Kind,
+            UsageGroup::Workload,
+        ]
+        .iter()
+        .map(|g| {
+            serde_json::to_value(g)
+                .unwrap()
+                .as_str()
+                .unwrap()
+                .to_string()
+        })
+        .collect();
+        assert_eq!(names, ["total", "user", "node", "kind", "workload"]);
+        let parsed: UsageGroup = serde_json::from_str("\"workload\"").unwrap();
+        assert_eq!(parsed, UsageGroup::Workload);
+    }
 
     fn window(used: f64, reserved: f64, limit: Option<f64>) -> WindowUsage {
         let w = week_window(

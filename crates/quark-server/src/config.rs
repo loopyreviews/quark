@@ -1,0 +1,770 @@
+//! The server's configuration, exactly as `docs/configuration.md` describes it.
+//!
+//! Every setting is an environment variable with a flag of the same name (`QUARK_DATA_DIR` is
+//! `--data-dir`). Secrets also take a `_FILE` variant naming a file to read them from. [`Args`] is
+//! what was given; [`Config`] is that, checked, with defaults worked out. Every check names the
+//! variable it is about, so a misconfigured deployment says what to fix.
+
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+
+use base64::Engine as _;
+use clap::Parser;
+use url::Url;
+
+/// The connector image used when `QUARK_CLOUDFLARED_IMAGE` is not set.
+pub const DEFAULT_CLOUDFLARED_IMAGE: &str = "cloudflare/cloudflared:2024.12.2";
+
+/// The command line and environment, as given.
+#[derive(Clone, Debug, Parser)]
+#[command(
+    name = "quark-server",
+    version,
+    about = "The Quark control plane: API, dashboard, registry, gateway and controllers."
+)]
+pub struct Args {
+    /// The database, image blobs and archived logs. One volume, one writer.
+    #[arg(long, env = "QUARK_DATA_DIR", default_value = "/var/lib/quark")]
+    pub data_dir: PathBuf,
+    /// The API, the dashboard, the registry (/v2/) and Grafana (/grafana/).
+    #[arg(long, env = "QUARK_LISTEN", default_value = "0.0.0.0:8080")]
+    pub listen: String,
+    /// The gateway for private access.
+    #[arg(long, env = "QUARK_GATEWAY_LISTEN", default_value = "0.0.0.0:8081")]
+    pub gateway_listen: String,
+    /// The gateway the tunnel connector talks to.
+    #[arg(
+        long,
+        env = "QUARK_PUBLIC_GATEWAY_LISTEN",
+        default_value = "0.0.0.0:8082"
+    )]
+    pub public_gateway_listen: String,
+    /// How people reach the dashboard and API.
+    #[arg(long, env = "QUARK_BASE_URL", default_value = "http://localhost:8080")]
+    pub base_url: String,
+    /// 32 random bytes in base64. Encrypts secrets and integration tokens at rest.
+    #[arg(long, env = "QUARK_MASTER_KEY", hide_env_values = true)]
+    pub master_key: Option<String>,
+    #[arg(long, env = "QUARK_MASTER_KEY_FILE")]
+    pub master_key_file: Option<PathBuf>,
+    /// Lets the first visitor create the admin. Generated and logged when not set.
+    #[arg(long, env = "QUARK_SETUP_TOKEN", hide_env_values = true)]
+    pub setup_token: Option<String>,
+    #[arg(long, env = "QUARK_SETUP_TOKEN_FILE")]
+    pub setup_token_file: Option<PathBuf>,
+    /// text or json.
+    #[arg(long, env = "QUARK_LOG_FORMAT", default_value = "text")]
+    pub log_format: String,
+
+    /// in-cluster, kubeconfig or fake.
+    #[arg(long, env = "QUARK_CLUSTER", default_value = "in-cluster")]
+    pub cluster: String,
+    #[arg(long, env = "QUARK_KUBECONFIG")]
+    pub kubeconfig: Option<PathBuf>,
+    #[arg(long, env = "QUARK_KUBE_CONTEXT")]
+    pub kube_context: Option<String>,
+    #[arg(long, env = "QUARK_NAMESPACE", default_value = "quark")]
+    pub namespace: String,
+    #[arg(
+        long,
+        env = "QUARK_API_INTERNAL_URL",
+        default_value = "http://quark.quark.svc.cluster.local:8080"
+    )]
+    pub api_internal_url: String,
+    #[arg(long, env = "QUARK_STORAGE_CLASS")]
+    pub storage_class: Option<String>,
+    #[arg(long, env = "QUARK_NATIVE_RUNTIME_CLASS")]
+    pub native_runtime_class: Option<String>,
+    #[arg(long, env = "QUARK_GPU_RESOURCE", default_value = "nvidia.com/gpu")]
+    pub gpu_resource: String,
+
+    #[arg(long, env = "QUARK_REGISTRY_PUSH_HOST")]
+    pub registry_push_host: Option<String>,
+    #[arg(long, env = "QUARK_REGISTRY_PULL_HOST")]
+    pub registry_pull_host: Option<String>,
+    /// The push host is plain HTTP.
+    #[arg(long, env = "QUARK_REGISTRY_INSECURE", default_value = "false")]
+    pub registry_insecure: String,
+
+    #[arg(long, env = "QUARK_GATEWAY_PRIVATE_URL")]
+    pub gateway_private_url: Option<String>,
+    #[arg(
+        long,
+        env = "QUARK_GATEWAY_TUNNEL_TARGET",
+        default_value = "http://quark.quark.svc.cluster.local:8082"
+    )]
+    pub gateway_tunnel_target: String,
+    #[arg(long, env = "QUARK_CLOUDFLARED_IMAGE", default_value = DEFAULT_CLOUDFLARED_IMAGE)]
+    pub cloudflared_image: String,
+
+    #[arg(long, env = "QUARK_PROMETHEUS_URL")]
+    pub prometheus_url: Option<String>,
+    #[arg(long, env = "QUARK_GRAFANA_URL")]
+    pub grafana_url: Option<String>,
+    /// The bearer token Prometheus presents. Generated when not set.
+    #[arg(long, env = "QUARK_METRICS_TOKEN", hide_env_values = true)]
+    pub metrics_token: Option<String>,
+    #[arg(long, env = "QUARK_METRICS_TOKEN_FILE")]
+    pub metrics_token_file: Option<PathBuf>,
+}
+
+/// A setting that is wrong, naming the variable so the fix is obvious.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{variable}: {message}")]
+pub struct ConfigError {
+    pub variable: &'static str,
+    pub message: String,
+}
+
+fn bad(variable: &'static str, message: impl Into<String>) -> ConfigError {
+    ConfigError {
+        variable,
+        message: message.into(),
+    }
+}
+
+/// A value that must not show up in logs or debug output.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Secret(String);
+
+impl Secret {
+    pub fn new(s: impl Into<String>) -> Secret {
+        Secret(s.into())
+    }
+
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret(..)")
+    }
+}
+
+/// The 32-byte master key.
+#[derive(Clone, PartialEq, Eq)]
+pub struct MasterKey(pub [u8; 32]);
+
+impl std::fmt::Debug for MasterKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("MasterKey(..)")
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LogFormat {
+    Text,
+    Json,
+}
+
+/// How the server reaches Kubernetes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ClusterMode {
+    /// The pod's service account.
+    InCluster,
+    /// A kubeconfig file and a context in it; the machine's default is never used.
+    Kubeconfig { path: PathBuf, context: String },
+    /// An in-memory cluster that pretends to run pods.
+    Fake,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RegistryConfig {
+    pub push_host: String,
+    pub pull_host: String,
+    pub insecure: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GatewayConfig {
+    /// The private address pattern with `{label}` in it.
+    pub private_url: Option<String>,
+    pub tunnel_target: Url,
+    pub cloudflared_image: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct MetricsConfig {
+    pub prometheus_url: Option<Url>,
+    pub grafana_url: Option<Url>,
+    /// `None` means the server generates one.
+    pub token: Option<Secret>,
+}
+
+/// The checked configuration.
+#[derive(Clone, Debug)]
+pub struct Config {
+    pub data_dir: PathBuf,
+    pub listen: SocketAddr,
+    pub gateway_listen: SocketAddr,
+    pub public_gateway_listen: SocketAddr,
+    /// Without a trailing slash.
+    pub base_url: Url,
+    pub master_key: MasterKey,
+    pub setup_token: Option<Secret>,
+    pub log_format: LogFormat,
+    pub cluster: ClusterMode,
+    pub namespace: String,
+    pub api_internal_url: Url,
+    pub storage_class: Option<String>,
+    pub native_runtime_class: Option<String>,
+    pub gpu_resource: String,
+    pub registry: RegistryConfig,
+    pub gateway: GatewayConfig,
+    pub metrics: MetricsConfig,
+}
+
+impl Config {
+    /// Reads the command line and the environment and checks them.
+    pub fn load() -> Result<Config, ConfigError> {
+        Config::from_args(Args::parse())
+    }
+
+    /// Checks what was given and works out the defaults.
+    pub fn from_args(a: Args) -> Result<Config, ConfigError> {
+        let base_url = base_url(&a.base_url)?;
+        let master_key = master_key(secret(
+            "QUARK_MASTER_KEY",
+            a.master_key,
+            a.master_key_file.as_deref(),
+        )?)?;
+        let setup_token = secret(
+            "QUARK_SETUP_TOKEN",
+            a.setup_token,
+            a.setup_token_file.as_deref(),
+        )?;
+        if let Some(t) = &setup_token
+            && t.expose().len() < 16
+        {
+            return Err(bad(
+                "QUARK_SETUP_TOKEN",
+                "must be at least 16 characters, so it cannot be guessed. Leave it unset to have one generated.",
+            ));
+        }
+        let metrics_token = secret(
+            "QUARK_METRICS_TOKEN",
+            a.metrics_token,
+            a.metrics_token_file.as_deref(),
+        )?;
+        if let Some(t) = &metrics_token
+            && t.expose().len() < 16
+        {
+            return Err(bad(
+                "QUARK_METRICS_TOKEN",
+                "must be at least 16 characters. Leave it unset to have one generated.",
+            ));
+        }
+
+        let log_format = match a.log_format.as_str() {
+            "text" => LogFormat::Text,
+            "json" => LogFormat::Json,
+            other => {
+                return Err(bad(
+                    "QUARK_LOG_FORMAT",
+                    format!("\"{other}\" is not a log format; use text or json."),
+                ));
+            }
+        };
+
+        let kubeconfig = nonempty_path(a.kubeconfig);
+        let kube_context = nonempty(a.kube_context);
+        let cluster = match a.cluster.as_str() {
+            "in-cluster" => ClusterMode::InCluster,
+            "fake" => ClusterMode::Fake,
+            "kubeconfig" => {
+                let path = kubeconfig.ok_or_else(|| {
+                    bad(
+                        "QUARK_KUBECONFIG",
+                        "is required with QUARK_CLUSTER=kubeconfig: name the file. The machine's default kubeconfig is never used.",
+                    )
+                })?;
+                let context = kube_context.ok_or_else(|| {
+                    bad(
+                        "QUARK_KUBE_CONTEXT",
+                        "is required with QUARK_CLUSTER=kubeconfig: name the context, so the current one is never used by accident.",
+                    )
+                })?;
+                ClusterMode::Kubeconfig { path, context }
+            }
+            other => {
+                return Err(bad(
+                    "QUARK_CLUSTER",
+                    format!(
+                        "\"{other}\" is not a cluster mode; use in-cluster, kubeconfig or fake."
+                    ),
+                ));
+            }
+        };
+
+        let namespace = a.namespace.trim().to_string();
+        if namespace.is_empty() || !is_dns_label(&namespace) {
+            return Err(bad(
+                "QUARK_NAMESPACE",
+                format!(
+                    "\"{namespace}\" is not a valid namespace: lowercase letters, digits and hyphens, at most 63."
+                ),
+            ));
+        }
+
+        let gpu_resource = a.gpu_resource.trim().to_string();
+        if gpu_resource.is_empty() || !gpu_resource.contains('/') {
+            return Err(bad(
+                "QUARK_GPU_RESOURCE",
+                format!("\"{gpu_resource}\" is not an extended resource name like nvidia.com/gpu."),
+            ));
+        }
+
+        let push_host = match nonempty(a.registry_push_host) {
+            Some(h) => host("QUARK_REGISTRY_PUSH_HOST", &h)?,
+            None => host_of(&base_url),
+        };
+        let pull_host = match nonempty(a.registry_pull_host) {
+            Some(h) => host("QUARK_REGISTRY_PULL_HOST", &h)?,
+            None => push_host.clone(),
+        };
+        let insecure = boolean("QUARK_REGISTRY_INSECURE", &a.registry_insecure)?;
+
+        let private_url = nonempty(a.gateway_private_url)
+            .map(|p| private_url(&p))
+            .transpose()?;
+
+        let cloudflared_image = a.cloudflared_image.trim().to_string();
+        if cloudflared_image.is_empty() || cloudflared_image.contains(char::is_whitespace) {
+            return Err(bad(
+                "QUARK_CLOUDFLARED_IMAGE",
+                "must be an image reference like cloudflare/cloudflared:2024.12.2.",
+            ));
+        }
+
+        Ok(Config {
+            data_dir: a.data_dir,
+            listen: addr("QUARK_LISTEN", &a.listen)?,
+            gateway_listen: addr("QUARK_GATEWAY_LISTEN", &a.gateway_listen)?,
+            public_gateway_listen: addr("QUARK_PUBLIC_GATEWAY_LISTEN", &a.public_gateway_listen)?,
+            base_url,
+            master_key,
+            setup_token,
+            log_format,
+            cluster,
+            namespace,
+            api_internal_url: http_url("QUARK_API_INTERNAL_URL", &a.api_internal_url)?,
+            storage_class: nonempty(a.storage_class),
+            native_runtime_class: nonempty(a.native_runtime_class),
+            gpu_resource,
+            registry: RegistryConfig {
+                push_host,
+                pull_host,
+                insecure,
+            },
+            gateway: GatewayConfig {
+                private_url,
+                tunnel_target: http_url("QUARK_GATEWAY_TUNNEL_TARGET", &a.gateway_tunnel_target)?,
+                cloudflared_image,
+            },
+            metrics: MetricsConfig {
+                prometheus_url: nonempty(a.prometheus_url)
+                    .map(|u| http_url("QUARK_PROMETHEUS_URL", &u))
+                    .transpose()?,
+                grafana_url: nonempty(a.grafana_url)
+                    .map(|u| http_url("QUARK_GRAFANA_URL", &u))
+                    .transpose()?,
+                token: metrics_token,
+            },
+        })
+    }
+
+    /// A configuration for tests: a fake cluster, the given data directory and setup token, and a
+    /// fixed master key.
+    pub fn for_tests(data_dir: &Path, setup_token: &str) -> Config {
+        let args = Args::parse_from([
+            "quark-server",
+            "--data-dir",
+            &data_dir.display().to_string(),
+            "--listen",
+            "127.0.0.1:0",
+            "--cluster",
+            "fake",
+            "--master-key",
+            // 32 bytes of 0x2a.
+            "KioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKio=",
+            "--setup-token",
+            setup_token,
+        ]);
+        match Config::from_args(args) {
+            Ok(c) => c,
+            Err(e) => panic!("the test configuration is invalid: {e}"),
+        }
+    }
+
+    /// Whether cookies must be marked `Secure`: the dashboard is reached over HTTPS.
+    pub fn secure_cookies(&self) -> bool {
+        self.base_url.scheme() == "https"
+    }
+
+    /// `base_url` with `path` appended, for links people open.
+    pub fn link(&self, path: &str) -> String {
+        format!("{}{}", self.base_url.as_str().trim_end_matches('/'), path)
+    }
+}
+
+fn nonempty(v: Option<String>) -> Option<String> {
+    v.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+fn nonempty_path(v: Option<PathBuf>) -> Option<PathBuf> {
+    v.filter(|p| !p.as_os_str().is_empty())
+}
+
+/// A secret from its variable or from the file its `_FILE` variant names, never both.
+fn secret(
+    variable: &'static str,
+    value: Option<String>,
+    file: Option<&Path>,
+) -> Result<Option<Secret>, ConfigError> {
+    let value = nonempty(value);
+    let file = file.filter(|p| !p.as_os_str().is_empty());
+    match (value, file) {
+        (Some(_), Some(_)) => Err(bad(
+            variable,
+            format!("is set both directly and through {variable}_FILE; set only one."),
+        )),
+        (Some(v), None) => Ok(Some(Secret(v))),
+        (None, Some(path)) => {
+            let text = std::fs::read_to_string(path).map_err(|e| {
+                bad(
+                    variable,
+                    format!(
+                        "cannot read the file {} named by {variable}_FILE: {e}.",
+                        path.display()
+                    ),
+                )
+            })?;
+            let text = text.trim().to_string();
+            if text.is_empty() {
+                return Err(bad(
+                    variable,
+                    format!(
+                        "the file {} named by {variable}_FILE is empty.",
+                        path.display()
+                    ),
+                ));
+            }
+            Ok(Some(Secret(text)))
+        }
+        (None, None) => Ok(None),
+    }
+}
+
+fn master_key(s: Option<Secret>) -> Result<MasterKey, ConfigError> {
+    const HOW: &str = "Generate one with: openssl rand -base64 32";
+    let s = s.ok_or_else(|| {
+        bad(
+            "QUARK_MASTER_KEY",
+            format!("is required: 32 random bytes in base64. It encrypts secrets at rest. {HOW}"),
+        )
+    })?;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(s.expose())
+        .or_else(|_| base64::engine::general_purpose::URL_SAFE.decode(s.expose()))
+        .or_else(|_| base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(s.expose()))
+        .map_err(|_| bad("QUARK_MASTER_KEY", format!("is not valid base64. {HOW}")))?;
+    let key: [u8; 32] = bytes.as_slice().try_into().map_err(|_| {
+        bad(
+            "QUARK_MASTER_KEY",
+            format!(
+                "must decode to exactly 32 bytes, not {}. {HOW}",
+                bytes.len()
+            ),
+        )
+    })?;
+    Ok(MasterKey(key))
+}
+
+fn addr(variable: &'static str, s: &str) -> Result<SocketAddr, ConfigError> {
+    s.trim().parse().map_err(|_| {
+        bad(
+            variable,
+            format!("\"{s}\" is not an address to listen on, like 0.0.0.0:8080."),
+        )
+    })
+}
+
+fn http_url(variable: &'static str, s: &str) -> Result<Url, ConfigError> {
+    let url =
+        Url::parse(s.trim()).map_err(|e| bad(variable, format!("\"{s}\" is not a URL ({e}).")))?;
+    if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+        return Err(bad(
+            variable,
+            format!("\"{s}\" must be an http:// or https:// URL with a host."),
+        ));
+    }
+    Ok(url)
+}
+
+fn base_url(s: &str) -> Result<Url, ConfigError> {
+    let mut url = http_url("QUARK_BASE_URL", s)?;
+    if url.query().is_some() || url.fragment().is_some() {
+        return Err(bad(
+            "QUARK_BASE_URL",
+            "must not have a query or a fragment: give the address people open, like https://quark.example.com.",
+        ));
+    }
+    if url.path() != "/" {
+        return Err(bad(
+            "QUARK_BASE_URL",
+            "must be the root of a host, like https://quark.example.com: Quark does not run under a sub-path.",
+        ));
+    }
+    url.set_path("");
+    Ok(url)
+}
+
+/// `host[:port]` of a URL, the way Docker names a registry.
+fn host_of(url: &Url) -> String {
+    let host = url.host_str().unwrap_or("localhost");
+    match url.port() {
+        Some(p) => format!("{host}:{p}"),
+        None => host.to_string(),
+    }
+}
+
+fn host(variable: &'static str, s: &str) -> Result<String, ConfigError> {
+    let parsed = Url::parse(&format!("http://{s}"));
+    match parsed {
+        Ok(u) if u.path() == "/" && u.query().is_none() && u.host_str().is_some() => {
+            Ok(host_of(&u))
+        }
+        _ => Err(bad(
+            variable,
+            format!(
+                "\"{s}\" is not a host, like registry.example.com or localhost:30500 (no scheme, no path)."
+            ),
+        )),
+    }
+}
+
+fn boolean(variable: &'static str, s: &str) -> Result<bool, ConfigError> {
+    match s.trim().to_ascii_lowercase().as_str() {
+        "true" | "1" | "yes" => Ok(true),
+        "false" | "0" | "no" | "" => Ok(false),
+        other => Err(bad(variable, format!("\"{other}\" is not true or false."))),
+    }
+}
+
+fn private_url(s: &str) -> Result<String, ConfigError> {
+    if !s.contains("{label}") {
+        return Err(bad(
+            "QUARK_GATEWAY_PRIVATE_URL",
+            "must contain {label}, which stands for <service>-<owner>, like https://{label}.apps.example.com.",
+        ));
+    }
+    http_url(
+        "QUARK_GATEWAY_PRIVATE_URL",
+        &s.replace("{label}", "demo-ada"),
+    )?;
+    Ok(s.trim_end_matches('/').to_string())
+}
+
+fn is_dns_label(s: &str) -> bool {
+    s.len() <= 63
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && !s.starts_with('-')
+        && !s.ends_with('-')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const KEY: &str = "KioqKioqKioqKioqKioqKioqKioqKioqKioqKioqKio=";
+
+    fn parse(extra: &[&str]) -> Result<Config, ConfigError> {
+        let mut args = vec!["quark-server", "--master-key", KEY];
+        args.extend_from_slice(extra);
+        Config::from_args(Args::try_parse_from(args).unwrap())
+    }
+
+    #[test]
+    fn defaults() {
+        let c = parse(&[]).unwrap();
+        assert_eq!(c.data_dir, PathBuf::from("/var/lib/quark"));
+        assert_eq!(c.listen.to_string(), "0.0.0.0:8080");
+        assert_eq!(c.gateway_listen.port(), 8081);
+        assert_eq!(c.public_gateway_listen.port(), 8082);
+        assert_eq!(c.base_url.as_str(), "http://localhost:8080/");
+        assert_eq!(c.link("/invite/x"), "http://localhost:8080/invite/x");
+        assert!(!c.secure_cookies());
+        assert_eq!(c.master_key.0, [42u8; 32]);
+        assert_eq!(c.setup_token, None);
+        assert_eq!(c.log_format, LogFormat::Text);
+        assert_eq!(c.cluster, ClusterMode::InCluster);
+        assert_eq!(c.namespace, "quark");
+        assert_eq!(c.gpu_resource, "nvidia.com/gpu");
+        assert_eq!(c.registry.push_host, "localhost:8080");
+        assert_eq!(c.registry.pull_host, "localhost:8080");
+        assert!(!c.registry.insecure);
+        assert_eq!(c.gateway.private_url, None);
+        assert_eq!(c.gateway.cloudflared_image, DEFAULT_CLOUDFLARED_IMAGE);
+        assert_eq!(c.metrics.prometheus_url, None);
+        assert!(
+            !format!("{c:?}").contains(KEY),
+            "debug output hides the key"
+        );
+    }
+
+    #[test]
+    fn everything_set() {
+        let c = parse(&[
+            "--base-url",
+            "https://quark.example.com/",
+            "--registry-pull-host",
+            "localhost:30500",
+            "--registry-insecure",
+            "true",
+            "--cluster",
+            "kubeconfig",
+            "--kubeconfig",
+            "/tmp/kc",
+            "--kube-context",
+            "kind-quark",
+            "--gateway-private-url",
+            "https://{label}.apps.example.com",
+            "--prometheus-url",
+            "http://127.0.0.1:9090",
+            "--log-format",
+            "json",
+        ])
+        .unwrap();
+        assert!(c.secure_cookies());
+        assert_eq!(c.link("/device"), "https://quark.example.com/device");
+        assert_eq!(c.registry.push_host, "quark.example.com");
+        assert_eq!(c.registry.pull_host, "localhost:30500");
+        assert!(c.registry.insecure);
+        assert_eq!(
+            c.cluster,
+            ClusterMode::Kubeconfig {
+                path: "/tmp/kc".into(),
+                context: "kind-quark".into()
+            }
+        );
+        assert_eq!(
+            c.gateway.private_url.as_deref(),
+            Some("https://{label}.apps.example.com")
+        );
+        assert_eq!(c.log_format, LogFormat::Json);
+    }
+
+    fn variable_of(extra: &[&str]) -> &'static str {
+        parse(extra).unwrap_err().variable
+    }
+
+    #[test]
+    fn errors_name_the_variable() {
+        let e = Config::from_args(Args::try_parse_from(["quark-server"]).unwrap()).unwrap_err();
+        assert_eq!(e.variable, "QUARK_MASTER_KEY");
+        assert!(e.to_string().contains("openssl rand -base64 32"), "{e}");
+
+        assert_eq!(
+            Config::from_args(
+                Args::try_parse_from(["quark-server", "--master-key", "c2hvcnQ="]).unwrap()
+            )
+            .unwrap_err()
+            .variable,
+            "QUARK_MASTER_KEY"
+        );
+        assert_eq!(variable_of(&["--listen", "nowhere"]), "QUARK_LISTEN");
+        assert_eq!(variable_of(&["--base-url", "ftp://x"]), "QUARK_BASE_URL");
+        assert_eq!(
+            variable_of(&["--base-url", "https://x.example.com/quark"]),
+            "QUARK_BASE_URL"
+        );
+        assert_eq!(variable_of(&["--log-format", "xml"]), "QUARK_LOG_FORMAT");
+        assert_eq!(variable_of(&["--cluster", "magic"]), "QUARK_CLUSTER");
+        assert_eq!(
+            variable_of(&["--cluster", "kubeconfig"]),
+            "QUARK_KUBECONFIG"
+        );
+        assert_eq!(
+            variable_of(&["--cluster", "kubeconfig", "--kubeconfig", "/tmp/kc"]),
+            "QUARK_KUBE_CONTEXT"
+        );
+        assert_eq!(variable_of(&["--namespace", "Quark"]), "QUARK_NAMESPACE");
+        assert_eq!(
+            variable_of(&["--gpu-resource", "gpu"]),
+            "QUARK_GPU_RESOURCE"
+        );
+        assert_eq!(
+            variable_of(&["--registry-push-host", "https://r.example.com/x"]),
+            "QUARK_REGISTRY_PUSH_HOST"
+        );
+        assert_eq!(
+            variable_of(&["--registry-insecure", "maybe"]),
+            "QUARK_REGISTRY_INSECURE"
+        );
+        assert_eq!(
+            variable_of(&["--gateway-private-url", "https://apps.example.com"]),
+            "QUARK_GATEWAY_PRIVATE_URL"
+        );
+        assert_eq!(
+            variable_of(&["--prometheus-url", "localhost:9090"]),
+            "QUARK_PROMETHEUS_URL"
+        );
+        assert_eq!(
+            variable_of(&["--setup-token", "short"]),
+            "QUARK_SETUP_TOKEN"
+        );
+        assert_eq!(
+            variable_of(&["--metrics-token", "short"]),
+            "QUARK_METRICS_TOKEN"
+        );
+    }
+
+    #[test]
+    fn secrets_come_from_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let key = dir.path().join("key");
+        std::fs::write(&key, format!("{KEY}\n")).unwrap();
+        let token = dir.path().join("token");
+        std::fs::write(&token, "a-setup-token-of-some-length\n").unwrap();
+        let c = Config::from_args(
+            Args::try_parse_from([
+                "quark-server",
+                "--master-key-file",
+                key.to_str().unwrap(),
+                "--setup-token-file",
+                token.to_str().unwrap(),
+            ])
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(c.master_key.0, [42u8; 32]);
+        assert_eq!(
+            c.setup_token.as_ref().map(Secret::expose),
+            Some("a-setup-token-of-some-length")
+        );
+
+        let e = Config::from_args(
+            Args::try_parse_from([
+                "quark-server",
+                "--master-key",
+                KEY,
+                "--master-key-file",
+                key.to_str().unwrap(),
+            ])
+            .unwrap(),
+        )
+        .unwrap_err();
+        assert_eq!(e.variable, "QUARK_MASTER_KEY");
+        assert!(e.message.contains("only one"));
+
+        let e = Config::from_args(
+            Args::try_parse_from(["quark-server", "--master-key-file", "/nonexistent/key"])
+                .unwrap(),
+        )
+        .unwrap_err();
+        assert!(e.message.contains("QUARK_MASTER_KEY_FILE"), "{e}");
+    }
+}

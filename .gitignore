@@ -23,3 +23,7 @@ node_modules/
 !.env.example
 /deploy/**/secrets*.yaml
 /deploy/**/*.secret.*
+
+# Python tooling (brand/tools)
+__pycache__/
+.venv*/

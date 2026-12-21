@@ -1,0 +1,20 @@
+# Send only build inputs. Local credentials and deployment values stay outside BuildKit.
+**
+!Cargo.toml
+!Cargo.lock
+!crates/
+!crates/**
+!skills/
+!skills/**
+!web/
+!web/**
+!brand/
+!brand/**
+**/target
+**/node_modules
+**/.git
+**/.env*
+**/.npmrc
+**/.DS_Store
+web/dist
+web/.vite

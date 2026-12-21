@@ -5,6 +5,48 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 repository.workspace = true
+description = "The Quark control plane: the API, sign-in, the dashboard and the controllers."
+build = "build.rs"
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "quark-server"
+path = "src/main.rs"
 
 [dependencies]
+anyhow.workspace = true
+argon2.workspace = true
+async-trait.workspace = true
+axum = { workspace = true, features = ["matched-path", "original-uri"] }
+base64.workspace = true
+chacha20poly1305.workspace = true
+chrono.workspace = true
+clap.workspace = true
+futures.workspace = true
+hex.workspace = true
+hkdf = "0.12"
+hmac.workspace = true
+http.workspace = true
+http-body-util.workspace = true
 quark-model.workspace = true
+quark-store.workspace = true
+rand.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+subtle.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tower.workspace = true
+tower-http = { workspace = true, features = ["catch-panic"] }
+tracing.workspace = true
+tracing-subscriber.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+hyper.workspace = true
+hyper-util.workspace = true
+sqlx.workspace = true
+tempfile.workspace = true

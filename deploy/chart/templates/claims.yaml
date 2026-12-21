@@ -1,0 +1,21 @@
+{{- range $name, $claim := dict "data" .Values.persistence "prometheus" .Values.prometheus "grafana" .Values.grafana }}
+{{- if or (eq $name "data") (and $claim.enabled $claim.separateClaim) }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: quark-{{ $name }}
+  {{- if $.Values.retain }}
+  annotations:
+    helm.sh/resource-policy: keep
+  {{- end }}
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with $claim.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $claim.size | quote }}
+{{- end }}
+{{- end }}

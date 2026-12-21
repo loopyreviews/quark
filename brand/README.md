@@ -1,35 +1,37 @@
 # Quark brand
 
-Quark's name is set in a joined script, and its mark is a crystal star drawn on a pixel
-grid. Both are one colour: every SVG fills with `currentColor`, so the artwork takes the
-colour of the text around it. Emphasis comes from ink level, never from colour.
+Quark's name is set in a joined script, and its mark is a four-pointed star with rounded
+points. The star is white: it stands on the product's night colour, `#10120f`, and where the
+ground is light it stands on a night tile. Nothing in the brand is coloured.
 
 | File | What it is |
 |---|---|
 | `quark-wordmark.svg` | The word `quark` in Macintosh Skeletal Filled, as one merged outline. |
-| `quark-mark.svg` | The star, on its 17 × 23 grid. Use it at 46 px tall and above. |
-| `quark-mark-small.svg` | The star redrawn for small sizes on a 16 × 16 canvas. Use it at exactly 16, 32 or 48 px. |
-| `quark-lockup.svg` | The mark and the wordmark side by side: the main logo. |
-| `favicon.svg` | The small mark with its own colours: ink `#181d16` on light browser chrome, `#ececea` on dark (`prefers-color-scheme`). |
-| `apple-touch-icon.png` | 180 px: the mark in ink on the white ground, every edge on a whole pixel. |
-| `og.png` | 1200 × 630: the lockup in ink on white, for link previews. |
+| `quark-mark.svg` | The star on a 24 × 24 box, its points touching the edges. Use it from 24 px up. |
+| `quark-mark-small.svg` | The star cut for small sizes, on a 16 × 16 box: a fuller body and rounder points. Use it below 24 px. |
+| `quark-icon.svg` | The white star on a rounded night tile: the app icon, and the mark's form on a light ground. |
+| `quark-lockup.svg` | The star and the wordmark side by side: the main logo. |
+| `favicon.svg` | The icon with the small cut of the star, for 16 to 32 px. |
+| `apple-touch-icon.png` | 180 px: the white star on the night colour. The system rounds the corners. |
+| `og.png` | 1200 × 630: the white lockup on the night colour, for link previews. |
 | `tools/wordmark.py` | Regenerates the wordmark from the font file. |
-| `tools/mark.py` | Generates both marks and the favicon from the pixel grids it holds as data. |
-| `tools/lockup.py` | Composes the lockup, touch icon and preview image from the wordmark and the mark. |
+| `tools/mark.py` | Generates the star, the icon and the favicon from two numbers. |
+| `tools/lockup.py` | Composes the lockup, touch icon and preview image from the wordmark and the star. |
 
-The SVGs are sized by `viewBox` alone. Set a height (or a width) in CSS and the other side
-follows:
+The star, the small cut, the lockup and the wordmark fill with `currentColor`, so on a night
+surface they take the text colour set there. Set it to white:
 
 ```html
-<img src="/brand/quark-lockup.svg" alt="Quark" style="height: 28px">
+<span style="color: #fff; background: #10120f"><!-- quark-lockup.svg, inlined --></span>
+<img src="/brand/quark-icon.svg" alt="Quark" style="height: 32px">
 <link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
 <meta property="og:image" content="/brand/og.png">
 ```
 
-To colour the artwork, set `color` on it or on its parent. Inline the SVG, or use it as a CSS
-mask, if it has to follow the page's text colour. An `<img>` cannot inherit `currentColor` and
-draws in black.
+Inline those four SVGs, or use them as a CSS mask: an `<img>` cannot inherit `currentColor` and
+draws them in black. The icon and the favicon carry their own colours and work as an `<img>`.
+The SVGs are sized by `viewBox` alone. Set a height (or a width) and the other side follows.
 
 ## The design
 
@@ -40,28 +42,35 @@ one outline so no seams show when it is rasterised. The font has four forms of `
 uses the one with a plain descender: Apple's default `q` and the low-loop `q` both read as a
 `g` at small sizes, and the crossed `q` blurs at its crossbar below 32 px.
 
-**The mark** is a four-pointed star in the spirit of the nether star. Its vertical points
-are long needles and its horizontal points are shorter. Its sides are concave staircases, and
-a diamond window cut from the core makes it read as a cut crystal rather than a flat star. The
-window's rim is about two cells thick, the stroke weight of the wordmark when the star
-stands as tall as the word, so the ring reads as one more stroke of the script.
+**The star** has four equal points. Each side is a single arc of a circle that swings in
+towards the centre, coming within 47% of the way from the centre to a point, and each point is
+rounded by a small arc that meets both sides without a corner. It is one solid shape: no
+facets, no gaps, no window. The small cut widens the waist to 50% and rounds the points
+further, the way type is drawn heavier for small sizes.
 
-**The lockup** stands the star exactly as tall as the word's ink, from the top of the `k` to
-the foot of the `q`. That puts the star's horizontal points in the middle of the lower-case
-letters. The gap between star and word is four of the star's cells.
+**The lockup** centres the star on the middle of the lower-case letters, so its side points
+land half way up them, and makes it 240/337 of the height of the word's ink (the top of the
+`k` to the foot of the `q`): taller than the lower-case letters, shorter than the `k`. The gap
+between star and word is a little over a fifth of the star's height.
+
+**The icon** is the star at about two thirds of a night tile whose corners are rounded by
+just under a quarter of its side.
+
+## Colour
+
+The star and the word are white (`#ffffff`) on night (`#10120f`). On a light ground, use the
+icon for the star, and set the word in the product's ink (`#181d16`). Do not put the star in
+ink on its own, tint it, or set it on a colour or a photograph without the tile.
 
 ## Clear space and minimum size
 
-- **Clear space**: keep four of the star's cells clear on every side: 4/23 of the mark's
-  height, which is also the gap inside the lockup. For a lockup 28 px tall that is about
-  5 px; for a mark 46 px tall, 8 px.
+- **Clear space**: keep a quarter of the star's height clear on every side of the star, the
+  icon and the lockup. For a lockup 28 px tall that is 5 px.
 - **Minimum size**: the lockup and the wordmark at 24 px tall (the whole ink, descender to
-  ascender). Below that the joins fill in. The mark at 16 px, as `quark-mark-small.svg` or
-  `favicon.svg`. Use `quark-mark.svg` from 46 px up (two pixels a cell); it is sharpest at
-  multiples of 23 px. Between 16 and 46 px use the small mark at 16, 32 or 48 px rather than
-  scaling either drawing to an odd size.
-- Do not stretch, outline, rotate, recolour in parts or add effects. Do not set the word in
-  the font live: the outlines are the wordmark.
+  ascender). Below that the joins fill in. The star at 12 px, as `quark-mark-small.svg`; the
+  icon and the favicon at 16 px. Use `quark-mark.svg` from 24 px up.
+- Do not stretch, outline, rotate, split into parts or add effects. Do not sharpen the points.
+  Do not set the word in the font live: the outlines are the wordmark.
 
 ## Regenerating
 
@@ -79,10 +88,10 @@ python3 -m venv .venv-brand
 ```
 
 Run `lockup.py` last, because it reads the other two. `wordmark.py --q` picks a different
-form of `q`. Pass `-v` to list the glyphs HarfBuzz chose. To change the star, edit the
-`MARK` and `SMALL` grids in `tools/mark.py` (`#` is ink, `.` is paper) and run `mark.py`
-and `lockup.py`. Keep the two drawings in step. The output is deterministic, so a
-regenerated file that differs from the committed one means an input changed.
+form of `q`. Pass `-v` to list the glyphs HarfBuzz chose. To change the star, edit `WAIST`
+and `TIP` (and `SMALL_WAIST` and `SMALL_TIP` for the small cut) in `tools/mark.py`, then run
+`mark.py` and `lockup.py`. The output is deterministic, so a regenerated file that differs
+from the committed one means an input changed.
 
 ## The typeface
 
