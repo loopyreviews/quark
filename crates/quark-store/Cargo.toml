@@ -5,6 +5,18 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 repository.workspace = true
+description = "SQLite persistence for the Quark server: the schema, its migrations and typed queries."
 
 [dependencies]
+chrono.workspace = true
 quark-model.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+# The temp-file constructor keeps its directory alive for as long as the store.
+tempfile.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tokio.workspace = true

@@ -55,13 +55,20 @@ Every failure answers `{"error": ApiError}` with the HTTP status of its code.
 | `internal` | 500 | 4 | A bug |
 
 `retryable` is true when the same request can succeed later unchanged. `hint` says what to do next.
+Every error also carries `request_id`, the value of the response's `X-Request-Id` header (sent
+with every response, and taken from the request when it sets one).
+
+Two failures keep the code `invalid_request` but use a more precise status, so proxies and HTTP
+libraries understand them: a body over 1 MiB is 413, and a method a route does not take is 405.
 
 ### Safe retries
 
 `POST` routes that create something accept an `Idempotency-Key` header (any string up to 128
 characters). Sending the same key with the same body again returns the first response instead of
 creating a second thing; the same key with a different body is a `conflict`. Keys are kept for 24
-hours.
+hours, per user. A replayed response carries `Idempotent-Replayed: true`. Only successes are kept:
+after a failure the same key runs the request again. A request sent while the first is still
+running waits for it and replays its answer.
 
 ### Dry runs
 
@@ -77,7 +84,7 @@ and estimated, nothing is created, and the answer is the `Estimate` or `Plan`.
 | `GET /info` | none | `ServerInfo` | Version, setup state, registry and gateway addresses, features |
 | `GET /settings` | read | `Settings` | Everyone may read; the weights and limits are not secret |
 | `PUT /settings` | admin | `Settings` | Replaces the whole document |
-| `GET /events` | read | SSE of `Change` | One `data:` line per change; a comment line every 20 s keeps it open. Members only hear about their own things and platform topics. |
+| `GET /events` | read | SSE of `Change` | One `data:` line per change; a comment line every 20 s keeps it open. Members only hear about their own things and platform topics. A listener that falls too far behind gets `{"topic":"resync"}`: fetch everything again. The stream ends when the credential stops being valid. |
 | `GET /audit` | read | `Page<AuditEvent>` | Members see their own actions; admins see all. Filters: `actor`, `action`, `target`, `since`, `until` |
 
 ## Accounts

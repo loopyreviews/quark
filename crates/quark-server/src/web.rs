@@ -1,0 +1,171 @@
+//! The dashboard: the built single-page app, embedded in the binary.
+//!
+//! Hashed assets (`assets/...`, which Vite names after their content) are cached for a year;
+//! `index.html` is never cached, so a new build is picked up on the next load. Any other GET that
+//! is not a file falls back to `index.html`, so client-side routes load the app, except under the
+//! prefixes that belong to the server, which answer in the API's error envelope.
+
+use std::collections::HashMap;
+use std::sync::LazyLock;
+
+use axum::body::Body;
+use axum::http::{HeaderValue, Method, StatusCode, Uri, header};
+use axum::response::{IntoResponse, Response};
+use quark_model::ApiError;
+
+use crate::error::AppError;
+
+mod dashboard {
+    include!(concat!(env!("OUT_DIR"), "/dashboard.rs"));
+}
+
+/// Paths that belong to the server, never to the app.
+const RESERVED: &[&str] = &["/api", "/v2", "/grafana", "/internal", "/metrics"];
+
+static FILES: LazyLock<HashMap<&'static str, &'static [u8]>> =
+    LazyLock::new(|| dashboard::FILES.iter().copied().collect());
+
+const NOT_BUILT: &str = "<!doctype html><meta charset=utf-8><title>Quark</title>\
+<p>The dashboard was not built into this server. Run <code>npm run build</code> in <code>web/</code> and build the server again.</p>\n";
+
+/// Whether the dashboard was built into this binary.
+pub fn built() -> bool {
+    dashboard::BUILT
+}
+
+fn reserved(path: &str) -> bool {
+    RESERVED
+        .iter()
+        .any(|p| path == *p || path.starts_with(&format!("{p}/")))
+}
+
+fn content_type(path: &str) -> &'static str {
+    let ext = path.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
+    match ext {
+        "html" => "text/html; charset=utf-8",
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "json" | "map" => "application/json",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "ico" => "image/x-icon",
+        "woff" => "font/woff",
+        "woff2" => "font/woff2",
+        "ttf" => "font/ttf",
+        "txt" => "text/plain; charset=utf-8",
+        "webmanifest" => "application/manifest+json",
+        "wasm" => "application/wasm",
+        _ => "application/octet-stream",
+    }
+}
+
+fn file(path: &str, bytes: &'static [u8], cache: &'static str, head: bool) -> Response {
+    let body = if head {
+        Body::empty()
+    } else {
+        Body::from(bytes)
+    };
+    let mut resp = Response::new(body);
+    let h = resp.headers_mut();
+    h.insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static(content_type(path)),
+    );
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
+    h.insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    if let Ok(len) = HeaderValue::from_str(&bytes.len().to_string()) {
+        h.insert(header::CONTENT_LENGTH, len);
+    }
+    resp
+}
+
+fn index(head: bool) -> Response {
+    let mut resp = match FILES.get("index.html") {
+        Some(bytes) => file("index.html", bytes, "no-store", head),
+        None => file("index.html", NOT_BUILT.as_bytes(), "no-store", head),
+    };
+    let h = resp.headers_mut();
+    h.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("same-origin"),
+    );
+    h.insert(
+        header::X_FRAME_OPTIONS,
+        HeaderValue::from_static("SAMEORIGIN"),
+    );
+    resp
+}
+
+/// The router's fallback: the app, or the error envelope under the server's own prefixes.
+pub async fn fallback(method: Method, uri: Uri) -> Response {
+    let path = uri.path();
+    if reserved(path) {
+        return crate::middleware::no_route(method, axum::extract::OriginalUri(uri.clone()))
+            .await
+            .into_response();
+    }
+    let head = method == Method::HEAD;
+    if method != Method::GET && !head {
+        return AppError::from(ApiError::invalid(format!("{path} does not take {method}.")))
+            .with_status(StatusCode::METHOD_NOT_ALLOWED)
+            .into_response();
+    }
+    let rel = path.trim_start_matches('/');
+    if rel.is_empty() || rel == "index.html" {
+        return index(head);
+    }
+    if let Some(bytes) = FILES.get(rel) {
+        let cache = if rel.starts_with("assets/") {
+            "public, max-age=31536000, immutable"
+        } else {
+            "no-cache"
+        };
+        return file(rel, bytes, cache, head);
+    }
+    // A missing hashed asset is an old page asking for a file of an earlier build: answering with
+    // the app would hand it HTML where it expects script.
+    if rel.starts_with("assets/") {
+        return crate::middleware::no_route(method, axum::extract::OriginalUri(uri.clone()))
+            .await
+            .into_response();
+    }
+    index(head)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reserved_prefixes() {
+        for p in [
+            "/api",
+            "/api/v1/x",
+            "/v2/",
+            "/grafana/d/1",
+            "/internal/prom",
+            "/metrics",
+        ] {
+            assert!(reserved(p), "{p}");
+        }
+        for p in ["/", "/jobs", "/apiary", "/metricsboard", "/v2x"] {
+            assert!(!reserved(p), "{p}");
+        }
+    }
+
+    #[test]
+    fn content_types() {
+        assert_eq!(
+            content_type("assets/index-abc.js"),
+            "text/javascript; charset=utf-8"
+        );
+        assert_eq!(content_type("favicon.svg"), "image/svg+xml");
+        assert_eq!(content_type("noext"), "application/octet-stream");
+    }
+}

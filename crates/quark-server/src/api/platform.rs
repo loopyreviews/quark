@@ -1,0 +1,285 @@
+//! Platform routes: server info, settings, the audit log, the event stream, and the probes.
+
+use std::convert::Infallible;
+use std::time::Duration;
+
+use axum::Json;
+use axum::Router;
+use axum::extract::State;
+use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use chrono::{DateTime, Utc};
+use futures::Stream;
+use quark_model::{
+    ApiError, AuditEvent, AuditOutcome, Change, Features, GatewayInfo, Page, RegistryInfo,
+    ServerInfo, Settings,
+};
+use quark_store::AuditFilter;
+use serde::Deserialize;
+use tokio::sync::broadcast::error::RecvError;
+
+use crate::api::{bad_cursor, invalid_field, page_limit};
+use crate::auth::{Admin, Auth, Reader};
+use crate::error::{ApiResult, Body, Query};
+use crate::state::AppState;
+
+/// How often an event stream sends a comment line to keep proxies from closing it.
+pub const KEEPALIVE: Duration = Duration::from_secs(20);
+/// How often an event stream checks that its credential still works.
+const RECHECK: Duration = Duration::from_secs(30);
+
+pub fn routes() -> Router<AppState> {
+    Router::new()
+        .route("/info", get(info))
+        .route("/settings", get(get_settings).put(put_settings))
+        .route("/audit", get(audit))
+        .route("/events", get(events))
+}
+
+/// `/healthz` and `/readyz`, outside `/api/v1`.
+pub fn probes() -> Router<AppState> {
+    Router::new()
+        .route("/healthz", get(healthz))
+        .route("/readyz", get(readyz))
+}
+
+async fn healthz() -> &'static str {
+    "ok"
+}
+
+async fn readyz(State(state): State<AppState>) -> Response {
+    if state.is_shutting_down() {
+        return crate::error::AppError::from(ApiError::unavailable("The server is shutting down."))
+            .into_response();
+    }
+    let limit = Duration::from_secs(3);
+    match tokio::time::timeout(limit, state.store.ping()).await {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => {
+            tracing::warn!(error = %e, "readiness: the database does not answer");
+            return crate::error::AppError::from(ApiError::unavailable(
+                "The database does not answer.",
+            ))
+            .into_response();
+        }
+        Err(_) => {
+            return crate::error::AppError::from(ApiError::unavailable(
+                "The database did not answer within 3 seconds.",
+            ))
+            .into_response();
+        }
+    }
+    match tokio::time::timeout(limit, state.cluster.check()).await {
+        Ok(Ok(())) => "ok".into_response(),
+        Ok(Err(e)) => crate::error::AppError::from(ApiError::unavailable(format!(
+            "The cluster does not answer: {e}"
+        )))
+        .into_response(),
+        Err(_) => crate::error::AppError::from(ApiError::unavailable(
+            "The cluster did not answer within 3 seconds.",
+        ))
+        .into_response(),
+    }
+}
+
+async fn info(State(state): State<AppState>) -> ApiResult<Json<ServerInfo>> {
+    let c = &state.config;
+    let setup_required = state.store.count_active_admins().await? == 0;
+    Ok(Json(ServerInfo {
+        name: "quark".into(),
+        version: env!("CARGO_PKG_VERSION").into(),
+        setup_required,
+        base_url: c.base_url.as_str().trim_end_matches('/').into(),
+        registry: RegistryInfo {
+            push_host: c.registry.push_host.clone(),
+            pull_host: c.registry.pull_host.clone(),
+            insecure: c.registry.insecure,
+        },
+        gateway: GatewayInfo {
+            private_url: c.gateway.private_url.clone().unwrap_or_default(),
+            // Public domains come from ready Cloudflare integrations, which stage 2 adds.
+            public_domains: Vec::new(),
+        },
+        features: Features {
+            metrics: c.metrics.prometheus_url.is_some(),
+            grafana: c.metrics.grafana_url.is_some(),
+            public_services: false,
+            native_runtime: c.native_runtime_class.is_some(),
+        },
+    }))
+}
+
+async fn get_settings(State(state): State<AppState>, _: Reader) -> Json<Settings> {
+    Json((*state.settings()).clone())
+}
+
+async fn put_settings(
+    State(state): State<AppState>,
+    Admin(auth): Admin,
+    Body(settings): Body<Settings>,
+) -> ApiResult<Json<Settings>> {
+    if let Err(message) = settings.validate() {
+        state
+            .audit(
+                &auth.actor(),
+                "settings.update",
+                Some("settings"),
+                AuditOutcome::Denied,
+                format!("Refused new settings: {message}"),
+            )
+            .await;
+        return Err(invalid_field("", "invalid_settings", message));
+    }
+    state.store.put_settings(&settings, state.now()).await?;
+    state.set_settings(settings.clone());
+    state.hub.changed("settings", None, None);
+    state
+        .audit(
+            &auth.actor(),
+            "settings.update",
+            Some("settings"),
+            AuditOutcome::Ok,
+            format!("{} replaced the platform settings.", auth.username()),
+        )
+        .await;
+    Ok(Json(settings))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct AuditQuery {
+    actor: Option<String>,
+    action: Option<String>,
+    target: Option<String>,
+    since: Option<String>,
+    until: Option<String>,
+    limit: Option<u32>,
+    cursor: Option<String>,
+}
+
+fn time_param(name: &str, v: Option<&str>) -> ApiResult<Option<DateTime<Utc>>> {
+    v.map(|s| {
+        DateTime::parse_from_rfc3339(s)
+            .map(|t| t.with_timezone(&Utc))
+            .map_err(|_| {
+                ApiError::invalid(format!(
+                    "{name} must be a time in RFC 3339, like 2026-12-20T09:00:00Z."
+                ))
+                .into()
+            })
+    })
+    .transpose()
+}
+
+async fn audit(
+    State(state): State<AppState>,
+    Reader(auth): Reader,
+    Query(q): Query<AuditQuery>,
+) -> ApiResult<Json<Page<AuditEvent>>> {
+    let limit = page_limit(q.limit)?;
+    let actor = if auth.is_admin() {
+        q.actor
+    } else {
+        match q.actor {
+            Some(a) if a != auth.username() => {
+                return Err(
+                    ApiError::forbidden("Members can only see their own actions.")
+                        .hint("Leave out actor, or ask an admin.")
+                        .into(),
+                );
+            }
+            _ => Some(auth.username().to_string()),
+        }
+    };
+    let before = q
+        .cursor
+        .as_deref()
+        .map(|c| c.parse::<i64>().map_err(|_| bad_cursor()))
+        .transpose()?;
+    let items = state
+        .store
+        .list_audit(&AuditFilter {
+            actor,
+            action: q.action,
+            target: q.target,
+            since: time_param("since", q.since.as_deref())?,
+            until: time_param("until", q.until.as_deref())?,
+            before,
+            limit,
+        })
+        .await?;
+    let next_cursor = (items.len() == limit as usize)
+        .then(|| items.last().map(|e| e.id.to_string()))
+        .flatten();
+    Ok(Json(Page { items, next_cursor }))
+}
+
+/// Whether a change is for this listener: admins hear everything, others their own things and
+/// platform topics.
+fn visible(auth: &Auth, change: &Change) -> bool {
+    auth.is_admin()
+        || match &change.owner {
+            None => true,
+            Some(owner) => owner == auth.username(),
+        }
+}
+
+fn event(change: &Change) -> Event {
+    Event::default().data(serde_json::to_string(change).unwrap_or_else(|_| "{}".into()))
+}
+
+async fn events(
+    State(state): State<AppState>,
+    Reader(auth): Reader,
+) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+    struct Listen {
+        state: AppState,
+        auth: Auth,
+        rx: tokio::sync::broadcast::Receiver<Change>,
+        stop: tokio::sync::watch::Receiver<bool>,
+        recheck: tokio::time::Interval,
+    }
+    let mut recheck = tokio::time::interval(RECHECK);
+    recheck.reset();
+    let listen = Listen {
+        rx: state.hub.subscribe(),
+        stop: state.shutdown_signal(),
+        state,
+        auth,
+        recheck,
+    };
+    let stream = futures::stream::unfold(listen, |mut l| async move {
+        loop {
+            tokio::select! {
+                _ = AppState::stopping(&mut l.stop) => return None,
+                _ = l.recheck.tick() => {
+                    if !crate::auth::still_valid(&l.state, &l.auth).await {
+                        return None;
+                    }
+                }
+                got = l.rx.recv() => match got {
+                    Ok(change) => {
+                        // A change to the listener's own account may have disabled it.
+                        if change.topic == "user"
+                            && change.owner.as_deref() == Some(l.auth.username())
+                            && !crate::auth::still_valid(&l.state, &l.auth).await
+                        {
+                            return None;
+                        }
+                        if visible(&l.auth, &change) {
+                            return Some((Ok(event(&change)), l));
+                        }
+                    }
+                    Err(RecvError::Lagged(_)) => {
+                        // Changes were dropped for this slow listener: ask it to fetch everything.
+                        let resync = Change { topic: "resync".into(), id: None, owner: None };
+                        return Some((Ok(event(&resync)), l));
+                    }
+                    Err(RecvError::Closed) => return None,
+                },
+            }
+        }
+    });
+    Sse::new(stream).keep_alive(KeepAlive::new().interval(KEEPALIVE).text("keepalive"))
+}
