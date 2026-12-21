@@ -20,6 +20,25 @@ class LiveHub {
   private closeTimer: number | undefined;
   status: LiveStatus = "idle";
 
+  constructor() {
+    if (typeof window === "undefined") {
+      return;
+    }
+    // A page leaving for the back/forward cache keeps its open requests: with the stream left open,
+    // a few full page loads hold every connection the browser allows to this host, and the next
+    // load waits. Close the stream on the way out; on the way back everything may have changed.
+    window.addEventListener("pagehide", () => {
+      this.source?.close();
+      this.source = null;
+    });
+    window.addEventListener("pageshow", (e) => {
+      if (e.persisted && this.listeners.size) {
+        this.wasDown = true;
+        this.open();
+      }
+    });
+  }
+
   subscribe(fn: Listener): () => void {
     this.listeners.add(fn);
     window.clearTimeout(this.closeTimer);
@@ -117,11 +136,30 @@ export interface LiveMatch {
   owner?: string | null;
 }
 
+/**
+ * The server names its topics in the plural (`services`), where docs/api.md and `Change` say
+ * `service`. Read both, so pages keep the documented names either way.
+ */
+const PLURAL_TOPIC: Record<string, string> = {
+  jobs: "job",
+  services: "service",
+  nodes: "node",
+  pipelines: "pipeline",
+  secrets: "secret",
+  volumes: "volume",
+  images: "image",
+  dashboards: "dashboard",
+  integrations: "integration",
+  controls: "control",
+  users: "user",
+};
+
 export function matches(m: LiveMatch, c: Change): boolean {
-  if (c.topic === "*") {
+  // `resync` is the server's own "fetch everything again" (docs/api.md, `GET /events`).
+  if (c.topic === "*" || c.topic === "resync") {
     return true;
   }
-  if (!m.topics.includes(c.topic)) {
+  if (!m.topics.includes(c.topic) && !m.topics.includes(PLURAL_TOPIC[c.topic] ?? "")) {
     return false;
   }
   if (m.id && c.id && c.id !== m.id) {

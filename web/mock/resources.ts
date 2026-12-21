@@ -1232,6 +1232,12 @@ export async function resourceRoutes(ctx: ResourceCtx): Promise<boolean> {
   if (path === "/apply" && method === "POST") {
     writer();
     const manifest = (body ?? {}) as Manifest;
+    // Like the server's Manifest (serde, deny_unknown_fields): a key it doesn't take refuses the body.
+    const MANIFEST_KEYS = ["pipeline", "jobs", "services", "dashboards", "controls"];
+    const unknown = Object.keys(manifest).find((k) => !MANIFEST_KEYS.includes(k));
+    if (unknown) {
+      throw new Fail("invalid_request", `The request body does not match what this route takes: unknown field \`${unknown}\`, expected one of ${MANIFEST_KEYS.map((k) => `\`${k}\``).join(", ")}.`);
+    }
     const p = plan(world, st, manifest, u);
     const replace = query.get("replace") === "true";
     if (query.get("dry_run") === "true") {

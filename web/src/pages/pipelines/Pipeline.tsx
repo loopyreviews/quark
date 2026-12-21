@@ -203,13 +203,12 @@ export function PipelinePage({ name }: { name: string }) {
         <Stats count={3}>
           <Stat label="Jobs done" value={p.jobs.length ? `${done} of ${p.jobs.length}` : "None"} />
           <Stat
-            label="Units used"
+            label={p.cu.rate ? `Units used, ${rate(p.cu.rate)} now` : "Units used"}
             value={
               <>
                 {cu(p.cu.used)} <span className="soft">CU</span>
               </>
             }
-            sub={p.cu.rate ? `${rate(p.cu.rate)} now` : undefined}
           />
           <Stat label="Applied" value={<RelativeTime at={p.created_at} />} />
         </Stats>
