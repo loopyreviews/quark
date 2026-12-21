@@ -18,7 +18,7 @@ gives you an invite link.
 
    ```sh title="From a release"
    # The newest version is at https://github.com/loopyreviews/quark/releases/latest
-   version=0.2.0
+   version=0.2.1
    # Or x86_64-apple-darwin, aarch64-unknown-linux-musl, x86_64-unknown-linux-musl.
    target=aarch64-apple-darwin
    # Any directory of yours that is on your PATH.

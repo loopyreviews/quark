@@ -2428,7 +2428,7 @@ dependencies = [
 
 [[package]]
 name = "quark-cli"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2461,7 +2461,7 @@ dependencies = [
 
 [[package]]
 name = "quark-cloudflare"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axum",
  "chrono",
@@ -2479,7 +2479,7 @@ dependencies = [
 
 [[package]]
 name = "quark-gateway"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-trait",
  "axum",
@@ -2509,7 +2509,7 @@ dependencies = [
 
 [[package]]
 name = "quark-kube"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "async-stream",
  "async-trait",
@@ -2534,7 +2534,7 @@ dependencies = [
 
 [[package]]
 name = "quark-mail"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "base64 0.22.1",
  "hmac 0.12.1",
@@ -2548,7 +2548,7 @@ dependencies = [
 
 [[package]]
 name = "quark-model"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "chrono",
  "rand 0.9.5",
@@ -2560,7 +2560,7 @@ dependencies = [
 
 [[package]]
 name = "quark-observe"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "axum",
  "chrono",
@@ -2583,7 +2583,7 @@ dependencies = [
 
 [[package]]
 name = "quark-registry"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -2613,7 +2613,7 @@ dependencies = [
 
 [[package]]
 name = "quark-sched"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "chrono",
  "proptest",
@@ -2623,7 +2623,7 @@ dependencies = [
 
 [[package]]
 name = "quark-server"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anyhow",
  "argon2",
@@ -2676,7 +2676,7 @@ dependencies = [
 
 [[package]]
 name = "quark-store"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "chrono",
  "quark-model",
