@@ -388,10 +388,12 @@
   white-space: normal;
 }
 
-/* On a phone a stat's aside goes under its value, so neither is cut short. */
+/* On a phone a stat's aside goes under its value, so neither is cut short. It is a line of its
+   own there and takes the value's line height again: at its own, the clip cuts its descenders. */
 @media (max-width: 760px) {
   .stat-value > .soft {
     display: block;
+    line-height: inherit;
     overflow: hidden;
     text-overflow: ellipsis;
   }

@@ -534,6 +534,10 @@ button.row:hover,
       inset 0 1px var(--line),
       inset 1px 0 var(--line);
   }
+  /* An odd one out takes its whole row, so the line above it runs the width of the card. */
+  .stat:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
 }
 
 /* ------------------------------------------------------------------ Empty and error */
