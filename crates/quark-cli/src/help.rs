@@ -437,8 +437,8 @@ const HELP: &[Entry] = &[
     (
         "user create",
         "",
-        "With --password-stdin the account is ready to use; without, an invite link is printed for the user to choose their password. The role defaults to member.",
-        "quark user create grace --email grace@example.com --role member\n  printf '%s' \"$PASSWORD\" | quark user create linus --password-stdin",
+        "With --password-stdin the account is ready to use; without, an invite link is printed for the user to choose their password, and emailed to them when the server sends email and they have an address. The output says whether the email went; the link works either way. The role defaults to member.",
+        "quark user create grace --email grace@example.com --role member\n  quark user create grace --email grace@example.com --no-email\n  printf '%s' \"$PASSWORD\" | quark user create linus --password-stdin",
     ),
     (
         "user update",
@@ -467,8 +467,8 @@ const HELP: &[Entry] = &[
     (
         "user invite",
         "",
-        "Prints a one-time link the user opens to choose a password. Use it for a user created without one, or to reset a forgotten password.",
-        "quark user invite grace",
+        "Prints a one-time link the user opens to choose a password, and emails it to them when the server sends email. Use it for a user created without one, or to reset a forgotten password. Earlier links stop working. The output says whether the email went.",
+        "quark user invite grace\n  quark user invite grace --no-email --json",
     ),
     (
         "user directory",
@@ -506,6 +506,42 @@ const HELP: &[Entry] = &[
         "",
         "Opens the settings as YAML in $VISUAL or $EDITOR and saves them when the editor exits. Needs a person at a terminal; scripts use quark settings set.",
         "quark settings edit\n  EDITOR=nano quark settings edit",
+    ),
+    (
+        "settings email get",
+        "",
+        "Whether email is on, what it goes through, the from address and who set it. Secrets are never shown: only whether one is saved.",
+        "quark settings email get\n  quark settings email get --json",
+    ),
+    (
+        "settings email set",
+        "",
+        "Saves the email settings, sealed under the server's master key. Leaving out the secret keeps the one saved for the same provider. Refused when the server's environment configures email (QUARK_MAIL_*).",
+        "quark settings email set ses --from 'Quark <noreply@example.com>' --region eu-west-1 --access-key-id AKIAIOSFODNN7EXAMPLE --secret-file ses.key\n  quark settings email set smtp --from noreply@example.com --host smtp.example.com --username quark --password-file smtp.pw",
+    ),
+    (
+        "settings email set ses",
+        "",
+        "Sends through Amazon SES's SMTP interface (email-smtp.<region>.amazonaws.com). The identity of the from address must be verified in that region, and the IAM user needs ses:SendRawEmail on it. Quark derives the SMTP password from the secret access key; the key comes from --secret-file, --secret-env or --secret-stdin, never the command line.",
+        "quark settings email set ses --from 'Quark <noreply@example.com>' --region eu-west-1 --access-key-id AKIAIOSFODNN7EXAMPLE --secret-file ses.key\n  quark settings email set ses --from noreply@example.com --region us-east-1 --access-key-id AKIAIOSFODNN7EXAMPLE --port 587 --secret-env SES_SECRET",
+    ),
+    (
+        "settings email set smtp",
+        "",
+        "Sends through any SMTP server. --security is starttls (the default, on 587), tls (on 465) or none (port 25, only for a relay on a trusted network). The password comes from --password-file, --password-env or --password-stdin; with no username, Quark does not sign in.",
+        "quark settings email set smtp --from noreply@example.com --host smtp.example.com --username quark --password-file smtp.pw\n  quark settings email set smtp --from noreply@example.com --host smtp.example.com --security tls",
+    ),
+    (
+        "settings email test",
+        "",
+        "Sends a test email to your own address through the saved settings. When it fails, the mail server's answer is the error (exit 4); it is not retried.",
+        "quark settings email test",
+    ),
+    (
+        "settings email off",
+        "",
+        "Forgets the saved settings. Invites and resets still make links for an admin to pass on; forgotten-password requests are refused.",
+        "quark settings email off --yes",
     ),
     // tools
     (

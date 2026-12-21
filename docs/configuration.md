@@ -90,3 +90,26 @@ The chart runs Prometheus and Grafana as containers in the server's pod, listeni
 only. Nothing but the server can reach them, which is what makes the embedded Grafana safe: it
 trusts the user name the server passes it. Both reach the server over the pod's loopback too,
 and the chart sets `QUARK_GRAFANA_DATASOURCE_URL` to say so.
+
+## Email
+
+Quark mails invite links, links to reset a forgotten password, and links that confirm a new
+address. With none of these variables set, email is off until an admin turns it on in the
+dashboard (Settings, Email) or with `quark settings email set`; set here, those settings are
+read-only. Set `QUARK_MAIL_FROM` and exactly one way to send. A half-set group stops start-up
+with an error naming the variable that is missing or wrong.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `QUARK_MAIL_FROM` | off | The address mail comes from, with an optional name: `Quark <noreply@example.com>` |
+| `QUARK_MAIL_SES_REGION` | | Amazon SES, through its SMTP interface: the region of the verified identity, like `eu-west-1` |
+| `QUARK_MAIL_SES_ACCESS_KEY_ID` | | The IAM user's access key ID |
+| `QUARK_MAIL_SES_SECRET_ACCESS_KEY_FILE` | | A file holding the IAM user's secret access key. Quark derives the SMTP password from it. `QUARK_MAIL_SES_SECRET_ACCESS_KEY` takes the value itself. |
+| `QUARK_MAIL_SES_PORT` | `465` | `465` (TLS) or `587` (STARTTLS) |
+| `QUARK_MAIL_SMTP_URL_FILE` | | Any other mail server: a file holding a URL, `smtps://user:password@smtp.example.com:465` for TLS or `smtp://user:password@smtp.example.com:587?tls=required` for STARTTLS. Percent-encode special characters in the user and password. `QUARK_MAIL_SMTP_URL` takes the value itself. |
+| `QUARK_MAIL_DIR` | | Development: write each email as an `.eml` file in this directory instead of sending it |
+| `QUARK_MAIL_HELO` | host of `QUARK_BASE_URL` | The name the server gives itself to the mail server |
+
+Links in email are built from `QUARK_BASE_URL`, so set it to the address people open. TLS is
+checked against the operating system's certificate roots. Each step of a send has 10 seconds
+and a whole send 30. An error gives the mail server's answer in one line and never the password.

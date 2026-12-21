@@ -7,8 +7,9 @@ use serde_json::{Map, Value, json};
 use super::{done, list_limit, show};
 use crate::Ctx;
 use crate::cli::{
-    AuditArgs, CloudflareSub, DomainSub, IntegrationSub, NodeSub, PolicySetArgs, PolicySub,
-    SettingsSub, UsageArgs, UsageGroupArg, UserSub,
+    AuditArgs, CloudflareSub, DomainSub, EmailCmd, EmailProvider, EmailSub, IntegrationSub,
+    NodeSub, PolicySetArgs, PolicySub, SettingsSub, SmtpSecurityArg, UsageArgs, UsageGroupArg,
+    UserSub,
 };
 use crate::client::{Call, idempotency_key, seg};
 use crate::error::{CliError, Result};
@@ -239,6 +240,7 @@ pub fn user(ctx: &Ctx, cmd: UserSub) -> Result<i32> {
             let body = json!({
                 "username": a.username, "email": a.email, "display_name": a.display_name,
                 "role": a.role.unwrap_or_default().as_str(), "password": password,
+                "send_email": !a.no_email,
             });
             let key = idempotency_key(a.write.idempotency_key.as_deref())?;
             let v = c.send(
@@ -317,6 +319,7 @@ pub fn user(ctx: &Ctx, cmd: UserSub) -> Result<i32> {
         UserSub::Invite(a) => {
             let v = c.send(
                 Call::post(format!("{}/invite", upath(&a.username)))
+                    .query_opt("send_email", a.no_email.then_some("false"))
                     .action(format!("invite {}", a.username)),
             )?;
             show(ctx, &v, render::invite)
@@ -459,6 +462,7 @@ pub fn settings(ctx: &Ctx, cmd: SettingsSub) -> Result<i32> {
     let c = ctx.authed()?;
     match cmd {
         SettingsSub::Get => show(ctx, &c.get("/settings")?, render::yaml),
+        SettingsSub::Email(e) => email(ctx, e),
         SettingsSub::Set(a) => {
             let next: Value = match &a.file {
                 Some(f) => read_document(f)?,
@@ -546,6 +550,104 @@ pub fn settings(ctx: &Ctx, cmd: SettingsSub) -> Result<i32> {
             )
         }
     }
+}
+
+fn email(ctx: &Ctx, cmd: EmailCmd) -> Result<i32> {
+    let c = ctx.authed()?;
+    match cmd.command.unwrap_or(EmailSub::Get) {
+        EmailSub::Get => show(ctx, &c.get("/settings/mail")?, render::mail_settings),
+        EmailSub::Set(set) => {
+            let body = match set.provider {
+                EmailProvider::Ses(a) => {
+                    let secret = read_email_secret(
+                        ctx,
+                        a.secret.secret_file.as_deref(),
+                        a.secret.secret_env.as_deref(),
+                        a.secret.secret_stdin,
+                        "secret access key",
+                    )?;
+                    let mut b = json!({
+                        "provider": "ses", "from": a.from, "region": a.region,
+                        "access_key_id": a.access_key_id, "port": a.port,
+                    });
+                    if let Some(s) = secret {
+                        b["secret_access_key"] = json!(s);
+                    }
+                    b
+                }
+                EmailProvider::Smtp(a) => {
+                    let password = read_email_secret(
+                        ctx,
+                        a.password_file.as_deref(),
+                        a.password_env.as_deref(),
+                        a.password_stdin,
+                        "SMTP password",
+                    )?;
+                    let (security, port) = match a.security {
+                        SmtpSecurityArg::Tls => ("tls", 465),
+                        SmtpSecurityArg::Starttls => ("starttls", 587),
+                        SmtpSecurityArg::None => ("none", 25),
+                    };
+                    let mut b = json!({
+                        "provider": "smtp", "from": a.from, "host": a.host,
+                        "port": a.port.unwrap_or(port), "security": security,
+                        "username": a.username,
+                    });
+                    if let Some(p) = password {
+                        b["password"] = json!(p);
+                    }
+                    b
+                }
+            };
+            show(
+                ctx,
+                &c.send(
+                    Call::new(Method::PUT, "/settings/mail")
+                        .json(body)
+                        .action("save the email settings"),
+                )?,
+                render::mail_settings,
+            )
+        }
+        EmailSub::Test => show(
+            ctx,
+            &c.send(
+                Call::post("/settings/mail/test")
+                    .action("send a test email")
+                    .once(),
+            )?,
+            render::mail_test,
+        ),
+        EmailSub::Off(y) => {
+            confirm(
+                &ctx.out,
+                y.yes,
+                "Stop sending email? Invite and reset links are then shown to copy by hand.",
+            )?;
+            c.send(Call::new(Method::DELETE, "/settings/mail").action("turn email off"))?;
+            done(ctx, "Email is off.", "off")
+        }
+    }
+}
+
+/// A secret for the email settings, from a file, a variable or stdin; `None` keeps the saved one.
+fn read_email_secret(
+    ctx: &Ctx,
+    file: Option<&std::path::Path>,
+    env: Option<&str>,
+    stdin: bool,
+    what: &str,
+) -> Result<Option<String>> {
+    let s = match read_secret_from(file, env, false)? {
+        Some(s) => s,
+        None if stdin => read_secret_stdin(&ctx.out, what, false)?,
+        None => return Ok(None),
+    };
+    let s = s.trim().to_string();
+    if s.is_empty() {
+        return Err(CliError::usage(format!("The {what} is empty.")));
+    }
+    Ok(Some(s))
 }
 
 /// Sets `a.b.c` in a JSON document. Every key on the way must already exist, so a typo is an

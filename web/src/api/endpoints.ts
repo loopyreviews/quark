@@ -4,8 +4,16 @@ import { api, newIdempotencyKey, type RequestOptions } from "./client.ts";
 import type {
   AcceptInvite,
   AuditEvent,
+  ChangeEmail,
+  ConfirmedEmail,
+  ConfirmEmail,
   CreatedUser,
   CreateUser,
+  EmailChange,
+  ForgotPassword,
+  MailSettings,
+  MailTest,
+  SetMailSettings,
   Dashboard,
   DashboardSpec,
   DashboardTarget,
@@ -55,6 +63,11 @@ export const getInfo = (o: Signal = {}) => api<ServerInfo>("/info", o);
 export const getSettings = (o: Signal = {}) => api<Settings>("/settings", o);
 export const putSettings = (body: Settings) => api<Settings>("/settings", { method: "PUT", body });
 
+export const getMailSettings = (o: Signal = {}) => api<MailSettings>("/settings/mail", o);
+export const putMailSettings = (body: SetMailSettings) => api<MailSettings>("/settings/mail", { method: "PUT", body });
+export const deleteMailSettings = () => api<null>("/settings/mail", { method: "DELETE" });
+export const testMail = () => api<MailTest>("/settings/mail/test", { method: "POST" });
+
 export interface AuditFilter {
   actor?: string;
   action?: string;
@@ -76,6 +89,10 @@ export const setup = (body: Setup) => api<Me>("/auth/setup", { method: "POST", b
 export const changePassword = (body: ChangePassword) => api<null>("/auth/password", { method: "POST", body });
 export const getInvite = (token: string, o: Signal = {}) => api<Invite>(`/auth/invites/${enc(token)}`, o);
 export const acceptInvite = (body: AcceptInvite) => api<Me>("/auth/invites/accept", { method: "POST", body });
+export const forgotPassword = (body: ForgotPassword) => api<null>("/auth/password/forgot", { method: "POST", body });
+export const changeEmail = (body: ChangeEmail) => api<EmailChange>("/auth/email", { method: "POST", body });
+export const cancelEmailChange = () => api<null>("/auth/email", { method: "DELETE" });
+export const confirmEmail = (body: ConfirmEmail) => api<ConfirmedEmail>("/auth/email/confirm", { method: "POST", body });
 export const getDeviceRequest = (userCode: string, o: Signal = {}) => api<DeviceRequest>(`/auth/device/${enc(userCode)}`, o);
 export const decideDevice = (body: DeviceDecision) => api<null>("/auth/device/approve", { method: "POST", body });
 
@@ -90,7 +107,8 @@ export const listUsers = (q: { limit?: number; cursor?: string } = {}, o: Signal
 export const getUser = (username: string, o: Signal = {}) => api<User>(`/users/${enc(username)}`, o);
 export const createUser = (body: CreateUser, idempotencyKey = newIdempotencyKey()) => api<CreatedUser>("/users", { method: "POST", body, idempotencyKey });
 export const updateUser = (username: string, body: UpdateUser) => api<User>(`/users/${enc(username)}`, { method: "PATCH", body });
-export const inviteUser = (username: string) => api<Invite>(`/users/${enc(username)}/invite`, { method: "POST" });
+export const inviteUser = (username: string, sendEmail = true) =>
+  api<Invite>(`/users/${enc(username)}/invite`, { method: "POST", query: { send_email: sendEmail ? undefined : "false" } });
 export const deleteUser = (username: string, force = false) => api<null>(`/users/${enc(username)}`, { method: "DELETE", query: { force } });
 
 // ------------------------------------------------------------------------------ Jobs

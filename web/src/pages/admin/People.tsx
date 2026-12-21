@@ -4,7 +4,7 @@
 import { useMemo, useRef, useState } from "react";
 import { newIdempotencyKey } from "../../api/client.ts";
 import { createUser, listUserUsage } from "../../api/endpoints.ts";
-import type { CreatedUser, Role, User, UserUsage } from "../../api/types.ts";
+import type { CreatedUser, Delivery, Role, User, UserUsage } from "../../api/types.ts";
 import { ago } from "../../lib/format.ts";
 import { useResource } from "../../lib/resource.ts";
 import { displayNameError, newPasswordError, optionalEmailError, usernameError } from "../../lib/validation.ts";
@@ -20,8 +20,38 @@ import { useNow } from "../../ui/RelativeTime.tsx";
 import { WindowCell } from "../usage/parts.tsx";
 import { AdminOnly, DisabledBadge, ROLE_OPTIONS, RoleBadge, allUsers } from "./parts.tsx";
 
+/** The one line under an invite's heading: what happened to the email, and what to do next. */
+export function inviteLine(username: string, url: string | undefined, email: Delivery | undefined, reset = false): string {
+  if (!url) {
+    return `${username} can sign in with the password you chose.`;
+  }
+  const what = reset ? "choose a new password" : "choose a password";
+  switch (email?.status) {
+    case "sent":
+      return `Emailed to ${email.to}. The link below works once, for 7 days.`;
+    case "failed":
+      return `The email to ${email.to} didn't send, so send ${username} the link below yourself.`;
+    case "no_address":
+      return `${username} has no email address, so send them the link below to ${what}.`;
+    default:
+      return `Send ${username} the link below to ${what}. It works once, for 7 days.`;
+  }
+}
+
 /** The result of an invite: the person's picture with a check, what happened, and the link. */
-export function InviteResult({ user, url, title }: { user: Pick<User, "username" | "display_name">; url?: string; title: string }) {
+export function InviteResult({
+  user,
+  url,
+  title,
+  email,
+  reset,
+}: {
+  user: Pick<User, "username" | "display_name">;
+  url?: string;
+  title: string;
+  email?: Delivery;
+  reset?: boolean;
+}) {
   return (
     <div className="stack">
       <div className="result-head">
@@ -33,7 +63,7 @@ export function InviteResult({ user, url, title }: { user: Pick<User, "username"
         </span>
         <div>
           <h2 className="result-title">{title}</h2>
-          <p className="result-line">{url ? `Send ${user.username} the link below to choose a password. It works once, for 7 days.` : `${user.username} can sign in with the password you chose.`}</p>
+          <p className="result-line">{inviteLine(user.username, url, email, reset)}</p>
         </div>
       </div>
       {url ? (
@@ -42,6 +72,7 @@ export function InviteResult({ user, url, title }: { user: Pick<User, "username"
           <CopyButton text={url} tone="primary" />
         </div>
       ) : null}
+      {email?.status === "failed" ? <p className="field-error mail-reply">{email.error}</p> : null}
     </div>
   );
 }
@@ -85,7 +116,7 @@ function AddPerson({ open, onClose, onCreated }: { open: boolean; onClose: () =>
           </>
         }
       >
-        <InviteResult user={created.user} url={created.invite_url} title={created.invite_url ? "Invite created" : "Account created"} />
+        <InviteResult user={created.user} url={created.invite_url} email={created.invite_email} title={created.invite_url ? "Invite created" : "Account created"} />
       </Modal>
     );
   }

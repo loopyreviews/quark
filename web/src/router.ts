@@ -13,6 +13,9 @@ export type Route =
   | { name: "signin" }
   | { name: "setup" }
   | { name: "invite"; token: string }
+  | { name: "reset"; token: string }
+  | { name: "forgot" }
+  | { name: "confirm-email"; token: string }
   | { name: "device" }
   | { name: "kit" }
   | { name: "services" }
@@ -144,6 +147,17 @@ export function parseRoute(pathname: string): Route {
   if (m) {
     return { name: "invite", token: m[1] };
   }
+  m = /^\/reset\/([A-Za-z0-9_-]{1,256})$/.exec(p);
+  if (m) {
+    return { name: "reset", token: m[1] };
+  }
+  if (p === "/forgot-password") {
+    return { name: "forgot" };
+  }
+  m = /^\/confirm-email\/([A-Za-z0-9_-]{1,256})$/.exec(p);
+  if (m) {
+    return { name: "confirm-email", token: m[1] };
+  }
   if (p === "/kit") {
     return { name: "kit" };
   }
@@ -231,6 +245,7 @@ export const paths = {
   account: () => "/account",
   signin: (next?: string) => (next && next !== "/" ? `/signin?next=${encodeURIComponent(next)}` : "/signin"),
   setup: () => "/setup",
+  forgot: () => "/forgot-password",
   device: (code?: string) => (code ? `/device?code=${encodeURIComponent(code)}` : "/device"),
   service: (id: string) => `/services/${encodeURIComponent(id)}`,
   services: () => "/services",

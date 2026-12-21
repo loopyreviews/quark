@@ -26,6 +26,32 @@
   value: {{ $value | quote }}
 {{- end }}
 {{- end }}
+{{- with .Values.mail }}
+{{- if .provider }}
+{{- if eq .provider "ses" }}
+{{- if not (and .ses.region .ses.accessKeyId) }}
+{{- fail "Set mail.ses.region and mail.ses.accessKeyId for mail.provider=ses." }}
+{{- end }}
+- name: QUARK_MAIL_SES_REGION
+  value: {{ .ses.region | quote }}
+- name: QUARK_MAIL_SES_ACCESS_KEY_ID
+  value: {{ .ses.accessKeyId | quote }}
+- name: QUARK_MAIL_SES_PORT
+  value: {{ .ses.port | quote }}
+- name: QUARK_MAIL_SES_SECRET_ACCESS_KEY_FILE
+  value: /etc/quark/mail/secret
+{{- else }}
+- name: QUARK_MAIL_SMTP_URL_FILE
+  value: /etc/quark/mail/secret
+{{- end }}
+- name: QUARK_MAIL_FROM
+  value: {{ .from | quote }}
+{{- with .helo }}
+- name: QUARK_MAIL_HELO
+  value: {{ . | quote }}
+{{- end }}
+{{- end }}
+{{- end }}
 {{- range $key := list "master-key" "setup-token" "metrics-token" }}
 - name: QUARK_{{ $key | upper | replace "-" "_" }}
   valueFrom:

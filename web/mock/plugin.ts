@@ -4,14 +4,16 @@
 // file (see vite.config.ts), so none of it reaches the bundle the server embeds.
 //
 // Sign in as ada (admin), grace, linus or tomas (members) or noor (viewer); every password is
-// `correct-horse-battery`. Scenarios switch the world: `/__mock/scenario?name=setup|empty|down|slow|default`.
+// `correct-horse-battery`. Scenarios switch the world: `/__mock/scenario?name=setup|empty|down|slow|default`;
+// `/__mock/mail?mode=settings|environment|off|failing` switches how email goes (see mail.ts).
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomBytes } from "node:crypto";
 import type { Plugin } from "vite";
 import type { ApiErrorBody, ErrorCode, JobSpec, Priority, Scope, Token, Violation } from "../src/api/types.ts";
 import { resourceRoutes, seedResources } from "./resources.ts";
-import { grafanaStandIn, part2Route } from "./part2.ts";
-import { DEVICE_CODE, INVITE_TOKEN, PASSWORD, SETUP_TOKEN, World, endLines, iso, linesSoFar, logLines, type Scenario } from "./world.ts";
+import { mailRoutes, setMailMode } from "./mail.ts";
+import { audit, grafanaStandIn, part2Route } from "./part2.ts";
+import { DEVICE_CODE, INVITE_TOKEN, PASSWORD, SETUP_TOKEN, World, endLines, iso, linesSoFar, logLines, type MailMode, type Scenario } from "./world.ts";
 
 const PREFIX = "/api/v1";
 const STATUS: Record<ErrorCode, number> = {
@@ -120,7 +122,8 @@ export function mockApi(): Plugin {
 
     // CSRF: a signed-in unsafe request must echo the readable cookie in a header. The routes that
     // need no credential (signing in, setup, accepting an invite) don't check it.
-    const open = path === "/auth/login" || path === "/auth/setup" || path === "/auth/invites/accept";
+    const open =
+      path === "/auth/login" || path === "/auth/setup" || path === "/auth/invites/accept" || path === "/auth/password/forgot" || path === "/auth/email/confirm";
     if (s && !open && method !== "GET" && method !== "HEAD" && req.headers["x-quark-csrf"] !== s.csrf) {
       throw new Fail("forbidden", "The request is missing its CSRF header.", { hint: "Reload the page and try again." });
     }
@@ -152,6 +155,23 @@ export function mockApi(): Plugin {
       throw new Fail(code, message, extra);
     };
     seedResources(world);
+    const mailContext = {
+      world,
+      method,
+      path,
+      query,
+      body,
+      me,
+      admin,
+      send: (status: number, b?: unknown) => send(res, status, b),
+      fail,
+      startSession: (username: string) => startSession(res, username),
+      audit: (actor: string, action: string, target: string | undefined, summary: string, outcome: "ok" | "denied" | "error" = "ok") =>
+        audit(world, actor, action, target, summary, outcome),
+    };
+    if (world.users.length && mailRoutes(mailContext)) {
+      return;
+    }
     if (part2Route({ world, method, path, query, body, me, admin, send: (status, b) => send(res, status, b), fail })) {
       return;
     }
@@ -539,6 +559,11 @@ export function mockApi(): Plugin {
           streams.clear();
           world = new World(name);
           return send(res, 200, { scenario: name });
+        }
+        if (url.pathname === "/__mock/mail") {
+          const mode = (url.searchParams.get("mode") ?? "settings") as MailMode;
+          setMailMode(world, mode);
+          return send(res, 200, { mail: mode });
         }
         if (grafanaStandIn(url.pathname, res, req)) {
           return;

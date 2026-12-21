@@ -19,6 +19,8 @@ const NAMES = [
   // Part 2: nodes, usage, dashboards and admin.
   "arrow-back-up", "arrow-narrow-down", "arrow-narrow-up", "chart-area-line", "chart-dots", "gauge",
   "infinity", "number", "robot", "table", "user-off", "user-plus",
+  // Email.
+  "brand-aws", "mail", "mail-forward", "folder", "send",
 ];
 
 const dir = new URL("../node_modules/@tabler/icons/icons/outline/", import.meta.url);

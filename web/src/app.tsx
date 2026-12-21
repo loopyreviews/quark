@@ -8,7 +8,7 @@ import { LoadingShell, NotFound, ServerDown } from "./shell/frame.tsx";
 import { Shell, type NavKey } from "./shell/Shell.tsx";
 import { ErrorBoundary } from "./ui/ErrorBoundary.tsx";
 import { Account } from "./pages/Account.tsx";
-import { AcceptInvite, Device, SignIn, Setup } from "./pages/auth.tsx";
+import { AcceptInvite, ConfirmEmail, Device, ForgotPassword, SignIn, Setup } from "./pages/auth.tsx";
 import { JobPage } from "./pages/Job.tsx";
 import { Jobs } from "./pages/Jobs.tsx";
 import { NewJob } from "./pages/NewJob.tsx";
@@ -31,7 +31,7 @@ import { Explore } from "./pages/dashboards/Explore.tsx";
 // never bundled.
 const Kit = import.meta.env.DEV ? lazy(() => import("./kit/Kit.tsx")) : null;
 
-const PUBLIC = new Set<Route["name"]>(["signin", "setup", "invite"]);
+const PUBLIC = new Set<Route["name"]>(["signin", "setup", "invite", "reset", "forgot", "confirm-email"]);
 
 function activeKey(r: Route): NavKey {
   const resource = resourceKey(r);
@@ -150,8 +150,14 @@ export function App() {
   if (route.name === "setup") {
     return <Redirect to={me ? paths.overview() : paths.signin()} />;
   }
-  if (route.name === "invite") {
+  if (route.name === "invite" || route.name === "reset") {
     return <AcceptInvite token={route.token} />;
+  }
+  if (route.name === "confirm-email") {
+    return <ConfirmEmail token={route.token} signedIn={!!me} />;
+  }
+  if (route.name === "forgot") {
+    return me ? <Redirect to={paths.account()} /> : <ForgotPassword />;
   }
   if (!me) {
     if (route.name === "signin") {

@@ -283,7 +283,7 @@ function PersonView({ username }: { username: string }) {
                 <SettingRow name="Name">
                   <AutoTextField label="Name" value={u.display_name} validate={(v) => (v.trim() ? displayNameError(v) : "Enter a name.")} save={(v) => change({ display_name: v.trim() })} />
                 </SettingRow>
-                <SettingRow name="Email">
+                <SettingRow name="Email" why={u.email && u.email_confirmed === false ? "Unconfirmed: no password resets." : undefined}>
                   <AutoTextField label="Email" value={u.email ?? ""} placeholder="None" validate={optionalEmailError} save={(v) => change({ email: v.trim() })} />
                 </SettingRow>
                 <SettingRow name="Username">
@@ -318,7 +318,15 @@ function PersonView({ username }: { username: string }) {
               </Button>
             }
           >
-            {invite ? <InviteResult user={u} url={invite.url} title="New invite link" /> : null}
+            {invite ? (
+              <InviteResult
+                user={u}
+                url={invite.url}
+                email={invite.email}
+                reset={invite.kind === "reset"}
+                title={invite.kind === "reset" ? "Reset link created" : "Invite created"}
+              />
+            ) : null}
           </Modal>
         </>
       )}

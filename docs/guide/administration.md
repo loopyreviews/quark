@@ -18,12 +18,67 @@ quark auth setup --server https://quark.example.com --username ada \
 ```sh
 quark user create grace --email grace@example.com --role member   # prints an invite link, valid 7 days
 quark user invite grace                                           # a new link; also resets a password
+quark user invite grace --no-email                                # the link only, even with email on
 quark user update grace --role admin
 quark user disable linus --yes                                    # signs out, stops their work
 quark user enable linus
 ```
 
 Roles: `admin` can do everything; `member` runs work within limits; `viewer` reads.
+
+## Email
+
+With email on, Quark mails the links an admin would otherwise pass on by hand: invites, links to
+reset a forgotten password (from "Forgot password?" on the sign-in page), and links that confirm
+a new address. `quark user create` and `quark user invite` then say whether the email was sent,
+failed (with the mail server's answer) or was not sent, and print the link either way;
+`--no-email` keeps it to the link.
+
+Turn it on in the dashboard under Settings, Email, or from the CLI. Either way the secret is
+sealed under the master key and never shown again. Send yourself a test before relying on it:
+
+```sh
+quark settings email set ses --from 'Quark <noreply@example.com>' --region eu-west-1 \
+    --access-key-id AKIAIOSFODNN7EXAMPLE --secret-file ./ses-secret-access-key
+quark settings email test        # to your own address; prints the mail server's answer
+quark settings email off --yes
+```
+
+Any other mail server works with `quark settings email set smtp --host smtp.example.com` and its
+username and password. When the server's environment configures email (`QUARK_MAIL_*`, see
+[configuration](../configuration.md#email)), these settings are read-only.
+
+A reset link goes only to a confirmed address. An address is confirmed when an admin sets it, or
+when its owner follows the link Quark mails to it. Addresses from before email was on stay
+unconfirmed until one of those happens; the person's own Account page offers to confirm theirs.
+
+### Amazon SES
+
+Quark sends through SES's SMTP interface, with a key of an IAM user that may do nothing else.
+
+1. In the SES console, in the region you will send from, create an identity for your domain
+   (`example.com`) and add the DKIM records it lists to your DNS. Wait until it is verified.
+   A new account is in the SES sandbox and can only send to verified addresses until you ask
+   AWS for production access.
+2. In IAM, create a user without console access, with only this inline policy, using your
+   region, account ID and domain:
+
+   ```json fragment
+   {
+     "Version": "2012-10-17",
+     "Statement": [{
+       "Effect": "Allow",
+       "Action": "ses:SendRawEmail",
+       "Resource": "arn:aws:ses:eu-west-1:111122223333:identity/example.com"
+     }]
+   }
+   ```
+
+3. Create an access key for that user. Give Quark the region, the access key ID and the secret
+   access key, as above, and delete the file afterwards. Quark derives SES's SMTP password from
+   the secret key itself; do not use the SES console's separate SMTP credentials.
+4. Send a test. The cluster must reach `email-smtp.<region>.amazonaws.com` on port 465 (or 587
+   with `--port 587`).
 
 ## Limits
 
@@ -113,3 +168,4 @@ quark registry gc
 
 - `quark user --help`, `quark settings set --help`, `quark node set --help`
 - `quark explain policy` (roles, permissions, limits and settings)
+- `quark explain email` (invites, password resets and the email settings)

@@ -1493,9 +1493,29 @@ pub fn invite(color: bool, v: &Value) -> Result<String> {
     let i: Invite = parse(v)?;
     let mut d = Details::new(color);
     d.add("user", &i.username);
+    if i.kind == InviteKind::Reset {
+        d.add("for", "a new password");
+    }
     d.opt("link", i.url.clone());
     d.add("expires", time_and_ago(i.expires_at));
+    if let Some(e) = &i.email {
+        d.add("email", delivery(color, e));
+    }
     Ok(d.render())
+}
+
+/// How an invite's email went, in a few words.
+pub fn delivery(color: bool, d: &Delivery) -> String {
+    match d {
+        Delivery::Sent { to } => format!("{} to {to}", paint(color, Style::Green, "sent")),
+        Delivery::Failed { to, error } => format!(
+            "{} to {to}: {error} (send the link yourself)",
+            paint(color, Style::Red, "failed")
+        ),
+        Delivery::Off => "not sent: this server does not send email".into(),
+        Delivery::NoAddress => "not sent: no email address".into(),
+        Delivery::Skipped => "not sent (--no-email)".into(),
+    }
 }
 
 pub fn created_user(color: bool, v: &Value) -> Result<String> {
@@ -1508,7 +1528,64 @@ pub fn created_user(color: bool, v: &Value) -> Result<String> {
     if let Some(url) = &c.invite_url {
         s.push_str(&format!("Invite link (valid 7 days, shown once): {url}\n"));
     }
+    if let Some(e) = &c.invite_email {
+        s.push_str(&format!("Email: {}\n", delivery(color, e)));
+    }
     Ok(s)
+}
+
+pub fn mail_settings(color: bool, v: &Value) -> Result<String> {
+    let m: MailSettings = parse(v)?;
+    let mut d = Details::new(color);
+    d.add(
+        "email",
+        match m.source {
+            MailSource::Off => paint(color, Style::Dim, "off"),
+            MailSource::Environment => format!(
+                "{} (set by the server's environment; read-only)",
+                paint(color, Style::Green, "on")
+            ),
+            MailSource::Settings => paint(color, Style::Green, "on"),
+        },
+    );
+    d.opt("via", m.via.clone());
+    d.opt("from", m.from.clone());
+    if let Some(ses) = &m.ses {
+        d.add("region", &ses.region);
+        d.add("access key id", &ses.access_key_id);
+        d.add("port", ses.port.to_string());
+    }
+    if let Some(smtp) = &m.smtp {
+        d.add("host", format!("{}:{}", smtp.host, smtp.port));
+        d.add(
+            "security",
+            match smtp.security {
+                SmtpSecurity::Tls => "TLS",
+                SmtpSecurity::Starttls => "STARTTLS",
+                SmtpSecurity::None => "none",
+            },
+        );
+        if !smtp.username.is_empty() {
+            d.add("username", &smtp.username);
+        }
+    }
+    if m.source == MailSource::Settings {
+        d.add("secret", if m.has_secret { "saved" } else { "none" });
+    }
+    if let (Some(by), Some(at)) = (&m.updated_by, m.updated_at) {
+        d.add("updated", format!("{} by {by}", time_and_ago(at)));
+    }
+    Ok(d.render())
+}
+
+pub fn mail_test(color: bool, v: &Value) -> Result<String> {
+    let t: MailTest = parse(v)?;
+    Ok(format!(
+        "{} a test email to {} through {}.\n",
+        paint(color, Style::Green, "Sent"),
+        t.to,
+        t.via
+    ))
 }
 
 pub fn audit(color: bool, v: &Value) -> Result<String> {

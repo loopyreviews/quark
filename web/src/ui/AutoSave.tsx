@@ -57,12 +57,14 @@ export interface AutoTextFieldProps {
   suffix?: ReactNode;
   disabled?: boolean;
   inputMode?: "text" | "numeric" | "decimal";
+  /** A secret: typed hidden, and never filled in by the browser. */
+  secret?: boolean;
   className?: string;
   /** Hears every keystroke, and the value the field goes back to, for previews that follow typing. */
   onDraft?: (draft: string) => void;
 }
 
-export function AutoTextField({ value, validate, save, label, showLabel, mono, placeholder, suffix, disabled, inputMode, className, onDraft }: AutoTextFieldProps) {
+export function AutoTextField({ value, validate, save, label, showLabel, mono, placeholder, suffix, disabled, inputMode, secret, className, onDraft }: AutoTextFieldProps) {
   const [draft, setDraft] = useState(value);
   const [editing, setEditing] = useState(false);
   const [serverError, setServerError] = useState<string | null>(null);
@@ -110,6 +112,8 @@ export function AutoTextField({ value, validate, save, label, showLabel, mono, p
       suffix={suffix}
       disabled={disabled}
       inputMode={inputMode}
+      type={secret ? "password" : undefined}
+      autoComplete={secret ? "new-password" : undefined}
       mark={mark}
       error={problem ?? serverError}
       onChange={(v) => {

@@ -1,6 +1,6 @@
 ---
 name: quark-admin
-description: Administer a Quark platform as an admin. Use it for first setup, inviting and managing users, roles and per-user policy overrides, weekly and monthly compute-unit (CU) limits, the CU weights, queue settings, node pools and reserves, draining a node, connecting Cloudflare for public services, reading the audit log, and registry garbage collection.
+description: Administer a Quark platform as an admin. Use it for first setup, inviting and managing users, roles and per-user policy overrides, weekly and monthly compute-unit (CU) limits, the CU weights, queue settings, node pools and reserves, draining a node, connecting Cloudflare for public services, email for invites and password resets (SES or SMTP), reading the audit log, and registry garbage collection.
 ---
 
 # Administering Quark
@@ -27,13 +27,17 @@ Roles: `admin` (everything), `member` (submits work within limits), `viewer` (re
 ```sh
 quark user create grace --email grace@example.com --role member --json  # .invite_url: valid 7 days
 quark user invite grace --json          # .url: a fresh link (also resets a forgotten password)
+quark user invite grace --no-email      # the link only, even when the server sends email
 quark user list --json
 quark user update grace --role admin
 quark user disable linus --yes          # signs out everywhere, stops their work; enable undoes it
 quark user delete linus --yes           # refused while they have unfinished work, unless --force
 ```
 
-Send the invite link to the person it is for; it is a credential.
+Send the invite link to the person it is for; it is a credential. When the server sends email,
+`.invite_email.status` (create) or `.email.status` (invite) is `sent`, `failed` (with `.error`,
+the mail server's answer), `off`, `no_address` or `skipped`; on anything but `sent`, pass the
+link on yourself.
 
 ## Policy: permissions and limits
 
@@ -101,6 +105,26 @@ quark integration check int-4kz7n2qf8m --json            # exit 1 with the reaso
 `--platform` makes it available to everyone; members also need the `public_services`
 permission to publish. Delete the token file after adding it. Never make or change DNS records
 or tunnels yourself unless the person asked for exactly that.
+
+## Email
+
+Email mails invites, password-reset links and links that confirm a new address. It is set in
+the server's environment (`QUARK_MAIL_*`: then read-only here) or by an admin:
+
+```sh
+quark settings email --json             # .source (environment, settings or off), .provider, .from
+quark settings email set ses --from 'Quark <noreply@example.com>' --region eu-west-1 \
+    --access-key-id AKIAIOSFODNN7EXAMPLE --secret-file ./ses-secret-access-key
+quark settings email set smtp --from noreply@example.com --host smtp.example.com \
+    --username quark --password-file ./smtp.password
+quark settings email test               # to your own address; exit 4 with the server's answer
+quark settings email off --yes
+```
+
+Secrets come from a file, `--secret-env`/`--password-env`, or stdin, never the command line;
+leaving one out keeps the saved one. Ask the person for the file; never invent keys. For SES,
+`docs/guide/administration.md` walks through verifying the domain and an IAM user allowed only
+`ses:SendRawEmail` on it. `quark explain email` has the rest.
 
 ## Audit and the registry
 

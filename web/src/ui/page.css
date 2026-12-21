@@ -436,6 +436,17 @@ button.row:hover,
   text-align: right;
   overflow-wrap: anywhere;
 }
+/* A plain value with its one action beside it, like an address and Change. */
+.setting-inline {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-width: 0;
+}
+.setting-inline .setting-value {
+  min-width: 0;
+}
 @media (max-width: 620px) {
   .setting {
     flex-direction: column;

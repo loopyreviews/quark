@@ -793,6 +793,7 @@ async fn settings_are_sealed_never_shown_and_tested() {
         "535 Authentication Credentials Invalid",
         "the mail server's answer"
     );
+    assert_eq!(r.json()["error"]["retryable"], false);
     outbox.fail_with(None);
 
     // SMTP, and back off.

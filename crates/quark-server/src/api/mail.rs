@@ -128,8 +128,13 @@ async fn test(State(state): State<AppState>, Admin(auth): Admin) -> ApiResult<Js
         .await;
     match sent {
         Ok(()) => Ok(Json(MailTest { to, via })),
-        Err(reply) => Err(ApiError::unavailable(reply)
-            .hint("Check the settings, and that the from address is verified with the provider.")
-            .into()),
+        Err(reply) => {
+            let mut e = ApiError::unavailable(reply).hint(
+                "Check the settings, and that the from address is verified with the provider.",
+            );
+            // The mail server's refusal does not change by asking again.
+            e.retryable = false;
+            Err(e.into())
+        }
     }
 }
