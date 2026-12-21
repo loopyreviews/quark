@@ -1,0 +1,5 @@
+# The typeface may not be redistributed: keep font files out of the repository.
+*.otf
+*.ttf
+*.woff
+*.woff2
