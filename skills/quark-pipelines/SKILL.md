@@ -52,7 +52,7 @@ with a field like `jobs[1].resources.cpu`), 3 for a policy refusal. The plan:
 
 - `jobs[]` and `services[]`: `{name, estimate}` in manifest order, each estimate as in
   `quark-jobs` (`rate`, `max_cost`, `fits_now`, `estimated_start`, `warnings`, `suggestions`).
-- `max_cost`: the most the jobs can cost together, in CU.
+- `max_cost`: the most the jobs can cost together, in CU. Services are not in it.
 - `service_rate`: CU per hour the services hold while running. Each service's own
   `estimate.max_cost` is its rate over its `ttl` (to the month's end when persistent).
 - `ok`, `violations`, `warnings`.

@@ -67,6 +67,57 @@ async fn apply_creates_everything_with_names_resolved() {
 }
 
 #[tokio::test]
+async fn a_plan_prices_the_jobs_together_and_names_them_as_the_manifest_does() {
+    let s = Server::start().await;
+    let ada = s.setup().await;
+    let grace = s.user(&ada, "grace", "member").await;
+    let r = s
+        .post("/api/v1/apply?dry_run=true")
+        .session(&grace)
+        .json(manifest("exp"))
+        .send()
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let plan = r.json();
+    let cost = |item: &Value| item["estimate"]["max_cost"].as_f64().unwrap();
+    let jobs: f64 = plan["jobs"].as_array().unwrap().iter().map(cost).sum();
+    let board = &plan["services"][0];
+    assert!(jobs > 0.0 && cost(board) > 0.0, "{plan}");
+    // `max_cost` is the most the jobs can cost. The service is not folded into it: it is priced
+    // by the hour, and by its own estimate.
+    assert!(
+        (plan["max_cost"].as_f64().unwrap() - jobs).abs() < 1e-6,
+        "{plan}"
+    );
+    assert_eq!(plan["service_rate"], board["estimate"]["rate"]);
+    // Nothing exists yet, so a job that waits for another is told so by the other's name.
+    let warnings = plan["jobs"][1]["estimate"]["warnings"].to_string();
+    assert!(
+        warnings.contains("This job is waiting for prep to finish."),
+        "{warnings}"
+    );
+
+    // An apply's plan reads the same.
+    let r = s
+        .post("/api/v1/apply")
+        .session(&grace)
+        .json(manifest("exp"))
+        .send()
+        .await;
+    assert_eq!(r.status, 201, "{}", r.text());
+    let applied = r.json();
+    assert!(
+        (applied["plan"]["max_cost"].as_f64().unwrap() - jobs).abs() < 1e-6,
+        "{applied}"
+    );
+    let warnings = applied["plan"]["jobs"][1]["estimate"]["warnings"].to_string();
+    assert!(
+        warnings.contains("waiting for prep to finish"),
+        "{warnings}"
+    );
+}
+
+#[tokio::test]
 async fn one_bad_item_creates_nothing() {
     let s = Server::start().await;
     let ada = s.setup().await;

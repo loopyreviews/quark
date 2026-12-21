@@ -226,6 +226,11 @@ one of the owner's secrets) or `open`. `open` needs the `public_services` permis
 In a manifest, `after`, a dashboard's `target` and a control's `jobs` and `services` may name
 things in the same manifest by `name`; the server swaps in the ids it assigns.
 
+In a `Plan`, `max_cost` is the most the jobs can cost together, one attempt each. Services are
+not in it: `service_rate` is what they hold per hour, and each service's own estimate carries
+its `max_cost` over its `ttl`. A plan names the manifest's jobs by their names, also where an
+estimate's warning speaks of a job another one waits for.
+
 ## Compute
 
 | Route | Auth | Body | Returns |

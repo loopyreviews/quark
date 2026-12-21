@@ -589,9 +589,10 @@ pub struct Plan {
     pub jobs: Vec<PlannedItem>,
     /// One per service of the manifest, in order.
     pub services: Vec<PlannedItem>,
-    /// The most the jobs can cost together.
+    /// The most the jobs can cost together, one attempt each. Services are not in it.
     pub max_cost: Cu,
-    /// Units per hour the services hold while they run.
+    /// Units per hour the services hold while they run. What a service can cost over its
+    /// lifetime is in its own estimate.
     pub service_rate: Cu,
     /// Problems that stop the manifest from being applied, with the path of the offending field.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

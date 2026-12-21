@@ -1208,8 +1208,27 @@ pub async fn apply(
         service_drafts.push(d);
     }
 
-    // Everything together against the limits.
-    let max_cost = Cu(drafts.iter().map(|d| d.estimate.max_cost.0).sum::<f64>()
+    // A plan speaks of the manifest's jobs by the names the manifest gives them: in a dry run
+    // an id is of nothing that exists, and after an apply the name is still what the file says.
+    for item in planned_jobs.iter_mut().chain(planned_services.iter_mut()) {
+        for text in item
+            .estimate
+            .warnings
+            .iter_mut()
+            .chain(item.estimate.suggestions.iter_mut())
+        {
+            for (name, id) in &job_ids {
+                if text.contains(id.as_str()) {
+                    *text = text.replace(id.as_str(), name);
+                }
+            }
+        }
+    }
+
+    // The plan's `max_cost` is the jobs'. A service is priced by the hour (`service_rate`) and
+    // in its own estimate; everything together is what the limits are held against.
+    let max_cost = Cu(drafts.iter().map(|d| d.estimate.max_cost.0).sum());
+    let together = Cu(max_cost.0
         + service_drafts
             .iter()
             .map(|d| d.estimate.max_cost.0)
@@ -1233,10 +1252,10 @@ pub async fn apply(
         problems.add_reservation("", &work, first, now, "Together, the manifest's work");
         for w in [&first.week, &first.month] {
             if let Some(remaining) = w.remaining
-                && max_cost.0 > remaining.0 + 1e-9
+                && together.0 > remaining.0 + 1e-9
             {
                 warnings.push(format!(
-                    "Together the manifest's work can cost up to {max_cost} compute units and {remaining} remain this {}; some jobs will wait for quota.",
+                    "Together the manifest's work can cost up to {together} compute units and {remaining} remain this {}; some jobs will wait for quota.",
                     match w.kind {
                         WindowKind::Week => "week",
                         WindowKind::Month => "month",

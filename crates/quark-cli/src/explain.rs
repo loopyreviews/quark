@@ -250,8 +250,9 @@ mounted by several jobs pins them all to the node where it was created.
   --dry-run    Prints the plan and creates nothing. Exit 2 if the plan is not ok. Its JSON:
                  ok            false when anything would be refused
                  jobs[], services[]   {name, estimate} per item, in manifest order
-                 max_cost      the most the jobs can cost together, in CU
-                 service_rate  CU per hour the services hold while they run
+                 max_cost      the most the jobs can cost together, in CU, one attempt each
+                 service_rate  CU per hour the services hold while they run; each service's
+                               own estimate has what it can cost over its ttl
                  violations    {field, code, message}, field like jobs[1].resources.cpu
                  warnings      worth knowing; nothing is refused for them
   --replace    Applying a pipeline name again is refused while its earlier work is unfinished;
