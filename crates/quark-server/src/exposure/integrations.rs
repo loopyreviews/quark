@@ -224,10 +224,16 @@ async fn load(
 
 fn may_create(state: &AppState, auth: &Auth, scope: IntegrationScope) -> Result<(), AppError> {
     match scope {
-        IntegrationScope::Platform if !auth.is_admin() => Err(ApiError::forbidden(
+        IntegrationScope::Platform if !auth.user.is_admin() => Err(ApiError::forbidden(
             "Only an admin can set up an integration for the whole platform.",
         )
         .hint("Leave out ?scope=platform to set one up for your own services.")
+        .into()),
+        // An admin whose token was made without the admin scope: say which, as the core does.
+        IntegrationScope::Platform if !auth.is_admin() => Err(ApiError::forbidden(
+            "This token does not have the admin scope, which a platform integration needs.",
+        )
+        .hint("Create a token with the admin scope, or use the dashboard.")
         .into()),
         IntegrationScope::User if !state.policy_of(&auth.user).own_integrations => {
             Err(ApiError::policy(vec![Violation::new(

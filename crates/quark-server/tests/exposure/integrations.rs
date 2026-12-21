@@ -431,6 +431,17 @@ async fn who_may_set_up_which_integration() {
     // The platform's needs an admin.
     let r = connect(&e, &grace, setup("edge"), "platform").await;
     assert_eq!(r.status, 403, "{}", r.text());
+    assert!(r.text().contains("Only an admin"), "{}", r.text());
+    // An admin's token made without the admin scope is told which scope it lacks.
+    let token = e.token(&ada, "laptop").await;
+    let r = e
+        .api(Method::POST, "/api/v1/integrations/domain?scope=platform")
+        .bearer(&token)
+        .json(json!({"name": "apps", "domain": "apps.example.org"}))
+        .send()
+        .await;
+    assert_eq!(r.status, 403, "{}", r.text());
+    assert!(r.text().contains("admin scope"), "{}", r.text());
     // A member's own needs the own_integrations permission, which members lack by default.
     let r = connect(&e, &grace, setup("edge"), "user").await;
     assert_eq!(r.status, 403, "{}", r.text());
