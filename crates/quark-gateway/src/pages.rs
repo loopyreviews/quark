@@ -14,8 +14,8 @@ use crate::body::{GatewayBody, full};
 
 /// The stylesheet every page carries inline.
 pub(crate) const CSS: &str = r#"
-:root{color-scheme:light dark;--ground:#fff;--pane:#f2f2f1;--ink:#181d16;--soft:#6b6f6a;--faint:#888b87;--line:rgba(24,29,22,.10);--tint:rgba(24,29,22,.05);--tint-hover:rgba(24,29,22,.09);--on-ink:#f5f5f4;--code:#10120f;--code-ink:#ececea;--ok:#7fce4a;--wait:#f1bd50;--fail:#ec776b;--idle:#b9bbb7}
-@media (prefers-color-scheme:dark){:root{--ground:#10120f;--pane:#191b18;--ink:#ececea;--soft:#9a9d97;--faint:#737b6f;--line:rgba(236,236,234,.12);--tint:rgba(236,236,234,.07);--tint-hover:rgba(236,236,234,.12);--on-ink:#10120f;--code:#0b0c0a;--idle:#4a4f47}}
+:root{color-scheme:light dark;--ground:#fff;--pane:#f2f2f1;--card:#fff;--overlay:rgba(16,18,15,.32);--red:#e5484d;--ink:#181d16;--soft:#6b6f6a;--faint:#888b87;--line:rgba(24,29,22,.10);--tint:rgba(24,29,22,.05);--tint-hover:rgba(24,29,22,.09);--on-ink:#f5f5f4;--code:#10120f;--code-ink:#ececea;--ok:#7fce4a;--wait:#f1bd50;--fail:#ec776b;--idle:#b9bbb7}
+@media (prefers-color-scheme:dark){:root{--ground:#10120f;--pane:#191b18;--card:#20231f;--overlay:rgba(0,0,0,.5);--ink:#ececea;--soft:#9a9d97;--faint:#737b6f;--line:rgba(236,236,234,.12);--tint:rgba(236,236,234,.07);--tint-hover:rgba(236,236,234,.12);--on-ink:#10120f;--code:#0b0c0a;--idle:#4a4f47}}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;min-height:100vh;min-height:100dvh;display:flex;padding:6px;background:var(--ground);color:var(--ink);font:400 16px/24px "Geist",-apple-system,BlinkMacSystemFont,"Helvetica Neue",Helvetica,Arial,sans-serif;letter-spacing:-.005em;-webkit-font-smoothing:antialiased}
@@ -30,6 +30,7 @@ main{width:100%;max-width:640px;margin:auto;background:var(--pane);border-radius
 .btn:hover{opacity:.82}
 .btn.tint{background:var(--tint);color:var(--soft)}
 .btn.tint:hover{background:var(--tint-hover);opacity:1}
+.btn.danger{background:var(--red);color:#fff}
 .btn:disabled{opacity:.4;cursor:default}
 .btn:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 label{display:block;margin:28px 0 8px;font-size:14px;line-height:20px;color:var(--faint)}
@@ -44,6 +45,14 @@ input[type=password]{font:inherit;font-size:17px;line-height:24px;width:100%;max
 .row .name{font-size:17.4px;line-height:22.6px;letter-spacing:-.01em;overflow-wrap:anywhere}
 .row .state{grid-column:2;font-size:14px;line-height:20px;color:var(--faint)}
 .row form,.row .buttons{grid-column:2;display:flex;flex-wrap:wrap;gap:6.4px;margin:8px 0 0}
+.ask-back{position:fixed;inset:0;z-index:10;display:flex;align-items:flex-start;justify-content:center;padding:max(72px,12vh) 16px 16px;background:var(--overlay);opacity:0;transition:opacity .16s ease}
+.ask-back.on{opacity:1}
+.ask{width:420px;max-width:100%;padding:20px;border-radius:14px;background:var(--card);box-shadow:0 0 0 .5px rgba(0,0,0,.12),0 2px 5px rgba(0,0,0,.07),0 24px 48px -12px rgba(16,18,15,.28);transform:translateY(6px);transition:transform .24s cubic-bezier(.32,.72,0,1)}
+.ask-back.on .ask{transform:none}
+.ask h2{margin:0;font:inherit;font-size:17px;line-height:22px;letter-spacing:-.01em;overflow-wrap:anywhere}
+.ask p{margin:4px 0 0;font-size:13px;line-height:18px;color:var(--soft);overflow-wrap:anywhere}
+.ask-foot{display:flex;gap:8px;margin-top:16px}
+.ask-foot .btn{flex:1;text-align:center}
 pre{margin:24px 0 0;padding:16px 18px;border-radius:10px;background:var(--code);color:var(--code-ink);font:400 13px/20.8px "JetBrains Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:70vh;overflow:auto}
 a{color:inherit}
 @media (max-width:520px){main{margin:0 0 auto;padding:28px 22px 26px}.lead{font-size:19px;line-height:24.8px}}

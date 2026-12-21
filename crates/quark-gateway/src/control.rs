@@ -2,8 +2,8 @@
 //!
 //! The page is rendered on the server and works without JavaScript: each button is a `POST`
 //! form, the state is in the HTML, and a `<noscript>` refresh keeps it current. With JavaScript,
-//! a small inline script refreshes the rows every five seconds, asks before stopping something,
-//! and shows that a press is being handled. Every press carries a CSRF token tied to the
+//! a small inline script refreshes the rows every five seconds, asks in a dialog of the page's
+//! own before stopping or restarting something, and shows that a press is being handled. Every press carries a CSRF token tied to the
 //! sign-in, and requests from other sites are refused by their `Origin` and `Sec-Fetch-Site`.
 
 use bytes::Bytes;
@@ -109,6 +109,19 @@ fn action_word(a: ControlAction) -> (&'static str, &'static str) {
     }
 }
 
+/// What the page asks before a press that takes something down: what kind of thing it is, and
+/// one line on what happens to it.
+fn ask_words(a: ControlAction, state: TargetState) -> (&'static str, &'static str) {
+    match (state, a) {
+        (TargetState::Job(JobState::Queued), _) => ("job", "It leaves the queue and does not run."),
+        (TargetState::Job(_), _) => ("job", "It stops where it is and does not finish."),
+        (TargetState::Service(_), ControlAction::Restart) => {
+            ("service", "Its replicas are replaced with new ones.")
+        }
+        (TargetState::Service(_), _) => ("service", "Its replicas stop until it is started again."),
+    }
+}
+
 fn parse_action(s: &str) -> Option<ControlAction> {
     match s {
         "start" => Some(ControlAction::Start),
@@ -137,11 +150,13 @@ fn row_html(t: &ControlTarget, actions: &[ControlAction], csrf: &str) -> String 
             ControlAction::Start => buttons.push_str(&format!(
                 "<button class=\"btn\" type=\"submit\" name=\"action\" value=\"{value}\">{word}</button>"
             )),
-            _ => buttons.push_str(&format!(
-                "<button class=\"btn tint\" type=\"submit\" name=\"action\" value=\"{value}\" data-confirm=\"{} {}?\">{word}</button>",
-                word,
-                esc(&t.name)
-            )),
+            _ => {
+                let (noun, line) = ask_words(*a, t.state);
+                buttons.push_str(&format!(
+                    "<button class=\"btn tint\" type=\"submit\" name=\"action\" value=\"{value}\" data-ask=\"{word} {}?\" data-line=\"{line}\" data-yes=\"{word} {noun}\">{word}</button>",
+                    esc(&t.name)
+                ));
+            }
         }
     }
     let controls = if buttons.is_empty() {
@@ -164,20 +179,60 @@ fn url_component(s: &str) -> String {
     url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
 }
 
+// The dialog is the page's own: a browser's `confirm` looks foreign and cannot be styled. It is
+// built with `textContent`, so a name can never become markup. A confirmed press goes out as an
+// ordinary form post, the same request the button sends without JavaScript. A press only asks
+// for the change, so the page that comes back with its notice looks again after a second and
+// again a little later instead of waiting out the five.
 const SCRIPT: &str = r#"(function(){
-var busy=false;
+var busy=false,ask=null;
+function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x)e.textContent=x;return e;}
+function done(){
+  if(!ask)return;
+  var a=ask;ask=null;
+  document.removeEventListener('keydown',a.key,true);
+  a.back.remove();
+  if(a.from.isConnected)a.from.focus();
+}
+function press(form,b){
+  busy=true;
+  var h=el('input');h.type='hidden';h.name=b.name;h.value=b.value;form.appendChild(h);
+  b.disabled=true;b.textContent='Working';
+  form.submit();
+}
+function open(form,b){
+  var back=el('div','ask-back'),card=el('div','ask'),foot=el('div','ask-foot');
+  var h=el('h2','',b.getAttribute('data-ask')),p=el('p','',b.getAttribute('data-line'));
+  var no=el('button','btn tint','Cancel'),yes=el('button',b.value==='stop'?'btn danger':'btn',b.getAttribute('data-yes'));
+  no.type=yes.type='button';h.id='ask-t';p.id='ask-d';
+  card.setAttribute('role','alertdialog');card.setAttribute('aria-modal','true');
+  card.setAttribute('aria-labelledby','ask-t');card.setAttribute('aria-describedby','ask-d');
+  foot.appendChild(no);foot.appendChild(yes);card.appendChild(h);card.appendChild(p);card.appendChild(foot);back.appendChild(card);
+  function key(e){
+    if(e.key==='Escape'){e.preventDefault();done();}
+    else if(e.key==='Tab'){e.preventDefault();(document.activeElement===no?yes:no).focus();}
+  }
+  ask={back:back,key:key,from:b};
+  no.addEventListener('click',done);
+  yes.addEventListener('click',function(){done();press(form,b);});
+  back.addEventListener('pointerdown',function(e){if(e.target===back)done();});
+  document.addEventListener('keydown',key,true);
+  document.body.appendChild(back);
+  no.focus();
+  requestAnimationFrame(function(){back.className='ask-back on';});
+}
 document.addEventListener('submit',function(e){
   var b=e.submitter;
-  if(b&&b.getAttribute('data-confirm')&&!window.confirm(b.getAttribute('data-confirm'))){e.preventDefault();return;}
+  if(b&&b.getAttribute('data-ask')){e.preventDefault();if(!ask)open(e.target,b);return;}
   busy=true;
   if(b){setTimeout(function(){b.disabled=true;b.textContent='Working';},0);}
 });
 function refresh(){
-  if(busy||document.hidden)return;
+  if(busy||ask||document.hidden)return;
   fetch('/_quark/state',{headers:{'accept':'application/json'},credentials:'same-origin'})
     .then(function(r){return r.ok?r.json():null;})
     .then(function(d){
-      if(!d||busy)return;
+      if(!d||busy||ask)return;
       d.rows.forEach(function(r){
         var el=document.getElementById('t-'+r.id);
         if(el&&el.outerHTML!==r.html){el.outerHTML=r.html;}
@@ -187,6 +242,7 @@ function refresh(){
 }
 setInterval(refresh,5000);
 document.addEventListener('visibilitychange',refresh);
+if(document.querySelector('.notice')){setTimeout(refresh,1000);setTimeout(refresh,2500);}
 })();"#;
 
 impl Gateway {
@@ -552,5 +608,70 @@ mod tests {
         assert!(!html.contains("<b>x"));
         assert!(html.contains("&lt;b&gt;x"));
         assert!(html.contains("value=\"start\""));
+    }
+
+    fn target(name: &str, state: TargetState) -> ControlTarget {
+        ControlTarget {
+            id: "t-1".into(),
+            name: name.into(),
+            state,
+            detail: None,
+        }
+    }
+
+    #[test]
+    fn a_press_that_takes_something_down_carries_what_the_page_asks() {
+        let service = row_html(
+            &target("demo", TargetState::Service(ServiceState::Running)),
+            &[],
+            "tok",
+        );
+        assert!(service.contains(
+            "value=\"stop\" data-ask=\"Stop demo?\" data-line=\"Its replicas stop until it is started again.\" data-yes=\"Stop service\""
+        ));
+        assert!(service.contains(
+            "value=\"restart\" data-ask=\"Restart demo?\" data-line=\"Its replicas are replaced with new ones.\" data-yes=\"Restart service\""
+        ));
+
+        let queued = row_html(
+            &target("train", TargetState::Job(JobState::Queued)),
+            &[],
+            "tok",
+        );
+        assert!(
+            queued.contains(
+                "data-line=\"It leaves the queue and does not run.\" data-yes=\"Stop job\""
+            )
+        );
+        let running = row_html(
+            &target("train", TargetState::Job(JobState::Running)),
+            &[],
+            "tok",
+        );
+        assert!(running.contains("data-line=\"It stops where it is and does not finish.\""));
+
+        // Starting something asks nothing, and a name with markup stays text in the question.
+        let stopped = row_html(
+            &target("<i>x", TargetState::Service(ServiceState::Stopped)),
+            &[],
+            "tok",
+        );
+        assert!(!stopped.contains("data-ask"));
+        let named = row_html(
+            &target("<i>x", TargetState::Service(ServiceState::Running)),
+            &[],
+            "tok",
+        );
+        assert!(named.contains("data-ask=\"Stop &lt;i&gt;x?\""));
+    }
+
+    #[test]
+    fn the_page_never_opens_a_dialog_of_the_browsers_own() {
+        for native in ["confirm(", "alert(", "prompt("] {
+            assert!(!SCRIPT.contains(native), "the script calls {native}");
+        }
+        // What the dialog shows is set as text, never parsed as markup.
+        assert!(!SCRIPT.contains("innerHTML"));
+        assert!(SCRIPT.contains("textContent"));
     }
 }
