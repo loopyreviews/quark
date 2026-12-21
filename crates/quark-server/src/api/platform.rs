@@ -120,6 +120,7 @@ async fn info(
         setup_required,
         base_url: c.base_url.as_str().trim_end_matches('/').into(),
         registry: RegistryInfo {
+            architectures: crate::images::architectures(&state, caller.as_ref()).await?,
             push_host: c.registry.push_host.clone(),
             pull_host: c.registry.pull_host.clone(),
             insecure: c.registry.insecure,
@@ -130,6 +131,7 @@ async fn info(
         },
         // Configured is not enough: the module that serves the feature must be mounted too.
         features: Features {
+            registry: state.has_module("registry"),
             metrics: c.metrics.prometheus_url.is_some() && state.has_module("metrics"),
             grafana: c.metrics.grafana_url.is_some() && state.has_module("metrics"),
             public_services,

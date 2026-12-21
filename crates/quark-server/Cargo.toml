@@ -34,12 +34,15 @@ http.workspace = true
 http-body-util.workspace = true
 quark-kube.workspace = true
 quark-model.workspace = true
+quark-registry.workspace = true
 quark-sched.workspace = true
+rustix = { version = "=1.1.6", features = ["fs"] }
 quark-store.workspace = true
 rand.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+strsim = "=0.11.1"
 subtle.workspace = true
 thiserror.workspace = true
 tokio.workspace = true

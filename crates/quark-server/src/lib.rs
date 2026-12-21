@@ -29,6 +29,7 @@ pub mod error;
 pub mod ext;
 pub mod hub;
 pub mod idempotency;
+mod images;
 pub mod keys;
 pub mod middleware;
 pub mod seams;
@@ -58,11 +59,12 @@ pub fn app(state: AppState) -> Router {
     Router::new()
         .nest("/api/v1", api)
         .merge(api::platform::probes())
-        .merge(root)
         .fallback(web::fallback)
         .method_not_allowed_fallback(middleware::wrong_method)
         .layer(DefaultBodyLimit::max(middleware::BODY_LIMIT))
         .layer(CompressionLayer::new())
+        // Modules at the root stream their own bodies (notably OCI uploads and ranges).
+        .merge(root)
         .layer(CatchPanicLayer::custom(middleware::panic_response))
         .layer(axum::middleware::from_fn(middleware::request_context))
         .with_state(state)

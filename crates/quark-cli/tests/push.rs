@@ -129,14 +129,9 @@ impl Layout {
 #[test]
 fn an_image_no_node_can_run_is_refused_before_uploading() {
     let fake = Fake::start();
-    let node = |arch: &str| {
-        json!({"name": "worker-1", "ready": true, "schedulable": true, "pool": "default", "runtimes": ["container"],
-            "capacity": {"cpu": "8", "memory": "32Gi"}, "allocatable": {"cpu": "8", "memory": "32Gi"}, "reserve": {}, "other": {},
-            "allocated": {}, "free": {"cpu": "8", "memory": "32Gi"}, "capacity_rate": 16.0, "rate": 0.0, "workloads": 0,
-            "info": {"os": "linux", "arch": arch}, "first_seen_at": "2026-01-01T00:00:00Z", "last_seen_at": "2026-01-05T00:00:00Z"})
-    };
-    serde_json::from_value::<quark_model::Node>(node("amd64")).unwrap();
-    fake.ok("GET", "/nodes", json!([node("amd64")]));
+    let mut info = support::info();
+    info["registry"]["architectures"] = json!(["amd64"]);
+    fake.ok("GET", "/info", info);
     let q = Quark::new(&fake);
     let dir = q.path("img");
     let l = Layout::new(&dir);
@@ -172,7 +167,7 @@ fn an_image_no_node_can_run_is_refused_before_uploading() {
 #[test]
 fn quarks_registry_gets_basic_auth_and_existing_blobs_are_skipped() {
     let fake = Fake::start();
-    fake.ok("GET", "/nodes", json!([]));
+    fake.ok("GET", "/info", support::info());
     fake.ok(
         "GET",
         "/auth/me",
@@ -234,7 +229,9 @@ fn quarks_registry_gets_basic_auth_and_existing_blobs_are_skipped() {
 #[test]
 fn a_server_without_a_registry_is_not_worth_retrying() {
     let fake = Fake::start();
-    fake.ok("GET", "/nodes", json!([]));
+    let mut info = support::info();
+    info["features"]["registry"] = json!(false);
+    fake.ok("GET", "/info", info);
     fake.ok(
         "GET",
         "/auth/me",
@@ -255,9 +252,10 @@ fn a_server_without_a_registry_is_not_worth_retrying() {
         "--from",
         dir.to_str().unwrap(),
     ]);
-    assert_eq!(r.code, exit::NOT_FOUND, "{}", r.stderr);
+    assert!(fake.requests("GET", "/v2/").is_empty());
+    assert_eq!(r.code, exit::UNAVAILABLE, "{}", r.stderr);
     let e = r.error();
-    assert_eq!(e["code"], "not_found");
+    assert_eq!(e["code"], "not_configured");
     assert_eq!(e["retryable"], false);
     assert!(e["hint"].as_str().unwrap().contains("quark version --json"));
 }

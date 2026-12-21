@@ -1,13 +1,9 @@
-//! The registry module slot. The in-house OCI registry: its routes under /v2/, image listings, retention and garbage collection. Registers an image resolver for `<user>/<name>` shorthand.
-//!
-//! Not built yet: this build has no registry module, so the slot offers nothing.
-
-use std::sync::Arc;
-
+//! The in-house registry lives on the main listener.
 use super::Module;
 use crate::config::Config;
+use std::sync::Arc;
 
-/// The registry module for this configuration, or `None` when there is none.
-pub fn module(_config: &Config) -> Option<Arc<dyn Module>> {
-    None
+/// The registry is available on every installation with a data directory.
+pub fn module(_: &Config) -> Option<Arc<dyn Module>> {
+    Some(Arc::new(crate::images::Images))
 }

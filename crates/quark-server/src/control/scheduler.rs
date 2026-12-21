@@ -256,7 +256,11 @@ async fn start_pods(state: &AppState, job: &JobRow, rows: &[&PodRow]) -> Result<
             "The job's owner no longer exists.".into(),
         ));
     };
-    let image = (job.spec.runtime == quark_model::Runtime::Container).then_some(job.image.as_str());
+    let image = job
+        .spec
+        .image
+        .as_deref()
+        .map(|written| (written, job.image.as_str()));
     let prepared = podplan::prepare(
         state,
         &owner,
