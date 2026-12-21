@@ -143,6 +143,9 @@ export function AvatarCrop({
   const [view, setView] = useState<CropView>({ zoom: 1, x: 0, y: 0 });
   const [error, setError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
+  // The stage takes focus as the dialog opens, so the arrow keys move the picture at once. Its
+  // ring waits for a key: a picture chosen with the mouse should not open inside a focus ring.
+  const [keys, setKeys] = useState(false);
   const drag = useRef<{ id: number; x: number; y: number } | null>(null);
   const stageEl = useRef<HTMLDivElement>(null);
   const w = img?.w ?? 0;
@@ -177,6 +180,7 @@ export function AvatarCrop({
   }, [picture, w, h, stage]);
 
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    setKeys(false);
     e.currentTarget.setPointerCapture(e.pointerId);
     drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
   };
@@ -195,6 +199,7 @@ export function AvatarCrop({
   };
 
   const onKey = (e: ReactKeyboardEvent) => {
+    setKeys(true);
     const step = e.shiftKey ? 24 : 6;
     const moves: Record<string, [number, number]> = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] };
     const m = moves[e.key];
@@ -249,7 +254,7 @@ export function AvatarCrop({
       <div className="crop">
         <div
           ref={stageEl}
-          className="crop-stage"
+          className={keys ? "crop-stage is-keys" : "crop-stage"}
           style={{ width: stage, height: stage }}
           tabIndex={0}
           role="application"
@@ -261,6 +266,9 @@ export function AvatarCrop({
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerUp}
           onKeyDown={onKey}
+          // Tab arriving here lets its key go on the stage; any key means the keyboard is in use.
+          onKeyUp={() => setKeys(true)}
+          onBlur={() => setKeys(false)}
         >
           {picture && img ? (
             <img

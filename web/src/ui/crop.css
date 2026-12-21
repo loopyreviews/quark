@@ -18,7 +18,8 @@
 .crop-stage:active {
   cursor: grabbing;
 }
-.crop-stage:focus-visible {
+/* Only once a key was pressed on it: see AvatarCrop. */
+.crop-stage.is-keys:focus {
   box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--select);
 }
 .crop-stage img {
