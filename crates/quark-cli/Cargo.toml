@@ -5,6 +5,43 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 repository.workspace = true
+description = "The quark command: drives Quark for people and for coding agents."
+build = "build.rs"
+
+[lib]
+name = "quark_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "quark"
+path = "src/main.rs"
 
 [dependencies]
 quark-model.workspace = true
+
+base64.workspace = true
+chrono.workspace = true
+clap.workspace = true
+clap_complete = "4"
+ctrlc = "3"
+dirs = "6"
+flate2.workspace = true
+hex.workspace = true
+hostname = "0.4"
+open = "5"
+rand.workspace = true
+reqwest = { workspace = true, features = ["blocking"] }
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_yaml.workspace = true
+sha2.workspace = true
+tar = "0.4"
+tempfile.workspace = true
+url.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+libc = "0.2"
+tokio.workspace = true

@@ -1,0 +1,478 @@
+//! Reference text built into the command: `quark explain <topic>`.
+//!
+//! The topics answer what an agent or a person would otherwise look up: spec fields, what a
+//! queue reason means and what to do about it, exit codes, environment variables. They are
+//! plain text so they read the same on a terminal and in an agent's context.
+
+/// One topic: its name, aliases, a one-line summary and the text.
+pub struct Topic {
+    pub name: &'static str,
+    pub aliases: &'static [&'static str],
+    pub summary: &'static str,
+    pub body: &'static str,
+}
+
+/// Every topic, in the order `quark explain` lists them.
+pub const TOPICS: &[Topic] = &[
+    Topic {
+        name: "job-spec",
+        aliases: &["job", "jobs", "spec"],
+        summary: "Every field of a job spec, and the flag that sets it.",
+        body: JOB_SPEC,
+    },
+    Topic {
+        name: "service-spec",
+        aliases: &["service", "services"],
+        summary: "Every field of a service spec, access modes and lifetimes.",
+        body: SERVICE_SPEC,
+    },
+    Topic {
+        name: "manifest",
+        aliases: &["apply", "pipeline", "pipelines"],
+        summary: "Manifests for quark apply: pipelines of jobs, services, dashboards and controls.",
+        body: MANIFEST,
+    },
+    Topic {
+        name: "compute-units",
+        aliases: &["cu", "estimate", "units", "quota"],
+        summary: "How compute units are charged and reserved, and how to read an estimate.",
+        body: COMPUTE_UNITS,
+    },
+    Topic {
+        name: "queue",
+        aliases: &["reasons", "queue-reasons", "states"],
+        summary: "Job states, why a job waits or failed, and what to do about each reason.",
+        body: QUEUE,
+    },
+    Topic {
+        name: "exit-codes",
+        aliases: &["exit", "errors"],
+        summary: "Exit codes, the error document on stderr, and which errors to retry.",
+        body: EXIT_CODES,
+    },
+    Topic {
+        name: "environment",
+        aliases: &["env", "config", "contexts"],
+        summary: "Environment variables, contexts and the configuration file.",
+        body: ENVIRONMENT,
+    },
+    Topic {
+        name: "output",
+        aliases: &["json", "format", "agents"],
+        summary: "Output formats, JSON for programs, waiting, retries and idempotency.",
+        body: OUTPUT,
+    },
+    Topic {
+        name: "policy",
+        aliases: &["policies", "roles", "permissions"],
+        summary: "Roles, permissions and limits, and how overrides work.",
+        body: POLICY,
+    },
+    Topic {
+        name: "images",
+        aliases: &["image", "registry", "push"],
+        summary: "Pushing images without Docker, references, platforms and retention.",
+        body: IMAGES,
+    },
+    Topic {
+        name: "dashboards",
+        aliases: &["dashboard", "metrics", "charts"],
+        summary: "Dashboards, charts, metrics queries and exposing your own metrics.",
+        body: DASHBOARDS,
+    },
+    Topic {
+        name: "workflows",
+        aliases: &["examples", "recipes"],
+        summary: "Worked examples: from an image to a finished job, sweeps, demos.",
+        body: WORKFLOWS,
+    },
+];
+
+/// Finds a topic by name or alias, ignoring case.
+pub fn find(name: &str) -> Option<&'static Topic> {
+    let n = name.trim().to_ascii_lowercase();
+    TOPICS
+        .iter()
+        .find(|t| t.name == n || t.aliases.contains(&n.as_str()))
+}
+
+/// The list printed by a bare `quark explain`.
+pub fn index() -> String {
+    let width = TOPICS.iter().map(|t| t.name.len()).max().unwrap_or(0);
+    let mut s = String::from("Topics (quark explain <topic>):\n\n");
+    for t in TOPICS {
+        s.push_str(&format!("  {:width$}   {}\n", t.name, t.summary));
+    }
+    s
+}
+
+const JOB_SPEC: &str = "\
+JOB SPECS
+
+A job is work that runs to completion. Give the spec as flags, as a file (-f job.yaml, YAML or
+JSON), or both: flags override the file. Maps (env, labels) merge; lists replace.
+
+  name            required   --name          A name for people. Several jobs may share one.
+  image                      --image         ada/train:1 is in Quark's registry; ghcr.io/... is
+                                             pulled from there. Required for container jobs.
+  command                    -- CMD ARGS...  Replaces the image's entrypoint.
+  args                       --arg           Replaces the image's default arguments.
+  env                        --env K=V       Also --env-file FILE (KEY=VALUE lines).
+  secrets                    --secret NAME[=ENV]
+                                             One of your secrets as an environment variable.
+  resources.cpu   required   --cpu           Per worker: 4, 0.5 or 500m.
+  resources.memory required  --memory        Per worker: 16Gi, 512Mi.
+  resources.gpu              --gpu           Whole GPUs per worker.
+  workers                    --workers       Identical workers in parallel; each gets
+                                             QUARK_WORKER_INDEX and QUARK_WORKERS.
+  max_runtime                --max-runtime   2h, 30m, 1d. Stopped after this. Also sizes the
+                                             compute units reserved at start.
+  retries                    --retries       Failed attempts retried this many times.
+  priority                   --priority      low, normal (default), high, urgent.
+  after                      --after         Jobs that must finish first (ids, or names in a
+                                             manifest).
+  after_policy               --after-policy  succeeded (default) or finished.
+  runtime                    --runtime       container (default) or native.
+  node / pool                --node, --pool  Pin to a node or a pool.
+  working_dir                --working-dir
+  volumes                    --volume NAME:/path[:SIZE]
+                                             A named volume of yours; created on first use and
+                                             kept after the job, so pipeline stages can share it.
+  labels                     --label K=V
+  metrics                    --metrics-port, --metrics-path, --metrics-interval
+                                             A Prometheus endpoint Quark scrapes.
+  preemptible                --preemptible   An urgent job may stop it; it is queued again.
+
+A file:
+
+  name: train
+  image: ada/train:1
+  command: [python, train.py]
+  args: [--epochs, \"10\"]
+  resources: {cpu: \"4\", memory: 16Gi, gpu: 1}
+  max_runtime: 2h
+  priority: high
+  env: {WANDB_MODE: offline}
+  secrets: [{name: hf-token, env: HF_TOKEN}]
+  volumes: [{name: data, path: /data, size: 50Gi}]
+
+Before submitting, `quark estimate` (same flags) says whether it can run, where, when and what
+it costs. `--dry-run` on submit does the same and creates nothing.
+";
+
+const SERVICE_SPEC: &str = "\
+SERVICE SPECS
+
+A service is long-running HTTP behind Quark's gateway. Flags, a file (-f), or both.
+
+  name        required  --name       Unique among your services. Part of the address:
+                                      <name>-<you>.
+  image       required  --image
+  port        required  --port       The port the container serves HTTP on.
+  command / args        -- CMD..., --arg
+  env, secrets          --env, --env-file, --secret NAME[=ENV]
+  resources   required  --cpu, --memory, --gpu   Per replica.
+  replicas              --replicas   Default 1.
+  persistent            --persistent Keep until deleted (needs the persistent_services
+                                     permission). Otherwise it is temporary:
+  ttl                   --ttl        How long a temporary service lives (default 1h). It is
+                                     deleted when the time is up; `service extend` adds time.
+  expose.public         --public     Also publish on a public hostname via a Cloudflare
+                                     integration (needs public_services).
+  expose.hostname       --hostname   A full hostname in an integration's zone.
+  expose.access         --access     quark (default): signed-in users you allow
+                                     (--allow-user); password: anyone with the password kept in
+                                     one of your secrets (--password-secret); open: anyone.
+  health.path           --health-path  Ready when it answers 2xx or 3xx.
+  metrics, volumes, node, pool, labels: as for jobs.
+
+A running service is charged its rate for as long as its replicas hold their resources, so a
+temporary service with a ttl is the cheap way to demo something. `service stop` keeps the spec and
+stops the charge; `service start` brings it back.
+";
+
+const MANIFEST: &str = "\
+MANIFESTS AND PIPELINES
+
+`quark apply -f pipeline.yaml` creates several things at once. Jobs may wait on each other by
+name, and dashboards and controls may point at the manifest's jobs and services by name.
+
+  pipeline: sweep
+  jobs:
+    - name: prep
+      image: ada/prep:1
+      resources: {cpu: \"2\", memory: 4Gi}
+      volumes: [{name: data, path: /data, size: 20Gi}]
+    - name: train
+      image: ada/train:1
+      after: [prep]
+      resources: {cpu: \"8\", memory: 32Gi, gpu: 1}
+      volumes: [{name: data, path: /data}]
+  services:
+    - name: board
+      image: ada/board:1
+      port: 6006
+      resources: {cpu: \"1\", memory: 1Gi}
+      ttl: 4h
+  dashboards:
+    - name: sweep
+      targets: [{job: train}]
+  controls:
+    - name: sweep
+      jobs: [train]
+      services: [board]
+
+  --dry-run    Prints the plan: what would be created, each job's estimate and any violation.
+               Nothing is created. Exit 2 if the plan is not ok.
+  --replace    Applying a pipeline name again is refused while its earlier work is unfinished;
+               --replace cancels that work first.
+  --wait       Waits until every job finished (exit 1 if one failed).
+
+`quark pipeline list|get|wait|cancel|delete` work on what was applied.
+";
+
+const COMPUTE_UNITS: &str = "\
+COMPUTE UNITS
+
+A compute unit (CU) is one hour of one unit of rate. A workload's rate comes from the resources
+it was admitted with, never from what it actually used. By default the rate of one worker or
+replica is the largest of: cores x 1, GiB of memory x 0.5, GPUs x 10 (an admin can change the
+weights; quark settings get shows them). Multiply by workers or replicas.
+
+  4 cores, 16Gi       -> max(4, 8, 0)  = 8 CU/h
+  8 cores, 32Gi, 1 GPU -> max(8, 16, 10) = 16 CU/h
+
+A job reserves rate x max_runtime against your weekly and monthly limits when it starts, and
+gives back what it did not use when it ends. A job that would take you past a limit waits with
+reason quota. Weeks start Monday 00:00 UTC; months are calendar months in UTC.
+
+`quark estimate` (or submit --dry-run) answers before you submit:
+  can_run       no node could ever run it when false; see reasons
+  rate, max_cu  the rate and the most it can cost (rate x max_runtime)
+  start         now, after a queue position, or after a quota window opens
+  node          where it would run now
+  violations    policy problems that would refuse it (exit 3)
+
+`quark estimate --compare cpu=8,memory=32Gi --compare workers=2` estimates other shapes
+side by side. `quark usage` shows your windows; `quark usage --by kind --from ...` a series.
+";
+
+const QUEUE: &str = "\
+THE QUEUE: STATES AND REASONS
+
+States: queued -> starting -> running -> succeeded | failed | cancelled | timed_out.
+`quark job get` and `quark queue` show a reason for every queued or ended job:
+
+  pending            Just submitted. Wait.
+  capacity           No node has room now. Wait, or ask for less (quark estimate --compare).
+  quota              It would pass your weekly or monthly CU limit; it starts when the window
+                     rolls over. Ask for less runtime, or ask an admin for more units.
+  dependency         Jobs in `after` have not finished. Wait.
+  concurrency        You run as many jobs as your policy allows. Wait, or cancel one.
+  held               Held. `quark job release` it.
+  behind             Jobs ahead need the same room and it may not jump them. Wait, or raise
+                     its priority if your policy allows (quark job priority).
+  preempted          An urgent job displaced it; it is queued again and resumes from scratch.
+  node_lost          Its node went away; it is queued again.
+  unschedulable      No node can ever run it (too big, missing pool or GPU). Change the spec.
+  exit_code          A worker exited non-zero. Read quark job logs; retry with quark job retry.
+  out_of_memory      A worker used more memory than it asked for. Ask for more --memory.
+  image_pull         The image could not be pulled. Check the reference (quark image tags).
+  dependency_failed  A job it waited on did not succeed (use --after-policy finished to run
+                     anyway).
+  cancelled          Cancelled by a person or a token.
+  deadline           It ran past max_runtime. Raise --max-runtime if your policy allows.
+  cluster_error      The cluster refused or lost it. Retry; tell an admin if it repeats.
+
+`quark job events <job>` shows what happened, with timestamps.
+";
+
+const EXIT_CODES: &str = "\
+EXIT CODES AND ERRORS
+
+  0    It worked. For submit, the job was accepted; that is not the job succeeding.
+  1    The thing asked about failed: a waited-on job ended badly, a check failed.
+  2    The command line or a spec is wrong (invalid_request, validation_failed,
+       unschedulable, ambiguous_name). Fix the input; retrying will not help.
+  3    Not allowed by role or policy (forbidden, policy_denied). Ask an admin; do not look
+       for a way round.
+  4    The server could not be reached or failed (unavailable, internal, outcome_unknown).
+       Retry later. For a write, outcome_unknown means it may or may not have happened:
+       look before you repeat it, or repeat it with the same --idempotency-key.
+  5    Not signed in, token expired, or setup required. Run quark auth login.
+  6    No such job, service, user or other thing (not_found).
+  7    It clashes with the current state (conflict, already_exists, idempotency_conflict).
+       Fetch the state and decide again.
+  8    A compute-unit limit, a quota or a rate limit (quota_exceeded, rate_limited).
+  9    A wait reached --timeout. Nothing was cancelled; wait again or look at it.
+  130  Interrupted (Ctrl-C). Nothing was cancelled.
+
+With JSON output (any time stdout is not a terminal, or --json), stderr carries one line:
+
+  {\"error\": {\"code\": \"quota_exceeded\", \"message\": \"...\", \"hint\": \"...\",
+              \"retryable\": false, \"violations\": [{\"field\": \"...\", \"message\": \"...\"}],
+              \"request_id\": \"...\"}}
+
+`retryable: true` means the same request may succeed later unchanged. The command already
+retries those itself (QUARK_RETRIES times, honouring Retry-After) before giving up.
+";
+
+const ENVIRONMENT: &str = "\
+ENVIRONMENT AND CONTEXTS
+
+A context is a server and a token, saved by quark auth login in config.json under the
+configuration directory (~/.config/quark on Linux, ~/Library/Application Support/quark on
+macOS), readable by you alone. `quark context list|use|add|remove` manage them.
+
+  QUARK_SERVER           Server address for this command; wins over the context.
+  QUARK_TOKEN            API token for this command. A context's token is never sent to a
+                         different QUARK_SERVER.
+  QUARK_TOKEN_FILE       Read the token from this file instead.
+  QUARK_CONTEXT          Context to use (like --context).
+  QUARK_CONFIG_DIR       Directory for config.json, skills.json and push state.
+  QUARK_AGENT            The coding agent running the command (like --agent). Detected for
+                         Claude Code, Codex and Muse; sent as X-Quark-Agent for the audit log.
+  QUARK_RETRIES          How many times to retry a transient failure. Default 3.
+  QUARK_RETRY_BASE_MS    First retry delay; it doubles up to 8 s. Default 500.
+  QUARK_REQUEST_TIMEOUT  Seconds before one request gives up. Default 60.
+  NO_COLOR               No colour.
+
+Secrets are never read from the command line: tokens, passwords and secret values come from
+stdin, a file, or a named environment variable.
+";
+
+const OUTPUT: &str = "\
+OUTPUT, WAITING AND RETRIES
+
+On a terminal commands print tables with relative times. When stdout is not a terminal, or with
+--json / -o json, stdout carries exactly the API's JSON and nothing else; -o yaml is the same
+document as YAML and -o name prints ids. Notes and progress go to stderr.
+
+Lists: off a terminal, list commands page through everything; --limit N caps them and
+--cursor continues from a next_cursor.
+
+Names: jobs may be named by id or name. A name several jobs share is refused with their ids
+(exit 2, code ambiguous_name); use an id.
+
+Writes: every creating command sends an Idempotency-Key and reuses it on its own retries, so a
+retry never creates twice. Pass --idempotency-key to make a whole command safe to repeat.
+
+Waiting: `job wait`, `service wait`, `pipeline wait` and --wait on submit/create/apply poll
+until the target is reached. --timeout bounds them (exit 9; nothing is cancelled).
+
+Dry runs: --dry-run on submit, create, update, scale, apply, retry and policy set shows what
+would happen and changes nothing.
+
+Confirmations: destructive commands ask on a terminal. Without one they need --yes.
+";
+
+const POLICY: &str = "\
+ROLES, PERMISSIONS AND LIMITS
+
+Every user has a role: admin, member or viewer. Each role has a default policy, kept in the
+platform settings (quark settings get, roles.*). A user may carry overrides of single fields.
+
+Permissions: submit_jobs, preempt, native_runtime, create_services, persistent_services,
+public_services, push_images, manage_dashboards, own_integrations.
+
+Limits: max_priority, max_cpu, max_memory, max_gpu (per worker or replica), max_workers,
+max_replicas, max_runtime, max_temporary_ttl, max_running_jobs, max_queued_jobs, max_services,
+pools (null = every pool), cu_weekly, cu_monthly, registry_quota (null = unlimited).
+
+  quark whoami                                   your effective policy and usage
+  quark user policy get grace                    a user's policy, with what is overridden
+  quark user policy set grace --max-priority urgent --cu-weekly 1000
+  quark user policy set grace --allow public-services --deny native-runtime
+  quark user policy set grace --unlimited cu-monthly
+  quark user policy set grace --inherit max-cpu  back to the role default
+  quark user policy set grace --reset --dry-run  preview dropping every override
+
+A request beyond policy is refused with exit 3 and code policy_denied, listing each violation.
+";
+
+const IMAGES: &str = "\
+IMAGES
+
+Quark's registry holds <user>/<repo>:<tag>. In a spec, image: ada/train:1 means that repository;
+anything with a registry host (ghcr.io/..., docker.io/...) is pulled from there.
+
+`quark image push ada/train:1 --docker train:latest` saves a local Docker image and pushes it.
+`--from` takes a docker save or podman save archive, an OCI layout directory, or an OCI archive
+(optionally gzipped). The bytes never go through a Docker daemon: the command checks which blobs
+the registry has, mounts shared layers from your other repositories, uploads the rest in chunks
+(resuming after a failure, also across runs) and verifies every digest.
+
+Before uploading it compares the image's platforms with the cluster's node architectures; an
+arm64-only image on amd64 nodes is refused (exit 2) unless --force. Build for the cluster with
+docker buildx build --platform linux/amd64,linux/arm64.
+
+  quark image list | get | tags | delete
+  quark image retention ada/train --keep-last 5 --keep-within 14d --keep-tag 'release-*'
+  quark registry login       docker login with your token, passed on stdin
+  quark registry status      storage used
+";
+
+const DASHBOARDS: &str = "\
+DASHBOARDS AND METRICS
+
+Workloads expose Prometheus metrics with metrics.port/path in their spec (--metrics-port).
+Quark scrapes them and labels each series with the workload. Queries are confined to what you
+may see.
+
+  quark metrics query 'rate(steps_total[5m])' --job train --since 1h
+  quark dashboard create --name train --job train \\
+      --chart 'title=Loss;query=loss{job=\"train\"};kind=line'
+  quark dashboard url train --embed
+
+A chart is title=...;query=...;kind (line, area, bar, stat);unit;legend;width (1-12).
+`quark dashboard get <name> -o yaml` gives a spec to edit and apply again.
+
+Controls are small pages to start, stop and watch jobs and services, for people without the
+command: quark control create --name demo --service demo --public.
+";
+
+const WORKFLOWS: &str = "\
+WORKFLOWS
+
+From a local image to a finished job:
+  quark image push ada/train:1 --docker train:latest
+  quark estimate --name train --image ada/train:1 --cpu 4 --memory 16Gi --max-runtime 2h
+  quark job submit --name train --image ada/train:1 --cpu 4 --memory 16Gi --max-runtime 2h \\
+      -- python train.py
+  quark job wait train --timeout 3h; echo $?      # 0 succeeded, 1 failed, 9 timed out
+  quark job logs train --tail 100
+
+Choosing a shape:
+  quark estimate -f train.yaml --compare workers=2 --compare cpu=8,memory=32Gi --compare gpu=1
+
+A sweep that runs after a shared preparation step: write a manifest (quark explain manifest),
+then quark apply -f sweep.yaml --dry-run, and quark apply -f sweep.yaml --wait.
+
+A temporary demo with a password:
+  printf '%s' \"$PASSWORD\" | quark service create --name demo --image ada/demo:1 --port 8080 \\
+      --cpu 1 --memory 1Gi --ttl 2h --public --access password --password-stdin --wait
+  quark service url demo
+
+In scripts and agents: use --json, check the exit code (quark explain exit-codes), pass
+--idempotency-key for writes you may repeat, and --yes where a confirmation would be asked.
+";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_and_aliases_are_unique() {
+        let mut seen = std::collections::HashSet::new();
+        for t in TOPICS {
+            assert!(seen.insert(t.name), "{}", t.name);
+            for a in t.aliases {
+                assert!(seen.insert(a), "{a}");
+            }
+            assert!(t.body.ends_with('\n'));
+        }
+        assert_eq!(find("CU").unwrap().name, "compute-units");
+        assert!(find("nothing").is_none());
+        assert!(index().contains("job-spec"));
+    }
+}
