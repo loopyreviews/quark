@@ -224,13 +224,6 @@
   gap: 8px;
 }
 
-/* One quiet sentence under a card, such as how a unit is counted. */
-.footnote {
-  margin: 0;
-  padding: 0 2px;
-  color: var(--ink-soft);
-  font-size: 13px;
-}
 .stack.is-tight {
   --stack-gap: 10px;
 }

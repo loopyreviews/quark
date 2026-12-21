@@ -1,39 +1,8 @@
-// Compute units for people: the one-line definition from the settings, a workload's rate, and the
-// range and step arithmetic of the usage chart. No React here, so it is tested on its own.
+// Compute units for people: a workload's rate, and the range and step arithmetic of the usage
+// chart. No React here, so it is tested on its own.
 
 import type { CuWeights, Resources, UsageLine } from "../../api/types.ts";
 import { cores, gib } from "../../lib/quantity.ts";
-
-function num(n: number): string {
-  return String(Number(n.toPrecision(3)));
-}
-
-/**
- * The one line under the usage chart: "A unit is an hour of 1 core, 2 GiB of memory or 0.1 GPUs.
- * Work pays for whichever is largest." A weight of zero leaves its resource out.
- */
-export function unitSentence(w: CuWeights): string {
-  const parts: string[] = [];
-  if (w.cpu_core > 0) {
-    const c = 1 / w.cpu_core;
-    parts.push(`${num(c)} ${c === 1 ? "core" : "cores"}`);
-  }
-  if (w.memory_gib > 0) {
-    parts.push(`${num(1 / w.memory_gib)} GiB of memory`);
-  }
-  if (w.gpu > 0) {
-    const g = 1 / w.gpu;
-    parts.push(`${num(g)} ${g === 1 ? "GPU" : "GPUs"}`);
-  }
-  if (!parts.length) {
-    return "Every weight is zero, so work is free.";
-  }
-  const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")} or ${parts[parts.length - 1]}`;
-  if (parts.length === 1) {
-    return `A unit is an hour of ${list}.`;
-  }
-  return `A unit is an hour of ${list}. Work pays for ${w.mode === "sum" ? "all of them added together" : "whichever is largest"}.`;
-}
 
 /** Each resource's share of a rate, in units per hour, and the rate itself, as the server computes it. */
 export function rateOf(r: Resources, w: CuWeights): { cpu: number; memory: number; gpu: number; rate: number } {

@@ -1,20 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { overLimit, pickStep, rateOf, stepsFor, topLines, unitSentence, windowFor } from "./cu.ts";
+import { overLimit, pickStep, rateOf, stepsFor, topLines, windowFor } from "./cu.ts";
 
 const DEFAULTS = { cpu_core: 1, memory_gib: 0.5, gpu: 10, mode: "max" as const };
-
-describe("unitSentence", () => {
-  it("names each resource's hour and the mode", () => {
-    expect(unitSentence(DEFAULTS)).toBe("A unit is an hour of 1 core, 2 GiB of memory or 0.1 GPUs. Work pays for whichever is largest.");
-    expect(unitSentence({ ...DEFAULTS, mode: "sum" })).toBe("A unit is an hour of 1 core, 2 GiB of memory or 0.1 GPUs. Work pays for all of them added together.");
-  });
-
-  it("leaves out a free resource and handles odd weights", () => {
-    expect(unitSentence({ ...DEFAULTS, gpu: 0 })).toBe("A unit is an hour of 1 core or 2 GiB of memory. Work pays for whichever is largest.");
-    expect(unitSentence({ cpu_core: 3, memory_gib: 0, gpu: 0, mode: "max" })).toBe("A unit is an hour of 0.333 cores.");
-    expect(unitSentence({ cpu_core: 0, memory_gib: 0, gpu: 0, mode: "max" })).toBe("Every weight is zero, so work is free.");
-  });
-});
 
 describe("rateOf", () => {
   it("takes the largest share, or the sum", () => {

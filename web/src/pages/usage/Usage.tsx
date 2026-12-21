@@ -2,7 +2,7 @@
 // person, node, kind or workload, and for admins everyone's usage and each node's. The range, step
 // and grouping live in the URL so a view can be shared.
 import { useMemo } from "react";
-import { getJob, getSettings, getUsage, getUsageSeries, listNodeUsage, listServices, listUserUsage } from "../../api/endpoints.ts";
+import { getJob, getUsage, getUsageSeries, listNodeUsage, listServices, listUserUsage } from "../../api/endpoints.ts";
 import type { NodeUsage, UsageGroup, UserUsage } from "../../api/types.ts";
 import { clock, cu, rate, shortDate } from "../../lib/format.ts";
 import { useResource } from "../../lib/resource.ts";
@@ -14,7 +14,7 @@ import { Avatar } from "../../ui/controls.tsx";
 import { Segmented } from "../../ui/fields.tsx";
 import { Bone, Card, EmptyState, ErrorState, Page, PageHeader, RowsSkeleton, Section } from "../../ui/page.tsx";
 import { SortTable, type Column } from "../../ui/SortTable.tsx";
-import { RANGES, STEPS, pickStep, stepsFor, topLines, unitSentence, windowFor, type RangeKey, type StepKey } from "./cu.ts";
+import { RANGES, STEPS, pickStep, stepsFor, topLines, windowFor, type RangeKey, type StepKey } from "./cu.ts";
 import { WindowCell, WindowMeter } from "./parts.tsx";
 
 /** How many named lines the chart draws; the rest are summed into "Others". */
@@ -113,7 +113,7 @@ function UsageChart({ admin }: { admin: boolean }) {
 
   return (
     <Card>
-      <div className="card-pad stack">
+      <div className="card-pad stack is-tight">
         <div className="control-row">
           <Segmented label="Group by" value={group} onChange={(v) => set("group", v)} options={groups.map((g) => ({ value: g, label: GROUP_LABEL[g] }))} />
           <span className="toolbar-end control-row">
@@ -213,7 +213,6 @@ export function Usage() {
   const me = useMe();
   const admin = me.user.role === "admin";
   const usage = useResource((signal) => getUsage({ signal }), [], { live: { topics: ["usage", "job", "service"], owner: me.user.username } });
-  const settings = useResource((signal) => getSettings({ signal }), [], { live: { topics: ["settings"] } });
   const own = usage.data ?? me.usage;
 
   return (
@@ -227,10 +226,7 @@ export function Usage() {
           <WindowMeter title="This month" w={own.month} />
         </Card>
       </div>
-      <div className="stack is-tight">
-        <UsageChart admin={admin} />
-        {settings.data ? <p className="footnote">{unitSentence(settings.data.cu)}</p> : null}
-      </div>
+      <UsageChart admin={admin} />
       {admin ? <Everyone me={me.user.username} /> : null}
     </Page>
   );
