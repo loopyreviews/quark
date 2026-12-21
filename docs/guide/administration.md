@@ -52,6 +52,11 @@ quark settings email test        # to your own address; prints the mail server's
 quark settings email off --yes
 ```
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/screens/email-dark.webp">
+  <img alt="The email settings: the provider, the address email comes from, and a test" src="../images/screens/email-light.webp">
+</picture>
+
 Any other mail server works with `quark settings email set smtp --host smtp.example.com` and its
 username and password. When the server's environment configures email (`QUARK_MAIL_*`, see
 [configuration](../configuration.md#email)), these settings are read-only.

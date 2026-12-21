@@ -265,6 +265,17 @@ const SHOTS = [
   ["volumes", "/volumes", { wait: 1500 }],
   ["people", "/admin/users"],
   ["person", "/admin/users/tomas"],
+  [
+    "email",
+    "/admin/settings",
+    {
+      wait: 800,
+      act: async (p) => {
+        await p.waitForSelector('section[aria-label="Email"] .setting', { timeout: 8000 });
+        await p.evaluate(() => document.querySelector('section[aria-label="Email"]')?.scrollIntoView({ block: "center" }));
+      },
+    },
+  ],
 ];
 
 try {
