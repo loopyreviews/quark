@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alignSeries, chartSpan, formatValue, lastKnownQuery, lastValue, latestIn, rangeWindow, runOf, runWindow, seriesName } from "./metrics.ts";
+import { alignSeries, chartSpan, formatValue, lastKnownQuery, lastValue, latestIn, rangeWindow, runOf, runWindow, seriesName, wholeQuery } from "./metrics.ts";
 
 describe("formatValue", () => {
   it("writes each unit", () => {
@@ -89,6 +89,16 @@ describe("lastKnownQuery", () => {
   });
 });
 
+describe("wholeQuery", () => {
+  it("reads a bare selector's last values from its samples", () => {
+    expect(wholeQuery('train_step{quark_pipeline="$pipeline"}', 600)).toBe('last_over_time(train_step{quark_pipeline="$pipeline"}[600s])');
+  });
+
+  it("joins anything else as it is now with what it last was", () => {
+    expect(wholeQuery("sum by (pod) (rate(x[1m]))", 600)).toBe("(sum by (pod) (rate(x[1m]))) or last_over_time((sum by (pod) (rate(x[1m])))[600s:15s])");
+  });
+});
+
 describe("latestIn", () => {
   const KNOWN = "last_over_time(train_step[600s])";
   // A server that answers each query with the series it is given, or refuses it.
@@ -123,7 +133,7 @@ describe("latestIn", () => {
   });
 
   it("asks a bare number as it is, having no history to read back", async () => {
-    const whole = server({ "1 + 1": ["2"], "last_over_time((1 + 1)[600s:15s])": refused });
+    const whole = server({ "1 + 1": ["2"], "(1 + 1) or last_over_time((1 + 1)[600s:15s])": refused });
     expect(await latestIn(whole.ask, "1 + 1", 600, true, unreadable)).toEqual({ series: ["2"] });
     const empty = server({ "time() < 0": [], "last_over_time((time() < 0)[600s:15s])": refused });
     expect(await latestIn(empty.ask, "time() < 0", 600, false, unreadable)).toEqual({ series: [] });

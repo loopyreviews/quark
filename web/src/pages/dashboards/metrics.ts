@@ -136,6 +136,9 @@ export function lastValue(s: MetricSeries): number {
   return s.points.length ? s.points[s.points.length - 1][1] : NaN;
 }
 
+/** One bare selector, with no modifier: what it last was can be read straight from its samples. */
+const SELECTOR = /^(?:[a-zA-Z_:][a-zA-Z0-9_:]*(?:\{[^{}]*\})?|\{[^{}]*\})$/;
+
 /**
  * PromQL for the last value each series of `query` had in the `span` seconds before the time it is
  * asked at. A workload's series end with it, so "the latest" of work that is over is this, not an
@@ -145,10 +148,21 @@ export function lastValue(s: MetricSeries): number {
 export function lastKnownQuery(query: string, span: number): string {
   const q = query.trim();
   const s = Math.max(15, Math.ceil(span));
-  if (/^(?:[a-zA-Z_:][a-zA-Z0-9_:]*(?:\{[^{}]*\})?|\{[^{}]*\})$/.test(q)) {
+  if (SELECTOR.test(q)) {
     return `last_over_time(${q}[${s}s])`;
   }
   return `last_over_time((${q})[${s}s:${Math.max(15, Math.ceil(s / 2880))}s])`;
+}
+
+/**
+ * PromQL for every series' last value in the `span` seconds before it is asked: what `query` is
+ * then, joined by the last value of each series that stopped before. A bare selector's samples
+ * say both at once. Generated Grafana dashboards ask their panels the same way.
+ */
+export function wholeQuery(query: string, span: number): string {
+  const q = query.trim();
+  const known = lastKnownQuery(q, span);
+  return SELECTOR.test(q) ? known : `(${q}) or ${known}`;
 }
 
 /**
@@ -166,10 +180,9 @@ export async function latestIn<T extends { series: unknown[] }>(
   whole: boolean,
   unreadable: (e: unknown) => boolean,
 ): Promise<T> {
-  const known = lastKnownQuery(query, span);
   if (whole) {
     try {
-      return await ask(known);
+      return await ask(wholeQuery(query, span));
     } catch (e) {
       if (!unreadable(e)) {
         throw e;
@@ -182,7 +195,7 @@ export async function latestIn<T extends { series: unknown[] }>(
     return now;
   }
   try {
-    return await ask(known);
+    return await ask(lastKnownQuery(query, span));
   } catch (e) {
     if (!unreadable(e)) {
       throw e;

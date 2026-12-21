@@ -1059,8 +1059,9 @@ function metricSeries(world: World, q: string, start: string | undefined, end: s
     return [];
   }
   const life = lifeOf(world, q);
-  // last_over_time(x[90s]) or last_over_time((x)[90s:15s]): the last reading in the span before.
-  const reach = Number(/^last_over_time\(.*\[(\d+)s(?::\d+s)?\]\)$/.exec(q)?.[1] ?? 0);
+  // last_over_time(x[90s]), last_over_time((x)[90s:15s]), or either after "(x) or": the last
+  // reading in the span before.
+  const reach = Number(/(?:^|\) or )last_over_time\(.*\[(\d+)s(?::\d+s)?\]\)$/.exec(q)?.[1] ?? 0);
   let by = /by \(([^)]*)\)/.exec(q)?.[1]?.split(",")[0]?.trim();
   if (!by) {
     by = /quark_node|node_resources/.test(q)
