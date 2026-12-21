@@ -1,36 +1,38 @@
 # Quark brand
 
 Quark's name is set in a joined script, and its mark is a four-pointed star with rounded
-points. The star is white: it stands on the product's night colour, `#10120f`, and where the
-ground is light it stands on a night tile. Nothing in the brand is coloured.
+points. The star stands on its own, never on a tile: white on a dark ground such as the
+product's night colour, `#10120f`, and in the product's ink, `#181d16`, on a light one.
+Nothing in the brand is coloured.
 
 | File | What it is |
 |---|---|
 | `quark-wordmark.svg` | The word `quark` in Macintosh Skeletal Filled, as one merged outline. |
 | `quark-mark.svg` | The star on a 24 × 24 box, its points touching the edges. Use it from 24 px up. |
 | `quark-mark-small.svg` | The star cut for small sizes, on a 16 × 16 box: a fuller body and rounder points. Use it below 24 px. |
-| `quark-icon.svg` | The white star on a rounded night tile: the app icon, and the mark's form on a light ground. |
+| `quark-icon.svg` | The white star on a rounded night tile: the app icon, only where a platform asks for a square icon. Never the mark on a page. |
 | `quark-lockup.svg` | The star and the wordmark side by side: the main logo. |
-| `favicon.svg` | The icon with the small cut of the star, for 16 to 32 px. |
+| `favicon.svg` | The small cut of the star on its own, for 16 to 32 px: ink in a light theme, white in a dark one. |
 | `apple-touch-icon.png` | 180 px: the white star on the night colour. The system rounds the corners. |
 | `og.png` | 1200 × 630: the white lockup on the night colour, for link previews. |
 | `tools/wordmark.py` | Regenerates the wordmark from the font file. |
 | `tools/mark.py` | Generates the star, the icon and the favicon from two numbers. |
 | `tools/lockup.py` | Composes the lockup, touch icon and preview image from the wordmark and the star. |
 
-The star, the small cut, the lockup and the wordmark fill with `currentColor`, so on a night
-surface they take the text colour set there. Set it to white:
+The star, the small cut, the lockup and the wordmark fill with `currentColor`, so they take the
+text colour set where they stand. Set it to white on a dark surface and to ink on a light one:
 
 ```html
 <span style="color: #fff; background: #10120f"><!-- quark-lockup.svg, inlined --></span>
-<img src="/brand/quark-icon.svg" alt="Quark" style="height: 32px">
+<span style="color: #181d16; background: #f2f2f1"><!-- quark-lockup.svg, inlined --></span>
 <link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
 <meta property="og:image" content="/brand/og.png">
 ```
 
 Inline those four SVGs, or use them as a CSS mask: an `<img>` cannot inherit `currentColor` and
-draws them in black. The icon and the favicon carry their own colours and work as an `<img>`.
+draws them in black. The favicon sets its own colour from the browser's theme, and the app icon
+carries its own; both work as an `<img>`.
 The SVGs are sized by `viewBox` alone. Set a height (or a width) and the other side follows.
 
 ## The design
@@ -53,22 +55,24 @@ land half way up them, and makes it 240/337 of the height of the word's ink (the
 `k` to the foot of the `q`): taller than the lower-case letters, shorter than the `k`. The gap
 between star and word is a little over a fifth of the star's height.
 
-**The icon** is the star at about two thirds of a night tile whose corners are rounded by
-just under a quarter of its side.
+**The app icon** is the star at about two thirds of a night tile whose corners are rounded by
+just under a quarter of its side. It exists for app stores, home screens and other places that
+crop to a square; on a page the star stands on its own.
 
 ## Colour
 
-The star and the word are white (`#ffffff`) on night (`#10120f`). On a light ground, use the
-icon for the star, and set the word in the product's ink (`#181d16`). Do not put the star in
-ink on its own, tint it, or set it on a colour or a photograph without the tile.
+The star and the word are white (`#ffffff`) on night (`#10120f`) and on any dark ground, and
+both are in the product's ink (`#181d16`) on a light one. The star is never put on a tile on a
+page, never tinted, and never set on a colour or a photograph where neither white nor ink is
+clearly legible.
 
 ## Clear space and minimum size
 
 - **Clear space**: keep a quarter of the star's height clear on every side of the star, the
-  icon and the lockup. For a lockup 28 px tall that is 5 px.
+  app icon and the lockup. For a lockup 28 px tall that is 5 px.
 - **Minimum size**: the lockup and the wordmark at 24 px tall (the whole ink, descender to
   ascender). Below that the joins fill in. The star at 12 px, as `quark-mark-small.svg`; the
-  icon and the favicon at 16 px. Use `quark-mark.svg` from 24 px up.
+  app icon and the favicon at 16 px. Use `quark-mark.svg` from 24 px up.
 - Do not stretch, outline, rotate, split into parts or add effects. Do not sharpen the points.
   Do not set the word in the font live: the outlines are the wordmark.
 
@@ -114,7 +118,7 @@ twice their CSS size, and saved as progressive JPEGs in `renders/`.
 | `renders/tiles-tall-dark.jpg`, `-light.jpg` | 1520 × 1920 (760 × 960 at 2x) | The art panel of the sign-in page: tiles across the whole frame. |
 | `renders/social.jpg` | 1200 × 630 | Link previews: the tiles behind, the white lockup in front. It holds up at 600 px wide. |
 | `renders/header-dark.jpg` | 2240 × 576 (1120 × 288 at 2x) | Mail header on dark: an aurora with a few stars, the white lockup centred. |
-| `renders/header-light.jpg` | 2240 × 576 (1120 × 288 at 2x) | Mail header on light: a pastel wash, the icon tile and the word in ink. |
+| `renders/header-light.jpg` | 2240 × 576 (1120 × 288 at 2x) | Mail header on light: a pastel wash, the lockup in ink centred. |
 
 The floor of the dark renders is night (`#10120f`) and of the light ones a warm grey near
 `#f2f2f1`. The colour lives in the glass. The tile icons are Tabler Icons (MIT, see

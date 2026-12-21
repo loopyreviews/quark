@@ -23,7 +23,8 @@
 <body>
 <script type="module">
 // Header banners after Qubit's email headers: an aurora with a few stars on night (dark), a
-// pastel wash on a warm light ground (light), fine grain over both, and the lockup centred.
+// pastel wash on a warm light ground (light), fine grain over both, and the lockup centred:
+// white on dark, ink on light.
 // Query string: mode=dark|light, seed=N, w, h (CSS px).
 const q = new URLSearchParams(location.search);
 const dark = q.get("mode") !== "light";
@@ -99,22 +100,11 @@ grain.style.backgroundImage = `url("data:image/svg+xml;utf8,${encodeURIComponent
   `<rect width='100%' height='100%' filter='url(%23n)'/></svg>`).replace(/%2523/g, "%23")}")`;
 document.body.appendChild(grain);
 
-// The lockup. Dark: the white lockup as drawn. Light: the icon tile in the star's place and the
-// word in ink, on the lockup's own grid (viewBox 1139.6 × 337.2, the word starting at x = 292).
-const inner = (svg) => svg.replace(/^[\s\S]*?<svg[^>]*>/, "").replace(/<\/svg>\s*$/, "");
+// The lockup, as drawn: white on the aurora, ink on the pastel wash. The star stands on its own
+// in both; it never sits on a tile.
 const LOCKUP_H = Math.round(H * 0.36);
-let svg;
-if (dark) {
-  svg = (await (await fetch("../../quark-lockup.svg")).text()).replace("<svg ", '<svg style="color:#fff" ');
-} else {
-  const icon = inner(await (await fetch("../../quark-icon.svg")).text());
-  const word = inner(await (await fetch("../../quark-wordmark.svg")).text());
-  // The tile spans the star's height (51.6 to 285.6) and keeps the star's gap to the word.
-  const T = 234, x0 = 3, y0 = 51.6;
-  svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1139.6 337.2" role="img" aria-label="Quark">
-    <g transform="translate(${x0} ${y0}) scale(${T / 32})">${icon}</g>
-    <g transform="translate(292 0)" fill="#181d16">${word}</g></svg>`;
-}
+const svg = (await (await fetch("../../quark-lockup.svg")).text())
+  .replace("<svg ", `<svg style="color:${dark ? "#fff" : "#181d16"}" `);
 const box = document.createElement("div");
 box.className = "lockup";
 box.innerHTML = svg;

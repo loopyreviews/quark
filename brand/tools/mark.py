@@ -11,6 +11,10 @@ WAIST and TIP below); change them and run this script:
 It writes brand/quark-mark.svg, brand/quark-mark-small.svg,
 brand/quark-icon.svg and brand/favicon.svg. It needs nothing beyond the
 Python standard library.
+
+The star stands on its own: white on a dark ground, ink on a light one,
+never on a tile. The tile is only the app icon, where a platform asks for a
+square.
 """
 
 from __future__ import annotations
@@ -40,14 +44,21 @@ SMALL_TIP = 0.045
 MARK_BOX = 24
 SMALL_BOX = 16
 
-# The icon: the star in white on a rounded tile of the product's night
-# colour (see taste/rex). The star is always white; on a light ground it
-# stands on this tile.
+# The app icon: the star in white on a rounded tile of the product's night
+# colour (see taste/rex). Only for places that ask for a square app icon; on
+# a page the star stands on its own.
 ICON_BOX = 32
 ICON_CORNER = 7.5
 ICON_STAR = 10.5  # the star's radius on the tile, centre to point
 NIGHT = "#10120f"
 WHITE = "#ffffff"
+# The product's ink: the star and the word on a light ground.
+INK = "#181d16"
+
+# The favicon: the small cut on its own, a hair inside its box so the points
+# are not clipped when the browser rasterises it.
+FAVICON_BOX = 16
+FAVICON_STAR = 7.75
 
 
 class GeometryError(ValueError):
@@ -156,14 +167,27 @@ def small_svg() -> str:
     )
 
 
-def icon_svg(*, small: bool = False, label: bool = True) -> str:
-    """The white star on its night tile. `small` uses the small cut, for the favicon."""
+def icon_svg() -> str:
+    """The app icon: the white star on its night tile."""
     half = ICON_BOX / 2
-    name = ' role="img" aria-label="Quark"' if label else ""
     return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {ICON_BOX} {ICON_BOX}"{name}>'
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {ICON_BOX} {ICON_BOX}" role="img" aria-label="Quark">'
         f'<rect width="{ICON_BOX}" height="{ICON_BOX}" rx="{number(ICON_CORNER)}" fill="{NIGHT}"/>'
-        f'<path fill="{WHITE}" d="{path_data(ICON_STAR, half, half, small=small)}"/></svg>\n'
+        f'<path fill="{WHITE}" d="{path_data(ICON_STAR, half, half)}"/></svg>\n'
+    )
+
+
+def favicon_svg() -> str:
+    """The small cut on its own: ink in a light theme, white in a dark one.
+
+    Browsers that read SVG favicons apply the media query, so the star follows
+    the tab strip's theme instead of sitting on a tile.
+    """
+    half = FAVICON_BOX / 2
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {FAVICON_BOX} {FAVICON_BOX}">'
+        f"<style>path{{fill:{INK}}}@media (prefers-color-scheme:dark){{path{{fill:{WHITE}}}}}</style>"
+        f'<path d="{path_data(FAVICON_STAR, half, half, small=True)}"/></svg>\n'
     )
 
 
@@ -173,7 +197,7 @@ def main() -> int:
             ("quark-mark.svg", mark_svg()),
             ("quark-mark-small.svg", small_svg()),
             ("quark-icon.svg", icon_svg()),
-            ("favicon.svg", icon_svg(small=True, label=False)),
+            ("favicon.svg", favicon_svg()),
         )
     except GeometryError as error:
         print(error, file=sys.stderr)
