@@ -1,0 +1,64 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: quark
+automountServiceAccountToken: false
+{{- $inCluster := eq .Values.config.QUARK_CLUSTER "in-cluster" }}
+{{- if or $inCluster .Values.prometheus.enabled }}
+---
+# See quark-kube/src/lib.rs for adapter permissions. Prometheus also needs nodes/proxy.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: quark-{{ .Release.Namespace }}
+rules:
+  - apiGroups: [""]
+    resources: [nodes]
+    verbs: [list, watch]
+  {{- if .Values.prometheus.enabled }}
+  - apiGroups: [""]
+    resources: [nodes/proxy]
+    verbs: [get]
+  {{- end }}
+  {{- if $inCluster }}
+  - nonResourceURLs: ["/version"]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch, create, delete]
+  - apiGroups: [""]
+    resources: [pods/log, persistentvolumes]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [list, watch]
+  - apiGroups: [""]
+    resources: [namespaces]
+    verbs: [get, create, patch, delete]
+  - apiGroups: [""]
+    resources: [services, secrets]
+    verbs: [patch, delete]
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    verbs: [get, create, delete]
+  - apiGroups: [metrics.k8s.io]
+    resources: [nodes, pods]
+    verbs: [list]
+  - apiGroups: [node.k8s.io]
+    resources: [runtimeclasses]
+    verbs: [list]
+  {{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: quark-{{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: quark-{{ .Release.Namespace }}
+subjects:
+  - kind: ServiceAccount
+    name: quark
+    namespace: {{ .Release.Namespace }}
+{{- end }}

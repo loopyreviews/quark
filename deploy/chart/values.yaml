@@ -1,0 +1,86 @@
+# Pin a commit tag in production. Pull policy applies to all containers.
+image:
+  repository: ghcr.io/loopyreviews/quark
+  tag: latest
+  pullPolicy: Always
+imagePullSecrets: []
+nodeSelector: {}
+terminationGracePeriodSeconds: 60
+resources:
+  requests: {cpu: 100m, memory: 128Mi}
+  limits: {cpu: "1", memory: 1Gi}
+
+# Supply a Secret with master-key, setup-token and metrics-token instead of
+# generating quark-setup. See docs/deploy.md for the required encoding.
+existingSecret: ""
+# Mount a Secret containing a kubeconfig when using QUARK_CLUSTER=kubeconfig.
+kubeconfigSecret: ""
+
+# Retain generated credentials and all claims after uninstall.
+retain: true
+# Keep the writer stopped while restoring a backup.
+maintenance: false
+persistence:
+  size: 20Gi
+  storageClass: "" # Empty selects the cluster default.
+
+# Empty strings use the server defaults, except where noted. Services always
+# expose 8080/8081/8082 and forward to the configured listener ports.
+config:
+  QUARK_DATA_DIR: /var/lib/quark
+  QUARK_LISTEN: "0.0.0.0:8080"
+  QUARK_GATEWAY_LISTEN: "0.0.0.0:8081"
+  QUARK_PUBLIC_GATEWAY_LISTEN: "0.0.0.0:8082"
+  QUARK_BASE_URL: http://localhost:8080
+  QUARK_LOG_FORMAT: text
+  QUARK_CLUSTER: in-cluster
+  QUARK_KUBECONFIG: "" # For example /etc/quark/kube/config
+  QUARK_KUBE_CONTEXT: ""
+  QUARK_NAMESPACE: "" # Helm release namespace
+  QUARK_API_INTERNAL_URL: "" # quark Service in release namespace
+  QUARK_STORAGE_CLASS: "" # Workload volumes, independent of persistence
+  QUARK_NATIVE_RUNTIME_CLASS: ""
+  QUARK_GPU_RESOURCE: nvidia.com/gpu
+  QUARK_REGISTRY_PUSH_HOST: ""
+  QUARK_REGISTRY_PULL_HOST: ""
+  QUARK_REGISTRY_INSECURE: false
+  QUARK_GATEWAY_PRIVATE_URL: ""
+  QUARK_GATEWAY_TUNNEL_TARGET: "" # quark Service in release namespace
+  QUARK_CLOUDFLARED_IMAGE: ""
+  QUARK_PROMETHEUS_URL: "" # Local sidecar when enabled
+  QUARK_GRAFANA_URL: "" # Local sidecar when enabled
+
+nodePort:
+  enabled: false
+  api: 30080
+  gateway: 30081
+# Ingress serves the dashboard, API and registry only.
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  tlsSecret: ""
+  annotations: {}
+
+# Set separateClaim to allocate a dedicated volume instead of sharing
+# quark-data. The size and storage class below only apply to dedicated claims.
+prometheus:
+  enabled: true
+  image: prom/prometheus:v3.5.1
+  retentionTime: 7d
+  retentionSize: 2GB
+  separateClaim: false
+  size: 5Gi
+  storageClass: ""
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: "1", memory: 1Gi}
+grafana:
+  enabled: true
+  image: grafana/grafana:12.3.3
+  separateClaim: false
+  size: 1Gi
+  storageClass: ""
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {cpu: 500m, memory: 512Mi}

@@ -1,0 +1,132 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "definitions": {
+    "text": {"type": "string", "minLength": 1},
+    "strings": {"type": "object", "additionalProperties": {"type": "string"}},
+    "port": {"type": "integer", "minimum": 1, "maximum": 65535},
+    "address": {"type": "string", "pattern": "^.+:[0-9]{1,5}$"},
+    "size": {"type": "string", "pattern": "^[1-9][0-9]*([EPTGMK]i?|k)?$"},
+    "resources": {
+      "type": "object", "additionalProperties": false,
+      "required": ["requests", "limits"],
+      "properties": {
+        "requests": {"$ref": "#/definitions/quantities"},
+        "limits": {"$ref": "#/definitions/quantities"}
+      }
+    },
+    "quantities": {
+      "type": "object", "required": ["cpu", "memory"],
+      "additionalProperties": {"type": ["string", "number"]}
+    },
+    "sidecar": {
+      "type": "object",
+      "required": ["enabled", "image", "resources", "separateClaim", "size", "storageClass"],
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "image": {"$ref": "#/definitions/text"},
+        "resources": {"$ref": "#/definitions/resources"},
+        "separateClaim": {"type": "boolean"},
+        "size": {"$ref": "#/definitions/size"},
+        "storageClass": {"type": "string"}
+      }
+    }
+  },
+  "required": ["image", "config", "resources", "prometheus", "grafana", "persistence", "retain", "nodePort", "ingress", "terminationGracePeriodSeconds"],
+  "properties": {
+    "image": {
+      "type": "object", "additionalProperties": false,
+      "required": ["repository", "tag", "pullPolicy"],
+      "properties": {
+        "repository": {"$ref": "#/definitions/text"},
+        "tag": {"$ref": "#/definitions/text"},
+        "pullPolicy": {"enum": ["Always", "IfNotPresent", "Never"]}
+      }
+    },
+    "imagePullSecrets": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["name"],
+        "properties": {"name": {"$ref": "#/definitions/text"}}
+      }
+    },
+    "nodeSelector": {"$ref": "#/definitions/strings"},
+    "terminationGracePeriodSeconds": {"type": "integer", "minimum": 1},
+    "resources": {"$ref": "#/definitions/resources"},
+    "existingSecret": {"type": "string"},
+    "kubeconfigSecret": {"type": "string"},
+    "retain": {"type": "boolean"},
+    "maintenance": {"type": "boolean"},
+    "persistence": {
+      "type": "object", "additionalProperties": false, "required": ["size", "storageClass"],
+      "properties": {
+        "size": {"$ref": "#/definitions/size"},
+        "storageClass": {"type": "string"}
+      }
+    },
+    "config": {
+      "type": "object", "additionalProperties": false,
+      "required": ["QUARK_DATA_DIR", "QUARK_LISTEN", "QUARK_GATEWAY_LISTEN", "QUARK_PUBLIC_GATEWAY_LISTEN", "QUARK_CLUSTER", "QUARK_BASE_URL"],
+      "properties": {
+        "QUARK_DATA_DIR": {"type": "string", "pattern": "^/.+"},
+        "QUARK_LISTEN": {"$ref": "#/definitions/address"},
+        "QUARK_GATEWAY_LISTEN": {"$ref": "#/definitions/address"},
+        "QUARK_PUBLIC_GATEWAY_LISTEN": {"$ref": "#/definitions/address"},
+        "QUARK_BASE_URL": {"type": "string", "pattern": "^https?://.+"},
+        "QUARK_LOG_FORMAT": {"enum": ["text", "json"]},
+        "QUARK_CLUSTER": {"enum": ["in-cluster", "fake", "kubeconfig"]},
+        "QUARK_KUBECONFIG": {"type": "string"},
+        "QUARK_KUBE_CONTEXT": {"type": "string"},
+        "QUARK_NAMESPACE": {"type": "string"},
+        "QUARK_API_INTERNAL_URL": {"type": "string"},
+        "QUARK_STORAGE_CLASS": {"type": "string"},
+        "QUARK_NATIVE_RUNTIME_CLASS": {"type": "string"},
+        "QUARK_GPU_RESOURCE": {"type": "string"},
+        "QUARK_REGISTRY_PUSH_HOST": {"type": "string"},
+        "QUARK_REGISTRY_PULL_HOST": {"type": "string"},
+        "QUARK_REGISTRY_INSECURE": {"type": "boolean"},
+        "QUARK_GATEWAY_PRIVATE_URL": {"type": "string"},
+        "QUARK_GATEWAY_TUNNEL_TARGET": {"type": "string"},
+        "QUARK_CLOUDFLARED_IMAGE": {"type": "string"},
+        "QUARK_PROMETHEUS_URL": {"type": "string"},
+        "QUARK_GRAFANA_URL": {"type": "string"}
+      }
+    },
+    "nodePort": {
+      "type": "object", "additionalProperties": false, "required": ["enabled", "api", "gateway"],
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "api": {"$ref": "#/definitions/port"},
+        "gateway": {"$ref": "#/definitions/port"}
+      }
+    },
+    "ingress": {
+      "type": "object", "additionalProperties": false, "required": ["enabled"],
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "className": {"type": "string"},
+        "host": {"type": "string"},
+        "tlsSecret": {"type": "string"},
+        "annotations": {"$ref": "#/definitions/strings"}
+      }
+    },
+    "prometheus": {
+      "allOf": [{"$ref": "#/definitions/sidecar"}],
+      "type": "object", "additionalProperties": false,
+      "required": ["retentionTime", "retentionSize"],
+      "properties": {
+        "enabled": {}, "image": {}, "resources": {}, "separateClaim": {}, "size": {}, "storageClass": {},
+        "retentionTime": {"type": "string", "pattern": "^[1-9][0-9]*[smhdwy]$"},
+        "retentionSize": {"type": "string", "pattern": "^[1-9][0-9]*[KMGTPE]?B$"}
+      }
+    },
+    "grafana": {
+      "allOf": [{"$ref": "#/definitions/sidecar"}],
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "enabled": {}, "image": {}, "resources": {}, "separateClaim": {}, "size": {}, "storageClass": {}
+      }
+    }
+  }
+}
