@@ -23,7 +23,8 @@ pub(crate) fn check_uid(uid: &str) -> Result<(), DashboardError> {
     Ok(())
 }
 
-fn substitute(target: &DashboardTarget, query: &str) -> Result<String, DashboardError> {
+/// Expand target variables in a dashboard panel or direct metrics query.
+pub fn substitute(target: &DashboardTarget, query: &str) -> Result<String, DashboardError> {
     let mut expr = String::new();
     let mut rest = query;
     while let Some((before, tail)) = rest.split_once('$') {
@@ -89,7 +90,7 @@ pub fn dashboard(uid: &str, spec: &DashboardSpec) -> Result<Value, DashboardErro
         x += width;
     }
     Ok(
-        json!({"uid":uid,"title":spec.title.as_ref().unwrap_or(&spec.name),"schemaVersion":41,
+        json!({"uid":uid,"tags":["quark-managed"],"title":spec.title.as_ref().unwrap_or(&spec.name),"schemaVersion":41,
         "editable":false,"timezone":"browser","time":{"from":"now-6h","to":"now"},
         "refresh":"30s","panels":panels}),
     )
@@ -135,6 +136,12 @@ pub fn job_dashboard(id: &str) -> DashboardSpec {
                 "{{pod}}",
             ),
             chart(
+                "Compute units spent",
+                r#"quark_workload_cu_used{job="quark",quark_id="$job"}"#,
+                "short",
+                "Units",
+            ),
+            chart(
                 "Workload metrics",
                 r#"{job=~"workloads|pushed",quark_id="$job"}"#,
                 "short",
@@ -173,6 +180,24 @@ pub fn service_dashboard(id: &str) -> DashboardSpec {
                 "p95",
             ),
             chart(
+                "Compute units spent",
+                r#"quark_workload_cu_used{job="quark",quark_id="$service"}"#,
+                "short",
+                "Units",
+            ),
+            chart(
+                "Restarts",
+                r#"quark_pod_restarts{job="quark",quark_id="$service"}"#,
+                "short",
+                "{{pod}}",
+            ),
+            chart(
+                "Workload metrics",
+                r#"{job=~"workloads|pushed",quark_id="$service"}"#,
+                "short",
+                "{{__name__}} {{instance}}",
+            ),
+            chart(
                 "Replicas",
                 r#"count(quark_pod_info{job="quark",quark_id="$service"})"#,
                 "short",
@@ -189,6 +214,74 @@ pub fn service_dashboard(id: &str) -> DashboardSpec {
                 r#"pod_memory_working_set_bytes{job="nodes",quark_id="$service"}"#,
                 "bytes",
                 "{{pod}}",
+            ),
+        ],
+    }
+}
+
+/// Owner-specific overview. Include the selector even for administrators.
+pub fn personal_dashboard(owner: &str) -> DashboardSpec {
+    DashboardSpec {
+        name: "my-work".into(),
+        title: Some("My work".into()),
+        target: Default::default(),
+        charts: vec![
+            chart(
+                "Jobs",
+                &format!(r#"quark_jobs{{job="quark",quark_owner="{owner}"}}"#),
+                "short",
+                "{{state}}",
+            ),
+            chart(
+                "Services",
+                &format!(r#"quark_services{{job="quark",quark_owner="{owner}"}}"#),
+                "short",
+                "{{state}}",
+            ),
+            chart(
+                "Compute units used",
+                &format!(r#"quark_cu_used{{job="quark",quark_owner="{owner}"}}"#),
+                "short",
+                "{{window}}",
+            ),
+            chart(
+                "Compute units per hour",
+                &format!(r#"quark_owner_cu_rate{{job="quark",quark_owner="{owner}"}}"#),
+                "short",
+                "Rate",
+            ),
+        ],
+    }
+}
+
+/// Group pipeline telemetry using workload labels, which node series lack.
+pub fn pipeline_dashboard(owner: &str, name: &str) -> DashboardSpec {
+    let labels = format!(r#"quark_owner="{owner}",quark_pipeline="$pipeline""#);
+    DashboardSpec {
+        name: "pipeline".into(),
+        title: Some(format!("Pipeline {name}")),
+        target: DashboardTarget {
+            pipeline: Some(name.into()),
+            ..Default::default()
+        },
+        charts: vec![
+            chart(
+                "Running pods",
+                &format!(r#"count by (quark_name) (quark_pod_info{{job="quark",{labels}}})"#),
+                "short",
+                "{{quark_name}}",
+            ),
+            chart(
+                "Compute units spent",
+                &format!(r#"quark_workload_cu_used{{job="quark",{labels}}}"#),
+                "short",
+                "{{quark_name}} {{quark_id}}",
+            ),
+            chart(
+                "Workload metrics",
+                &format!(r#"{{job=~"workloads|pushed",{labels}}}"#),
+                "short",
+                "{{quark_name}} {{__name__}}",
             ),
         ],
     }
@@ -250,6 +343,8 @@ mod tests {
             job_dashboard("j-0123456789"),
             service_dashboard("s-0123456789"),
             platform_dashboard(),
+            personal_dashboard("ada"),
+            pipeline_dashboard("ada", "train"),
         ] {
             let d = dashboard("example", &spec).unwrap();
             for p in d["panels"].as_array().unwrap() {

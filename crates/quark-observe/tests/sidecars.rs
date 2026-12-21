@@ -18,7 +18,7 @@ use std::{
 use uuid::Uuid;
 
 const PROM: &str = "prom/prometheus:v3.5.1";
-const GRAFANA: &str = "grafana/grafana:12.1.1";
+const GRAFANA: &str = "grafana/grafana:12.3.3";
 
 fn docker(args: &[&str]) -> String {
     let output = Command::new("docker").args(args).output().unwrap();
@@ -289,6 +289,7 @@ async fn sidecars() {
     let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     let env: Vec<_> = grafana_env("http://localhost")
         .into_iter()
+        .filter(|(k, _)| *k != "GF_AUTH_PROXY_WHITELIST")
         .map(|(k, v)| {
             let v = if k == "GF_SERVER_HTTP_ADDR" {
                 "0.0.0.0".into()
