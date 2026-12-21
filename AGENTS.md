@@ -51,6 +51,11 @@ values live outside the repository and are passed in at deploy time.
 - `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings` and
   `cargo test --workspace` pass before a change is called done. For the
   dashboard: `npm run typecheck` and `npm run build` in `web/`.
+- A change to `quark-observe`, or to what the server does with Prometheus and
+  Grafana, also passes the telemetry tests against the real images, which
+  `cargo test --workspace` skips and CI runs. They need Docker:
+  `QUARK_OBSERVE_DOCKER=1 cargo test -p quark-observe --test sidecars` and
+  `QUARK_OBSERVE_DOCKER=1 cargo test -p quark-server --test observability`.
 - A change to a type in `quark-model` or to a route is a contract change:
   update `docs/api.md`, the CLI and the dashboard client in the same change.
 - Schema changes are new files in `crates/quark-store/migrations/`. Never edit
