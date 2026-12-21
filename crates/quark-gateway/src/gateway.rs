@@ -478,9 +478,12 @@ impl Gateway {
                 .and_then(|c| c.rsplit(',').next())
                 .and_then(|v| v.trim().parse::<IpAddr>().ok());
             let ip = from_cf.or(last).unwrap_or(peer_ip);
-            let ff = match chain {
-                Some(c) => format!("{c}, {peer_ip}"),
-                None => peer_ip.to_string(),
+            // Cloudflare's connector names the visitor in `CF-Connecting-IP`; without a chain
+            // of its own, that address starts the one passed on.
+            let ff = match (chain, from_cf) {
+                (Some(c), _) => format!("{c}, {peer_ip}"),
+                (None, Some(cf)) if cf != peer_ip => format!("{cf}, {peer_ip}"),
+                (None, _) => peer_ip.to_string(),
             };
             (ip, ff)
         } else {
@@ -685,6 +688,11 @@ impl Gateway {
                         .collect(),
                     ..ForwardOptions::default()
                 };
+                // Who the visitor is reaches the service in `X-Forwarded-For`, as the gateway
+                // decided it; a raw `CF-Connecting-IP` could be anyone's claim.
+                options
+                    .remove_headers
+                    .push(HeaderName::from_static("cf-connecting-ip"));
                 if principal.consumed_authorization
                     || bearer_token(req.headers()).is_some_and(is_quark_token)
                 {

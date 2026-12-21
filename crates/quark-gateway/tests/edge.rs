@@ -60,6 +60,36 @@ async fn forwarding_headers_count_only_from_trusted_peers() {
 }
 
 #[tokio::test]
+async fn a_trusted_tunnel_names_the_visitor_with_cf_connecting_ip_alone() {
+    // cloudflared sends the visitor in CF-Connecting-IP and may send no X-Forwarded-For: the
+    // service still sees the visitor first in the chain, and never the raw Cloudflare header.
+    for (trusted_ip, expected) in [
+        ("127.0.0.1", "198.51.100.7, 127.0.0.1"),
+        ("10.9.9.9", "127.0.0.1"),
+    ] {
+        let ip: IpAddr = trusted_ip.parse().unwrap();
+        let h = harness_with(|c| c.trusted_peers = Some(Arc::new(Only(ip)))).await;
+        open_published(&h);
+        let resp = send(
+            h.public,
+            get(HOST, "/")
+                .header("cf-connecting-ip", "198.51.100.7")
+                .header("x-forwarded-proto", "https")
+                .body(body(""))
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(resp.status(), StatusCode::OK);
+        let echo = json(resp).await;
+        assert_eq!(
+            echoed_header(&echo, "x-forwarded-for").as_deref(),
+            Some(expected)
+        );
+        assert_eq!(echoed_header(&echo, "cf-connecting-ip"), None);
+    }
+}
+
+#[tokio::test]
 async fn plain_http_at_the_edge_is_sent_to_https_or_refused() {
     let h = harness_with(|c| {
         c.trusted_peers = Some(Arc::new(Only("127.0.0.1".parse().unwrap())));
