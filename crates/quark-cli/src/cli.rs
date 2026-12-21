@@ -1615,12 +1615,19 @@ pub struct ControlCmd {
 pub enum ControlSub {
     Create(ControlCreateArgs),
     #[command(visible_alias = "ls")]
-    List,
+    List(ControlListArgs),
     Get(ControlRefArg),
     #[command(visible_alias = "rm")]
     Delete(ControlDeleteArgs),
     /// Print the control page's URLs.
     Url(ControlRefArg),
+}
+
+#[derive(Args, Debug)]
+pub struct ControlListArgs {
+    /// Everyone's control pages (admins).
+    #[arg(long)]
+    pub all: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]

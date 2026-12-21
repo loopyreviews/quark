@@ -47,6 +47,8 @@ config:
   QUARK_GATEWAY_PRIVATE_URL: ""
   QUARK_GATEWAY_TUNNEL_TARGET: "" # quark Service in release namespace
   QUARK_CLOUDFLARED_IMAGE: ""
+  QUARK_CLOUDFLARED_PROTOCOL: "" # auto, http2 or quic; auto when empty
+  QUARK_TRUSTED_PROXIES: "" # Comma-separated CIDRs whose forwarding headers count
   QUARK_PROMETHEUS_URL: "" # Local sidecar when enabled
   QUARK_GRAFANA_URL: "" # Local sidecar when enabled
 

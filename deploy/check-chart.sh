@@ -27,6 +27,7 @@ reject_quark_values --set nodePort.enabled=true,nodePort.api=30081
 reject_quark_values --set config.QUARK_CLUSTER=kubeconfig
 reject_quark_values --set config.QUARK_LISTEN=0.0.0.0:3000
 reject_quark_values --set config.QUARK_LOG_FORMAT=invalid
+reject_quark_values --set config.QUARK_CLOUDFLARED_PROTOCOL=udp
 # Offline upgrades cannot look up the original key and must fail closed.
 reject_quark_values --is-upgrade
 # Quark writes services and secrets with server-side apply. Without the create verb the first

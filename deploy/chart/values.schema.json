@@ -89,6 +89,12 @@
         "QUARK_GATEWAY_PRIVATE_URL": {"type": "string"},
         "QUARK_GATEWAY_TUNNEL_TARGET": {"type": "string"},
         "QUARK_CLOUDFLARED_IMAGE": {"type": "string"},
+        "QUARK_CLOUDFLARED_PROTOCOL": {
+          "enum": ["", "auto", "http2", "quic"]
+        },
+        "QUARK_TRUSTED_PROXIES": {
+          "type": "string"
+        },
         "QUARK_PROMETHEUS_URL": {"type": "string"},
         "QUARK_GRAFANA_URL": {"type": "string"}
       }

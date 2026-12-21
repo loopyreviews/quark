@@ -346,7 +346,11 @@ pub fn control(ctx: &Ctx, cmd: ControlSub) -> Result<i32> {
             )?;
             show(ctx, &v, render::control)
         }
-        ControlSub::List => show(ctx, &c.get("/controls")?, render::controls),
+        ControlSub::List(a) => show(
+            ctx,
+            &c.send(Call::get("/controls").flag("all", a.all))?,
+            render::controls,
+        ),
         ControlSub::Get(a) => show(ctx, &c.get(&cpath(&a.control))?, render::control),
         ControlSub::Delete(a) => {
             confirm(
