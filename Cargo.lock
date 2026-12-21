@@ -1128,6 +1128,7 @@ dependencies = [
  "chrono",
  "futures",
  "http",
+ "http-body-util",
  "k8s-openapi",
  "kube",
  "quark-model",
