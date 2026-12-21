@@ -55,6 +55,26 @@ if ! grafana_source | grep -q '"http://127.0.0.1:8080"' \
   echo "The Grafana sidecar, and only the sidecar, must reach the server over loopback." >&2
   exit 1
 fi
+# Email: the secret is mounted as a file and only its path is in the environment. A half-set
+# mail block is refused, as the server refuses a half-set environment.
+ses="mail.provider=ses,mail.from=noreply@example.com,mail.ses.region=eu-west-1"
+ses="$ses,mail.ses.accessKeyId=AKIAIOSFODNN7EXAMPLE,mail.secretName=quark-mail,mail.secretKey=ses-secret"
+smtp="mail.provider=smtp,mail.from=noreply@example.com,mail.secretName=quark-mail,mail.secretKey=smtp-url"
+validate_quark_chart --set "$ses"
+validate_quark_chart --set "$smtp,mail.helo=quark.example.com"
+reject_quark_values --set mail.provider=ses,mail.from=noreply@example.com
+reject_quark_values --set mail.provider=smtp,mail.secretName=quark-mail,mail.secretKey=smtp-url
+reject_quark_values --set mail.from=noreply@example.com
+reject_quark_values --set "${ses/mail.ses.region=eu-west-1/mail.ses.region=}"
+reject_quark_values --set "$ses,mail.ses.port=25"
+mail=$(render_quark_chart --set "$ses" --show-only templates/deployment.yaml)
+if ! grep -A1 'name: QUARK_MAIL_SES_SECRET_ACCESS_KEY_FILE' <<<"$mail" | grep -q /etc/quark/mail/secret \
+  || ! grep -q 'mountPath: /etc/quark/mail' <<<"$mail" \
+  || ! grep -q 'key: "ses-secret", path: secret' <<<"$mail" \
+  || grep -q 'QUARK_MAIL' <<<"$(render_quark_chart --show-only templates/deployment.yaml)"; then
+  echo "Email must come from a mounted Secret, and be off unless mail.provider is set." >&2
+  exit 1
+fi
 # Offline upgrades cannot look up the original key and must fail closed.
 reject_quark_values --is-upgrade
 # Quark writes services and secrets with server-side apply. Without the create verb the first

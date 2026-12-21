@@ -96,6 +96,9 @@ pub struct Call {
     pub headers: Vec<(String, String)>,
     /// What the call does, for the "outcome unknown" message: `create the job`.
     pub action: Option<String>,
+    /// Never sent twice once it reached the server, even on a 503: a test email that failed
+    /// fails the same way again, and each attempt is one more message.
+    pub once: bool,
 }
 
 impl Call {
@@ -108,6 +111,7 @@ impl Call {
             idempotency_key: None,
             headers: Vec::new(),
             action: None,
+            once: false,
         }
     }
 
@@ -158,6 +162,12 @@ impl Call {
 
     pub fn action(mut self, what: impl Into<String>) -> Call {
         self.action = Some(what.into());
+        self
+    }
+
+    /// Not retried once the server has it. See [`Call::once`].
+    pub fn once(mut self) -> Call {
+        self.once = true;
         self
     }
 
@@ -345,7 +355,7 @@ impl Client {
                         Err(e) => {
                             // The answer started and broke off: the server got the request.
                             maybe_sent = true;
-                            if retries_left && call.repeatable() {
+                            if retries_left && call.repeatable() && !call.once {
                                 std::thread::sleep(self.retry.delay(attempt));
                                 continue;
                             }
@@ -369,7 +379,7 @@ impl Client {
                             body: Vec::new(),
                         });
                     }
-                    if retries_left && is_transient(status, &err) {
+                    if retries_left && !call.once && is_transient(status, &err) {
                         match retry_after(&headers) {
                             Some(wait) if wait > self.retry.max_retry_after => return Err(err),
                             Some(wait) => std::thread::sleep(wait),
@@ -383,7 +393,7 @@ impl Client {
                     // A failed connect never reached the server; anything later might have.
                     let sent = !e.is_connect();
                     maybe_sent |= sent;
-                    if retries_left && (!sent || call.repeatable()) {
+                    if retries_left && (!sent || (call.repeatable() && !call.once)) {
                         std::thread::sleep(self.retry.delay(attempt));
                         continue;
                     }

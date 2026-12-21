@@ -69,6 +69,12 @@ pub const TOPICS: &[Topic] = &[
         body: POLICY,
     },
     Topic {
+        name: "email",
+        aliases: &["mail", "smtp", "ses", "invites", "password-reset"],
+        summary: "How the server sends email: invites, password resets, confirmed addresses.",
+        body: EMAIL,
+    },
+    Topic {
         name: "images",
         aliases: &["image", "registry", "push"],
         summary: "Pushing images without Docker, references, platforms and retention.",
@@ -468,6 +474,37 @@ PLATFORM SETTINGS (admins change them: quark settings set PATH=VALUE, --dry-run 
   defaults.node_reserve                held back on nodes without their own ({cpu: 1, memory: 2Gi})
   defaults.log_retention               how long finished jobs' logs are kept (30d)
   roles.<admin|member|viewer>.<field>  each role's default policy, fields as above
+";
+
+const EMAIL: &str = "\
+EMAIL
+
+When the server sends email it mails invite links, links to reset a forgotten password, and
+links that confirm a new address. Without email, admins pass links on by hand.
+
+Who configures it: the server's environment (QUARK_MAIL_*, read-only from here), or an admin:
+
+  quark settings email                          on or off, the provider, the from address
+  quark settings email set ses --from 'Quark <noreply@example.com>' --region eu-west-1 \\
+      --access-key-id AKIAIOSFODNN7EXAMPLE --secret-file ses.key
+  quark settings email set smtp --from noreply@example.com --host smtp.example.com \\
+      --username quark --password-stdin
+  quark settings email test                     a test email to your own address
+  quark settings email off --yes
+
+Secrets come from --secret-file/--password-file, --secret-env/--password-env or stdin, are
+sealed under the master key, and are never shown again. Leaving one out keeps the saved one.
+
+Invites: quark user create (with --email and no password) and quark user invite email the link
+and say how it went: sent, failed (with the mail server's answer), or not sent (email off, no
+address, --no-email). The link is printed either way. JSON: invite_email / email, with a
+status of sent, failed, off, no_address or skipped.
+
+Forgotten passwords: the sign-in page asks for a username or address and mails a reset link,
+valid 1 hour, to a confirmed address only. Using it signs the person out everywhere else.
+
+A new address of one's own takes effect from a link mailed to it (30 minutes), after giving
+the current password; the old address is told. An admin's change is immediate and confirmed.
 ";
 
 const IMAGES: &str = "\

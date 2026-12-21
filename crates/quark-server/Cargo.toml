@@ -37,6 +37,7 @@ quark-cloudflare.workspace = true
 quark-gateway.workspace = true
 quark-observe.workspace = true
 quark-kube.workspace = true
+quark-mail.workspace = true
 quark-model.workspace = true
 quark-registry.workspace = true
 quark-sched.workspace = true

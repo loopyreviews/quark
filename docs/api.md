@@ -95,7 +95,7 @@ service as the patch would leave it, counted against what it already holds.
 |---|---|---|---|
 | `GET /healthz` | none | `ok` | Liveness. Not under `/api/v1`. |
 | `GET /readyz` | none | `ok` or 503 | The database opens and the cluster answers. Not under `/api/v1`. |
-| `GET /info` | none | `ServerInfo` | Version, setup state, address and features for anyone. The registry's hosts, the gateway's private address and the public domains are filled in only for a signed-in caller, so `features.public_services` is `false` for anyone else. The gateway reports `private_url` (pattern or empty string), optional `ports` (inclusive range such as `31000-31099`, signed in only), and `public_domains` (ready domains the caller may use). |
+| `GET /info` | none | `ServerInfo` | Version, setup state, address and features for anyone. `features.email` says whether the server sends email, and nothing else about it. The registry's hosts, the gateway's private address and the public domains are filled in only for a signed-in caller, so `features.public_services` is `false` for anyone else. The gateway reports `private_url` (pattern or empty string), optional `ports` (inclusive range such as `31000-31099`, signed in only), and `public_domains` (ready domains the caller may use). |
 | `GET /settings` | read | `Settings` | Everyone may read; the weights and limits are not secret |
 | `PUT /settings` | admin | `Settings` | Replaces the whole document |
 | `GET /events` | read | SSE of `Change` | One `data:` line per change; a comment line every 20 s keeps it open. Members only hear about their own things and platform topics. A listener that falls too far behind gets `{"topic":"resync"}`: fetch everything again. The stream ends when the credential stops being valid. `topic` is one of `jobs`, `services`, `pipelines`, `queue`, `nodes`, `users`, `images`, `registry`, `secrets`, `volumes`, `dashboards`, `integrations`, `controls`, `routes`, `settings`. |
@@ -111,7 +111,11 @@ service as the patch would leave it, counted against what it already holds.
 | `GET /auth/me` | read | | `Me` |
 | `POST /auth/password` | session | `ChangePassword` | 204. Ends the user's other sessions. |
 | `GET /auth/invites/{token}` | none | | `Invite` |
-| `POST /auth/invites/accept` | none | `AcceptInvite` | `Me`, and the session cookies |
+| `POST /auth/invites/accept` | none | `AcceptInvite` | `Me`, and the session cookies. A link of `kind` `reset` also ends the person's other sessions, cancels a pending change of address and mails "Your password was changed". |
+| `POST /auth/password/forgot` | none | `ForgotPassword` | 202, always the same body and timing whatever the account. Mails a reset link (`/reset/{token}`, valid 1 hour) when `login` names an active account with a password and a confirmed address. `not_configured` when email is off. Limited per client (10 per 15 minutes), per typed login and per account (3 per hour). |
+| `POST /auth/email` | session | `ChangeEmail` | `EmailChange`. Needs the current password (`validation_failed` on `password` when wrong). With email on: 202 `pending`, and a link (`/confirm-email/{token}`, valid 30 minutes) is mailed to the new address; one pending change per account, a new one replaces it; 5 per hour. With email off: 200 `changed`, at once and unconfirmed. Not with a token. |
+| `DELETE /auth/email` | session | | 204. Cancels the pending change. |
+| `POST /auth/email/confirm` | none | `ConfirmEmail` | `ConfirmedEmail`. The token works once; `conflict` when it is expired, used, replaced, or the address was taken meanwhile. The old address is told. |
 | `POST /auth/device` | none | `DeviceStart` | `DeviceCode` |
 | `POST /auth/device/token` | none | `DevicePoll` | `DeviceGrant`. Poll no faster than `interval`. |
 | `GET /auth/device/{user_code}` | session | | `DeviceRequest` |
@@ -121,10 +125,10 @@ service as the patch would leave it, counted against what it already holds.
 | `DELETE /tokens/{id}` | write | | 204 |
 | `GET /directory` | read | | `[UserRef]`: every active user, for access lists and the queue |
 | `GET /users` | admin | | `Page<User>` |
-| `POST /users` | admin | `CreateUser` | `CreatedUser`: with no password, an invite link valid for 7 days |
+| `POST /users` | admin | `CreateUser` | `CreatedUser`: with no password, an invite link valid for 7 days, and `invite_email`, how emailing it went (`send_email: false` asks for none) |
 | `GET /users/{username}` | read | | `User`. Their own, or any for an admin. |
-| `PATCH /users/{username}` | admin | `UpdateUser` | `User`. Role, status, and the policy overrides. |
-| `POST /users/{username}/invite` | admin | | `Invite`: a fresh link, ending earlier ones |
+| `PATCH /users/{username}` | admin | `UpdateUser` | `User`. Role, status, and the policy overrides. An admin's change of address is immediate and confirmed. A person changing their own address while email is on gets `conflict`: they use `POST /auth/email`. |
+| `POST /users/{username}/invite` | admin | | `Invite`: a fresh link, ending earlier ones, with `email`, how emailing it went. `?send_email=false` asks for none. For someone who has a password the link's `kind` is `reset` and its path `/reset/{token}`. |
 | `DELETE /users/{username}` | admin | | 204. Refused with `conflict` while they have unfinished jobs or live services, unless `?force=true`, which cancels and removes those first. |
 | `GET /users/{username}/avatar` | read | | The picture's bytes. 404 when they have none. |
 | `PUT /users/{username}/avatar` | write | the picture's raw bytes | `User`. Their own, or any for an admin. |
@@ -132,6 +136,15 @@ service as the patch would leave it, counted against what it already holds.
 
 A user's effective `policy` is their role's policy from `Settings.roles` with their `overrides`
 applied. The last admin cannot be demoted, disabled or deleted.
+
+`User.email_confirmed` is true for an address an admin set, or one confirmed by a mailed link.
+Reset links go only to a confirmed address. `Me.pending_email` is a change of address waiting for
+its link: `{email, expires_at}`.
+
+`Delivery`, how an email went, is tagged by `status`: `sent` (`to`), `failed` (`to`, and `error`,
+the mail server's answer in one line), `off` (the server does not send email), `no_address`, or
+`skipped` (the request asked for no email). A failed email never fails the request: the link is
+in the answer either way.
 
 ### Profile pictures
 
@@ -165,6 +178,25 @@ dashboard's own origin, never on a service's hostname.
 
 A picture is deleted with its user. Changing one is audited as `user.avatar_set`, removing one
 as `user.avatar_delete`; someone else's refused is an `access.denied`.
+
+## Email
+
+| Route | Auth | Body | Returns |
+|---|---|---|---|
+| `GET /settings/mail` | admin | | `MailSettings`. Never a secret: `has_secret` says whether one is saved. |
+| `PUT /settings/mail` | admin | `SetMailSettings` | `MailSettings`. The secret is sealed under the master key. Leaving it out keeps the one saved for the same provider. `conflict` when the server's environment configures email. |
+| `DELETE /settings/mail` | admin | | 204: email off. `conflict` when the environment configures it. |
+| `POST /settings/mail/test` | admin | | `MailTest`: a test email to the caller's own address. When it does not send, `unavailable` with the mail server's answer as the message and `retryable: false`. `not_configured` when email is off; `conflict` when the caller has no address. 10 per 10 minutes. |
+
+`MailSettings.source` is `environment` (`QUARK_MAIL_*`; the settings are read-only), `settings`
+(saved by an admin) or `off`. `SetMailSettings` is tagged by `provider`:
+
+- `ses`: `from`, `region`, `access_key_id`, `secret_access_key` (optional), `port` (465, or 587
+  for STARTTLS).
+- `smtp`: `from`, `host`, `port`, `security` (`tls`, `starttls` (default) or `none`), `username`
+  (optional), `password` (optional).
+
+`from` may carry a name: `Quark <noreply@example.com>`. Every email links to `QUARK_BASE_URL`.
 
 ## Jobs
 

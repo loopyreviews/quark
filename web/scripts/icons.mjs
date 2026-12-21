@@ -23,6 +23,8 @@ const NAMES = [
   "book",
   // Profile pictures.
   "minus", "photo",
+  // Email.
+  "brand-aws", "mail", "mail-forward", "folder", "send",
 ];
 
 const dir = new URL("../node_modules/@tabler/icons/icons/outline/", import.meta.url);

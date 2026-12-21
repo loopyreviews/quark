@@ -3923,7 +3923,7 @@ Commands:
   disable    Sign a user out everywhere and stop their work. Reversible with enable
   enable     Let a disabled user sign in again.
   delete     Delete a user. Refused while they have unfinished work unless --force [alias: rm]
-  invite     Make a fresh invite link, ending earlier ones
+  invite     Make a fresh invite link, ending earlier ones, and email it
   directory  Every active user's name and role (anyone may read it)
   policy     A user's policy: their role's defaults with their own overrides
   avatar     Set or remove a profile picture: your own, or anyone's for an admin
@@ -3981,7 +3981,8 @@ Examples:
 Create a user. Without a password the answer carries an invite link valid for 7 days
 
 With --password-stdin the account is ready to use; without, an invite link is printed for the user
-to choose their password. The role defaults to member.
+to choose their password, and emailed to them when the server sends email and they have an address.
+The output says whether the email went; the link works either way. The role defaults to member.
 
 ```text
 Usage: quark user create [OPTIONS] <USERNAME>
@@ -4003,6 +4004,9 @@ Options:
       --password-stdin
           Read a password from stdin instead of sending an invite
 
+      --no-email
+          Do not email the invite link, even when the server sends email
+
       --idempotency-key <KEY>
           Make a retried command safe: the server answers a repeat with what the first one did.
 
@@ -4018,6 +4022,7 @@ Options:
 
 Examples:
   quark user create grace --email grace@example.com --role member
+  quark user create grace --email grace@example.com --no-email
   printf '%s' "$PASSWORD" | quark user create linus --password-stdin
 ```
 
@@ -4165,19 +4170,23 @@ Examples:
 
 ### quark user invite
 
-Make a fresh invite link, ending earlier ones
+Make a fresh invite link, ending earlier ones, and email it
 
-Prints a one-time link the user opens to choose a password. Use it for a user created without one,
-or to reset a forgotten password.
+Prints a one-time link the user opens to choose a password, and emails it to them when the server
+sends email. Use it for a user created without one, or to reset a forgotten password. Earlier links
+stop working. The output says whether the email went.
 
 ```text
-Usage: quark user invite <USERNAME>
+Usage: quark user invite [OPTIONS] <USERNAME>
 
 Arguments:
   <USERNAME>
 
 
 Options:
+      --no-email
+          Do not email the link, even when the server sends email
+
   -h, --help
           Print help (see a summary with '-h')
 
@@ -4186,6 +4195,7 @@ Options:
 
 Examples:
   quark user invite grace
+  quark user invite grace --no-email --json
 ```
 
 ### quark user directory
@@ -4445,10 +4455,11 @@ defaults for specs. `set` changes single fields by path; `edit` opens the whole 
 Usage: quark settings <COMMAND>
 
 Commands:
-  get   Print the platform settings.
-  set   Change settings by path (KEY=VALUE, values read as YAML), or replace them from a file
-  edit  Edit the settings in $EDITOR and save them. Needs a terminal
-  help  Print this message or the help of the given subcommand(s)
+  get    Print the platform settings.
+  set    Change settings by path (KEY=VALUE, values read as YAML), or replace them from a file
+  edit   Edit the settings in $EDITOR and save them. Needs a terminal
+  email  How the server sends email: show, set, test or turn off (admins only)
+  help   Print this message or the help of the given subcommand(s)
 
 Options:
   -h, --help
@@ -4543,6 +4554,241 @@ Options:
 Examples:
   quark settings edit
   EDITOR=nano quark settings edit
+```
+
+### quark settings email
+
+How the server sends email: show, set, test or turn off (admins only).
+
+Email carries invite links, password resets and confirmations of a new address. When the server's
+environment configures it (QUARK_MAIL_\*), these settings are read-only. Secrets are read from a
+file, a named environment variable or stdin, never from the command line, and never shown again.
+
+```text
+Usage: quark settings email [COMMAND]
+
+Commands:
+  get   Show how email is sent, and who set it. Never a secret
+  set   Send email through Amazon SES or an SMTP server
+  test  Send a test email to your own address
+  off   Stop sending email. Links are still shown to copy by hand
+  help  Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+
+Examples:
+  quark settings email
+  quark settings email set ses --from 'Quark <noreply@example.com>' --region eu-west-1
+  --access-key-id AKIAIOSFODNN7EXAMPLE --secret-file ses.key
+  printf '%s' "$SMTP_PASSWORD" | quark settings email set smtp --from noreply@example.com --host
+  smtp.example.com --username quark --password-stdin
+  quark settings email test
+  quark settings email off --yes
+```
+
+### quark settings email get
+
+Show how email is sent, and who set it. Never a secret
+
+Whether email is on, what it goes through, the from address and who set it. Secrets are never shown:
+only whether one is saved.
+
+```text
+Usage: quark settings email get
+
+Options:
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+
+Examples:
+  quark settings email get
+  quark settings email get --json
+```
+
+### quark settings email set
+
+Send email through Amazon SES or an SMTP server
+
+Saves the email settings, sealed under the server's master key. Leaving out the secret keeps the one
+saved for the same provider. Refused when the server's environment configures email (QUARK_MAIL_\*).
+
+```text
+Usage: quark settings email set <COMMAND>
+
+Commands:
+  ses   Amazon SES, through its SMTP interface. Needs a verified identity and an IAM user allowed
+        ses:SendRawEmail on it
+  smtp  Any SMTP server
+  help  Print this message or the help of the given subcommand(s)
+
+Options:
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+
+Examples:
+  quark settings email set ses --from 'Quark <noreply@example.com>' --region eu-west-1
+  --access-key-id AKIAIOSFODNN7EXAMPLE --secret-file ses.key
+  quark settings email set smtp --from noreply@example.com --host smtp.example.com --username quark
+  --password-file smtp.pw
+```
+
+### quark settings email set ses
+
+Amazon SES, through its SMTP interface. Needs a verified identity and an IAM user allowed
+ses:SendRawEmail on it
+
+Sends through Amazon SES's SMTP interface (email-smtp.\<region>.amazonaws.com). The identity of the
+from address must be verified in that region, and the IAM user needs ses:SendRawEmail on it. Quark
+derives the SMTP password from the secret access key; the key comes from --secret-file, --secret-env
+or --secret-stdin, never the command line.
+
+```text
+Usage: quark settings email set ses [OPTIONS] --from <FROM> --region <REGION> --access-key-id <ACCESS_KEY_ID>
+
+Options:
+      --from <FROM>
+          The address mail comes from, which may carry a name: 'Quark <noreply@example.com>'
+
+      --region <REGION>
+          The region of the verified identity, like eu-west-1
+
+      --access-key-id <ACCESS_KEY_ID>
+          The IAM user's access key ID
+
+      --port <PORT>
+          465 (TLS, the default) or 587 (STARTTLS)
+
+          [default: 465]
+
+      --secret-file <PATH>
+          A file holding the secret
+
+      --secret-env <VAR>
+          An environment variable holding the secret
+
+      --secret-stdin
+          Read the secret from stdin
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+
+Examples:
+  quark settings email set ses --from 'Quark <noreply@example.com>' --region eu-west-1
+  --access-key-id AKIAIOSFODNN7EXAMPLE --secret-file ses.key
+  quark settings email set ses --from noreply@example.com --region us-east-1 --access-key-id
+  AKIAIOSFODNN7EXAMPLE --port 587 --secret-env SES_SECRET
+```
+
+### quark settings email set smtp
+
+Any SMTP server
+
+Sends through any SMTP server. --security is starttls (the default, on 587), tls (on 465) or none
+(port 25, only for a relay on a trusted network). The password comes from --password-file,
+--password-env or --password-stdin; with no username, Quark does not sign in.
+
+```text
+Usage: quark settings email set smtp [OPTIONS] --from <FROM> --host <HOST>
+
+Options:
+      --from <FROM>
+          The address mail comes from, which may carry a name: 'Quark <noreply@example.com>'
+
+      --host <HOST>
+          The SMTP server's host name
+
+      --port <PORT>
+          The port: 587 by default, 465 for --security tls
+
+      --security <SECURITY>
+          starttls (default), tls, or none for a relay on a trusted network
+
+          [default: starttls]
+          [possible values: tls, starttls, none]
+
+      --username <USERNAME>
+          The login, if the server wants one
+
+          [default: ""]
+
+      --password-file <PATH>
+          The password: --password-file, --password-env or --password-stdin
+
+      --password-env <VAR>
+          An environment variable holding the password
+
+      --password-stdin
+          Read the password from stdin
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+
+Examples:
+  quark settings email set smtp --from noreply@example.com --host smtp.example.com --username quark
+  --password-file smtp.pw
+  quark settings email set smtp --from noreply@example.com --host smtp.example.com --security tls
+```
+
+### quark settings email test
+
+Send a test email to your own address
+
+Sends a test email to your own address through the saved settings. When it fails, the mail server's
+answer is the error (exit 4); it is not retried.
+
+```text
+Usage: quark settings email test
+
+Options:
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+
+Examples:
+  quark settings email test
+```
+
+### quark settings email off
+
+Stop sending email. Links are still shown to copy by hand
+
+Forgets the saved settings. Invites and resets still make links for an admin to pass on;
+forgotten-password requests are refused.
+
+```text
+Usage: quark settings email off [OPTIONS]
+
+Options:
+  -y, --yes
+          Do it without asking. Required when no one is at a terminal to answer
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+
+Examples:
+  quark settings email off --yes
 ```
 
 ## quark audit

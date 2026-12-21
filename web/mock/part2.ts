@@ -9,6 +9,7 @@ import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type {
   AuditEvent,
+  Delivery,
   Chart,
   Dashboard,
   DashboardSpec,
@@ -28,6 +29,7 @@ import type {
   UserUsage,
   Violation,
 } from "../src/api/types.ts";
+import { deliverInvite } from "./mail.ts";
 import { cores, gib, iso, rateOf, type World } from "./world.ts";
 
 const MIN = 60_000;
@@ -576,16 +578,28 @@ function publicUser(u: Account): User {
   return structuredClone(rest);
 }
 
-function inviteFor(world: World, u: Account, by: string): Invite & { url: string } {
+function inviteFor(world: World, u: Account, by: string, reset = false): Invite & { url: string } {
   const token = `${u.username}-${randomBytes(6).toString("hex")}`;
   return {
     id: `i-${randomBytes(4).toString("hex")}`,
+    kind: reset ? "reset" : "invite",
     username: u.username,
     created_by: by,
     created_at: iso(Date.now()),
     expires_at: iso(Date.now() + 7 * DAY),
-    url: `${world.info().base_url}/invite/${token}`,
+    url: `${world.info().base_url}/${reset ? "reset" : "invite"}/${token}`,
   };
+}
+
+function deliveryWords(d: Delivery): string {
+  switch (d.status) {
+    case "sent":
+      return "emailed the link";
+    case "failed":
+      return "the email did not send";
+    default:
+      return "did not email it";
+  }
 }
 
 function peopleRoutes(c: Part2Context): boolean {
@@ -607,7 +621,15 @@ function peopleRoutes(c: Part2Context): boolean {
   }
   if (path === "/users" && method === "POST") {
     const a = c.admin();
-    const b = (c.body ?? {}) as { username?: string; email?: string | null; display_name?: string | null; role?: Role; password?: string | null; overrides?: PolicyPatch };
+    const b = (c.body ?? {}) as {
+      username?: string;
+      email?: string | null;
+      display_name?: string | null;
+      role?: Role;
+      password?: string | null;
+      overrides?: PolicyPatch;
+      send_email?: boolean;
+    };
     const username = (b.username ?? "").trim();
     const violations: Violation[] = [];
     const un = usernameProblem(username);
@@ -639,6 +661,7 @@ function peopleRoutes(c: Part2Context): boolean {
       id: `u-${username}`,
       username,
       email: email ?? undefined,
+      email_confirmed: Boolean(email),
       display_name: b.display_name?.trim() || username,
       role,
       status: "active",
@@ -650,9 +673,16 @@ function peopleRoutes(c: Part2Context): boolean {
     world.users.push(u);
     applyPolicies(world, s);
     const invite = b.password ? undefined : inviteFor(world, u, a.username);
-    audit(world, a.username, "user.create", username, `${a.username} created the ${role} ${username}${invite ? " and invited them" : ""}.`);
+    const delivery = invite ? deliverInvite(world, u, b.send_email !== false, invite.url, false) : undefined;
+    audit(
+      world,
+      a.username,
+      "user.create",
+      username,
+      `${a.username} created the ${role} ${username}${invite && delivery ? ` and invited them; ${deliveryWords(delivery)}` : ""}.`,
+    );
     world.changed({ topic: "user", id: u.id, owner: username }, null);
-    c.send(200, { user: publicUser(u), invite_url: invite?.url });
+    c.send(200, { user: publicUser(u), invite_url: invite?.url, invite_email: delivery });
     return true;
   }
   if ((m = /^\/users\/([\w-]+)\/invite$/.exec(path)) && method === "POST") {
@@ -661,9 +691,11 @@ function peopleRoutes(c: Part2Context): boolean {
     if (!u) {
       c.fail("not_found", `No user is called ${m[1]}.`);
     }
-    const invite = inviteFor(world, u, a.username);
-    audit(world, a.username, "user.invite", u.username, `${a.username} made a new link for ${u.username} to set a password, ending earlier ones.`);
-    c.send(200, invite);
+    const reset = !u.password.startsWith("unset-");
+    const invite = inviteFor(world, u, a.username, reset);
+    const email = deliverInvite(world, u, c.query.get("send_email") !== "false", invite.url, reset);
+    audit(world, a.username, "user.invite", u.username, `${a.username} made a new link for ${u.username} to set a password, ending earlier ones; ${deliveryWords(email)}.`);
+    c.send(200, { ...invite, email });
     return true;
   }
   if ((m = /^\/users\/([\w-]+)$/.exec(path))) {
@@ -692,6 +724,9 @@ function peopleRoutes(c: Part2Context): boolean {
       const target = world.user(name);
       if (!target) {
         c.fail("not_found", `No user is called ${name}.`);
+      }
+      if (a.username === name && b.email !== undefined && world.mail.source !== "off" && b.email.trim().toLowerCase() !== (target.email ?? "").toLowerCase()) {
+        c.fail("conflict", "A new address of your own is confirmed by email before it takes effect.", { hint: "Use POST /api/v1/auth/email with your password." });
       }
       const violations = overrideViolations(b.overrides ?? {}, "overrides");
       if (b.email && !/^[^\s@]+@[^\s@]+$/.test(b.email.trim())) {
@@ -729,6 +764,10 @@ function peopleRoutes(c: Part2Context): boolean {
       }
       if (b.email !== undefined) {
         target.email = b.email.trim() || undefined;
+        target.email_confirmed = Boolean(target.email) && a.username !== name ? true : target.email_confirmed && Boolean(target.email);
+        if (a.username !== name) {
+          world.pendingEmail.delete(name);
+        }
         what.push("email");
       }
       if (b.display_name !== undefined) {

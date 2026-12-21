@@ -85,6 +85,7 @@ impl Env {
                     id: ids::new_id(ids::IdKind::User),
                     username: name.into(),
                     email: Some(format!("{name}@example.com")),
+                    email_confirmed: true,
                     display_name: name.into(),
                     role,
                     password_hash: None,

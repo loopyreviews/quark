@@ -47,9 +47,16 @@ function useAnchoredPosition(anchor: RefObject<HTMLElement | null>, panel: RefOb
     place();
     window.addEventListener("resize", place);
     window.addEventListener("scroll", place, true);
+    // A panel that takes its width after it opens (a picker as wide as its field) is placed again,
+    // so a menu aligned to its trigger's end never runs off the screen.
+    const ro = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => place());
+    if (ro && panel.current) {
+      ro.observe(panel.current);
+    }
     return () => {
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
+      ro?.disconnect();
     };
   }, [open, place]);
   return pos;

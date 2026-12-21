@@ -157,3 +157,51 @@ export function countError(what: string, raw: string, min: number, max: number):
   }
   return null;
 }
+
+// ------------------------------------------------------------------------------------ Email
+// The rules of quark-server's mail settings (`mail::seal`), with its words.
+
+/** The from address, which may carry a name: `Quark <noreply@example.com>`. */
+export function mailFromError(raw: string): string | null {
+  const s = raw.trim();
+  if (!s) {
+    return "Enter the address mail comes from.";
+  }
+  const m = /^(.*)<([^<>]*)>$/.exec(s);
+  const address = (m ? m[2] : s).trim();
+  if (m && /[<>]/.test(m[1])) {
+    return `"${s}" is not an email address like Quark <noreply@example.com>.`;
+  }
+  const at = address.lastIndexOf("@");
+  const ok = at > 0 && at < address.length - 1 && !/[\s<>]/.test(address) && address.length <= 254;
+  return ok ? null : `"${s}" is not an email address like Quark <noreply@example.com>.`;
+}
+
+/** An AWS access key ID: 16 to 128 letters and digits. */
+export function accessKeyIdError(raw: string): string | null {
+  return /^[A-Za-z0-9]{16,128}$/.test(raw.trim()) ? null : "Use the IAM user's access key ID: 16 to 128 letters and digits, like AKIA….";
+}
+
+/** An SES secret access key, when one is typed: at most 128 characters, no spaces. */
+export function secretAccessKeyError(raw: string): string | null {
+  const s = raw.trim();
+  return !s || (s.length <= 128 && !/\s/.test(s)) ? null : "That is not a secret access key: at most 128 characters, no spaces.";
+}
+
+/** A mail server's host name. */
+export function mailHostError(raw: string): string | null {
+  const h = raw.trim().toLowerCase();
+  const ok = h.length > 0 && h.length <= 253 && h.split(".").every((l) => l.length > 0 && l.length <= 63 && /^[a-z0-9-]+$/.test(l));
+  return ok ? null : "Enter the SMTP server's host name, like smtp.example.com.";
+}
+
+/** An SMTP port. */
+export function mailPortError(raw: string): string | null {
+  const n = Number(raw.trim());
+  return /^\d+$/.test(raw.trim()) && n >= 1 && n <= 65535 ? null : "Use a port from 1 to 65535, usually 587 or 465.";
+}
+
+/** An email address to change to: required, and shaped like one. */
+export function emailError(raw: string): string | null {
+  return raw.trim() ? optionalEmailError(raw)?.replace(", or leave it empty", "") ?? null : "Enter an email address.";
+}

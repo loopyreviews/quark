@@ -1,12 +1,13 @@
-// The signed-out pages: sign in, first-run setup, accept an invite, and approve a device sign-in
-// (the CLI's `quark login` opens `/device?code=`). Each is one card on the ground under the lockup.
+// The signed-out pages: sign in, first-run setup, accept an invite or a reset link, ask for a reset
+// link, confirm a new email address, and approve a device sign-in (the CLI's `quark login` opens
+// `/device?code=`). Each is one card on the ground under the lockup.
 import { useState } from "react";
 import { ApiError } from "../api/client.ts";
-import { acceptInvite, decideDevice, getDeviceRequest, getInvite, login, setup } from "../api/endpoints.ts";
+import { acceptInvite, confirmEmail, decideDevice, forgotPassword, getDeviceRequest, getInvite, login, setup } from "../api/endpoints.ts";
 import { PASSWORD_MIN, type Scope } from "../api/types.ts";
 import { useResource } from "../lib/resource.ts";
 import { displayNameError, newPasswordError, optionalEmailError, usernameError } from "../lib/validation.ts";
-import { navigate, paths, safeNext } from "../router.ts";
+import { linkClick, navigate, paths, safeNext } from "../router.ts";
 import { useSession } from "../session.tsx";
 import { Standalone, useTitle } from "../shell/frame.tsx";
 import { Button, Spinner } from "../ui/controls.tsx";
@@ -22,7 +23,8 @@ function nextFromUrl(): string {
 
 export function SignIn() {
   useTitle("Sign in");
-  const { signedIn } = useSession();
+  const { signedIn, state } = useSession();
+  const email = state.status === "ready" && state.info.features.email === true;
   const form = useForm({
     initial: { login: "", password: "" },
     required: { login: "Enter your username or email.", password: "Enter your password." },
@@ -44,7 +46,18 @@ export function SignIn() {
         <h1 className="standalone-title">Sign in</h1>
         <div className="standalone-form">
           <TextField label="Username or email" autoComplete="username" autoFocus autoCapitalize="off" spellCheck={false} {...form.field("login")} />
-          <PasswordField label="Password" autoComplete="current-password" {...form.field("password")} />
+          <PasswordField
+            label="Password"
+            autoComplete="current-password"
+            hint={
+              email ? (
+                <a className="field-link" href={paths.forgot()} onClick={(e) => linkClick(e, paths.forgot())}>
+                  Forgot password?
+                </a>
+              ) : undefined
+            }
+            {...form.field("password")}
+          />
         </div>
         <ErrorLine error={form.serverLine} />
         <Button type="submit" tone="primary" size="pill" block busy={form.busy} disabled={!form.valid}>
@@ -108,10 +121,145 @@ export function Setup() {
   );
 }
 
+/** Asks for a link to choose a new password. The answer is the same whoever is asked about. */
+export function ForgotPassword() {
+  useTitle("Forgot password");
+  const [sent, setSent] = useState(false);
+  const form = useForm({
+    initial: { login: "" },
+    required: { login: "Enter your username or email." },
+  });
+  if (sent) {
+    return (
+      <Standalone art>
+        <div className="standalone-card">
+          <div className="result-head">
+            <span className="result-pic">
+              <Icon name="mail" size={20} />
+            </span>
+            <div>
+              <h1 className="result-title">Check your email</h1>
+              <p className="result-line">If {form.values.login.trim()} has an account with a confirmed address, a link to choose a new password is on its way. It works for an hour.</p>
+            </div>
+          </div>
+          <a href={paths.signin()} className="btn btn-secondary btn-pill btn-block" onClick={(e) => linkClick(e, paths.signin())}>
+            <span>Back to sign in</span>
+          </a>
+        </div>
+      </Standalone>
+    );
+  }
+  return (
+    <Standalone art>
+      <form
+        className="standalone-card"
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          void form.submit(async (v) => {
+            await forgotPassword({ login: v.login.trim() });
+            setSent(true);
+          });
+        }}
+      >
+        <h1 className="standalone-title">Forgot password</h1>
+        <div className="standalone-form">
+          <TextField label="Username or email" autoComplete="username" autoFocus autoCapitalize="off" spellCheck={false} {...form.field("login")} />
+        </div>
+        <ErrorLine error={form.serverLine} />
+        <Button type="submit" tone="primary" size="pill" block busy={form.busy} disabled={!form.valid}>
+          Send link
+        </Button>
+        <p className="standalone-foot">
+          <a href={paths.signin()} onClick={(e) => linkClick(e, paths.signin())}>
+            Back to sign in
+          </a>
+        </p>
+      </form>
+    </Standalone>
+  );
+}
+
+/** Opened from the link mailed to a new address. A click confirms it, so a mail scanner that only
+ * fetches the page changes nothing. */
+export function ConfirmEmail({ token, signedIn }: { token: string; signedIn: boolean }) {
+  useTitle("Confirm email");
+  const { refresh } = useSession();
+  const [done, setDone] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const next = signedIn ? paths.account() : paths.signin();
+  if (done) {
+    return (
+      <Standalone>
+        <div className="standalone-card">
+          <div className="result-head">
+            <span className="result-pic">
+              <Icon name="mail" size={20} />
+              <span className="result-check">
+                <Icon name="check" size={10} stroke={3} />
+              </span>
+            </span>
+            <div>
+              <h1 className="result-title">Email confirmed</h1>
+              <p className="result-line">Quark now writes to {done}.</p>
+            </div>
+          </div>
+          <a href={next} className="btn btn-secondary btn-pill btn-block" onClick={(e) => linkClick(e, next)}>
+            <span>{signedIn ? "Go to account" : "Sign in"}</span>
+          </a>
+        </div>
+      </Standalone>
+    );
+  }
+  const gone = error instanceof ApiError && error.status === 409;
+  return (
+    <Standalone>
+      <div className="standalone-card">
+        <h1 className="standalone-title">{gone ? "This link has ended" : "Confirm your email"}</h1>
+        <div className="standalone-line">
+          {gone ? "Links to confirm an address work once, for 30 minutes. Change it again from your account page." : "Your new address takes effect once you confirm it."}
+        </div>
+        {gone ? null : <ErrorLine error={error} />}
+        {gone ? (
+          <a href={next} className="btn btn-secondary btn-pill btn-block" onClick={(e) => linkClick(e, next)}>
+            <span>{signedIn ? "Go to account" : "Sign in"}</span>
+          </a>
+        ) : (
+          <Button
+            tone="primary"
+            size="pill"
+            block
+            busy={busy}
+            onClick={async () => {
+              setBusy(true);
+              setError(null);
+              try {
+                const r = await confirmEmail({ token });
+                setDone(r.email);
+                if (signedIn) {
+                  void refresh();
+                }
+              } catch (e) {
+                setError(e);
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Confirm
+          </Button>
+        )}
+      </div>
+    </Standalone>
+  );
+}
+
 export function AcceptInvite({ token }: { token: string }) {
-  useTitle("Accept invite");
   const { signedIn } = useSession();
   const invite = useResource((signal) => getInvite(token, { signal }), [token]);
+  const reset = invite.data?.kind === "reset" || location.pathname.startsWith("/reset/");
+  useTitle(reset ? "Choose a new password" : "Accept invite");
   const form = useForm({
     initial: { display_name: "", password: "" },
     required: { password: "Choose a password." },
@@ -128,15 +276,33 @@ export function AcceptInvite({ token }: { token: string }) {
     );
   }
   if (invite.error || !invite.data) {
-    const gone = invite.error instanceof ApiError && (invite.error.status === 404 || invite.error.status === 410 || invite.error.status === 401);
+    const gone = invite.error instanceof ApiError && (invite.error.status === 404 || invite.error.status === 409 || invite.error.status === 410 || invite.error.status === 401);
     return (
       <Standalone art>
         <div className="standalone-card">
-          <h1 className="standalone-title">{gone ? "This invite has ended" : "This invite didn't load"}</h1>
+          <h1 className="standalone-title">{gone ? (reset ? "This link has ended" : "This invite has ended") : "This link didn't load"}</h1>
           <div className="standalone-line">
-            {gone ? "Invite links work once and for 7 days. Ask the admin who invited you for a fresh link." : <ErrorLine error={invite.error} />}
+            {gone ? (
+              reset ? (
+                "Links to choose a new password work once. Ask for a new one."
+              ) : (
+                "Invite links work once and for 7 days. Ask the admin who invited you for a fresh link."
+              )
+            ) : (
+              <ErrorLine error={invite.error} />
+            )}
           </div>
-          {gone ? null : (
+          {gone ? (
+            reset ? (
+              <a href={paths.forgot()} className="btn btn-primary btn-pill btn-block" onClick={(e) => linkClick(e, paths.forgot())}>
+                <span>Get a new link</span>
+              </a>
+            ) : (
+              <a href={paths.signin()} className="btn btn-secondary btn-pill btn-block" onClick={(e) => linkClick(e, paths.signin())}>
+                <span>Sign in</span>
+              </a>
+            )
+          ) : (
             <Button tone="primary" size="pill" block icon="refresh" onClick={() => void invite.reload()}>
               Try again
             </Button>
@@ -160,19 +326,34 @@ export function AcceptInvite({ token }: { token: string }) {
           });
         }}
       >
-        <h1 className="standalone-title">
-          Join as <span className="mono">{inv.username}</span>
-        </h1>
-        <p className="standalone-line">
-          Invited by {inv.created_by}. The link ends <RelativeTime at={inv.expires_at} kind="until" />.
-        </p>
+        {reset ? (
+          <>
+            <h1 className="standalone-title">New password</h1>
+            <p className="standalone-line">
+              For <span className="mono">{inv.username}</span>. Your other sessions end when you save it.
+            </p>
+          </>
+        ) : (
+          <>
+            <h1 className="standalone-title">
+              Join as <span className="mono">{inv.username}</span>
+            </h1>
+            <p className="standalone-line">
+              Invited by {inv.created_by}. The link ends <RelativeTime at={inv.expires_at} kind="until" />.
+            </p>
+          </>
+        )}
         <div className="standalone-form">
-          <TextField label="Display name" autoComplete="name" placeholder="Optional" autoFocus {...form.field("display_name")} />
-          <PasswordField label="Password" autoComplete="new-password" hint={`At least ${PASSWORD_MIN} characters.`} {...form.field("password")} />
+          {reset ? (
+            <input type="text" name="username" autoComplete="username" value={inv.username} readOnly hidden />
+          ) : (
+            <TextField label="Display name" autoComplete="name" placeholder="Optional" autoFocus {...form.field("display_name")} />
+          )}
+          <PasswordField label="Password" autoComplete="new-password" autoFocus={reset} hint={`At least ${PASSWORD_MIN} characters.`} {...form.field("password")} />
         </div>
         <ErrorLine error={form.serverLine} />
         <Button type="submit" tone="primary" size="pill" block busy={form.busy} disabled={!form.valid}>
-          Create account
+          {reset ? "Save password" : "Create account"}
         </Button>
       </form>
     </Standalone>

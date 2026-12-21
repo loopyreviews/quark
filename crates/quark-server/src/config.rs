@@ -124,6 +124,34 @@ pub struct Args {
     pub metrics_token: Option<String>,
     #[arg(long, env = "QUARK_METRICS_TOKEN_FILE")]
     pub metrics_token_file: Option<PathBuf>,
+
+    /// The address email comes from, like `Quark <noreply@example.com>`. Configuring email here
+    /// makes the dashboard's email settings read-only.
+    #[arg(long, env = "QUARK_MAIL_FROM")]
+    pub mail_from: Option<String>,
+    /// Amazon SES: the region of the verified identity.
+    #[arg(long, env = "QUARK_MAIL_SES_REGION")]
+    pub mail_ses_region: Option<String>,
+    #[arg(long, env = "QUARK_MAIL_SES_ACCESS_KEY_ID")]
+    pub mail_ses_access_key_id: Option<String>,
+    #[arg(long, env = "QUARK_MAIL_SES_SECRET_ACCESS_KEY", hide_env_values = true)]
+    pub mail_ses_secret_access_key: Option<String>,
+    #[arg(long, env = "QUARK_MAIL_SES_SECRET_ACCESS_KEY_FILE")]
+    pub mail_ses_secret_access_key_file: Option<PathBuf>,
+    /// 465 (implicit TLS) or 587 (STARTTLS).
+    #[arg(long, env = "QUARK_MAIL_SES_PORT")]
+    pub mail_ses_port: Option<String>,
+    /// Any SMTP server, as a URL with its credentials.
+    #[arg(long, env = "QUARK_MAIL_SMTP_URL", hide_env_values = true)]
+    pub mail_smtp_url: Option<String>,
+    #[arg(long, env = "QUARK_MAIL_SMTP_URL_FILE")]
+    pub mail_smtp_url_file: Option<PathBuf>,
+    /// The name the server gives itself to the mail server. The host of QUARK_BASE_URL when not set.
+    #[arg(long, env = "QUARK_MAIL_HELO")]
+    pub mail_helo: Option<String>,
+    /// Writes each message to this directory as an `.eml` file instead of sending it.
+    #[arg(long, env = "QUARK_MAIL_DIR")]
+    pub mail_dir: Option<PathBuf>,
 }
 
 /// A setting that is wrong, naming the variable so the fix is obvious.
@@ -340,6 +368,15 @@ pub struct MetricsConfig {
     pub token: Option<Secret>,
 }
 
+/// Email as the environment configures it.
+#[derive(Clone, Debug)]
+pub struct MailConfig {
+    pub from: String,
+    pub provider: quark_mail::Provider,
+    /// The EHLO name.
+    pub helo: Option<String>,
+}
+
 /// The checked configuration.
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -367,6 +404,8 @@ pub struct Config {
     pub registry: RegistryConfig,
     pub gateway: GatewayConfig,
     pub metrics: MetricsConfig,
+    /// `None` leaves email to the dashboard's settings.
+    pub mail: Option<MailConfig>,
 }
 
 impl Config {
@@ -542,6 +581,28 @@ impl Config {
             }
         };
 
+        let mail = mail_config(
+            &base_url,
+            MailArgs {
+                from: a.mail_from,
+                ses_region: a.mail_ses_region,
+                ses_access_key_id: a.mail_ses_access_key_id,
+                ses_secret: secret(
+                    "QUARK_MAIL_SES_SECRET_ACCESS_KEY",
+                    a.mail_ses_secret_access_key,
+                    a.mail_ses_secret_access_key_file.as_deref(),
+                )?,
+                ses_port: a.mail_ses_port,
+                smtp_url: secret(
+                    "QUARK_MAIL_SMTP_URL",
+                    a.mail_smtp_url,
+                    a.mail_smtp_url_file.as_deref(),
+                )?,
+                helo: a.mail_helo,
+                dir: a.mail_dir,
+            },
+        )?;
+
         Ok(Config {
             data_dir: a.data_dir,
             listen,
@@ -584,6 +645,7 @@ impl Config {
                     .transpose()?,
                 token: metrics_token,
             },
+            mail,
         })
     }
 
@@ -627,6 +689,131 @@ impl Config {
             .as_ref()
             .unwrap_or(&self.api_internal_url)
     }
+}
+
+/// The email variables, as given.
+struct MailArgs {
+    from: Option<String>,
+    ses_region: Option<String>,
+    ses_access_key_id: Option<String>,
+    ses_secret: Option<Secret>,
+    ses_port: Option<String>,
+    smtp_url: Option<Secret>,
+    helo: Option<String>,
+    dir: Option<PathBuf>,
+}
+
+/// Email from the environment: nothing, or a from address and exactly one way to send. A
+/// half-configured environment is an error naming the variable to fix.
+fn mail_config(base_url: &Url, a: MailArgs) -> Result<Option<MailConfig>, ConfigError> {
+    use quark_mail::Provider;
+    const ONE_WAY: &str = "Set one way to send: Amazon SES (QUARK_MAIL_SES_*), QUARK_MAIL_SMTP_URL or QUARK_MAIL_DIR.";
+    let from = nonempty(a.from);
+    let region = nonempty(a.ses_region);
+    let key_id = nonempty(a.ses_access_key_id);
+    let port = nonempty(a.ses_port);
+    let helo = nonempty(a.helo);
+    let dir = nonempty_path(a.dir);
+    let ses = region.is_some() || key_id.is_some() || a.ses_secret.is_some() || port.is_some();
+    let smtp = a.smtp_url.is_some();
+    let ways = [ses, smtp, dir.is_some()].iter().filter(|w| **w).count();
+    if ways == 0 {
+        if from.is_some() {
+            return Err(bad(
+                "QUARK_MAIL_FROM",
+                format!("is set, but no way to send is. {ONE_WAY}"),
+            ));
+        }
+        if helo.is_some() {
+            return Err(bad(
+                "QUARK_MAIL_HELO",
+                format!("is set, but no way to send is. {ONE_WAY}"),
+            ));
+        }
+        return Ok(None);
+    }
+    if ways > 1 {
+        let variable = if dir.is_some() {
+            "QUARK_MAIL_DIR"
+        } else {
+            "QUARK_MAIL_SMTP_URL"
+        };
+        return Err(bad(
+            variable,
+            format!("is set along with another way to send. {ONE_WAY}"),
+        ));
+    }
+    let from = from.ok_or_else(|| {
+        bad("QUARK_MAIL_FROM", "is required to send email: the address mail comes from, like Quark <noreply@example.com>.")
+    })?;
+    quark_mail::parse_from(&from).map_err(|e| bad("QUARK_MAIL_FROM", e.to_string()))?;
+    let provider = if ses {
+        let region = region.ok_or_else(|| {
+            bad(
+                "QUARK_MAIL_SES_REGION",
+                "is required for Amazon SES: the region of the verified identity, like eu-west-1.",
+            )
+        })?;
+        if !quark_mail::SES_REGIONS.contains(&region.as_str()) {
+            return Err(bad(
+                "QUARK_MAIL_SES_REGION",
+                format!("\"{region}\" is not an AWS region with an SES SMTP endpoint."),
+            ));
+        }
+        let access_key_id = key_id.ok_or_else(|| {
+            bad(
+                "QUARK_MAIL_SES_ACCESS_KEY_ID",
+                "is required for Amazon SES: the IAM user's access key ID.",
+            )
+        })?;
+        if !valid_access_key_id(&access_key_id) {
+            return Err(bad(
+                "QUARK_MAIL_SES_ACCESS_KEY_ID",
+                "does not look like an access key ID: 16 to 128 letters and digits, like AKIAIOSFODNN7EXAMPLE.",
+            ));
+        }
+        let secret = a.ses_secret.ok_or_else(|| bad("QUARK_MAIL_SES_SECRET_ACCESS_KEY", "is required for Amazon SES: set QUARK_MAIL_SES_SECRET_ACCESS_KEY_FILE to a file holding the IAM user's secret access key."))?;
+        let port = match port.as_deref() {
+            None | Some("465") => 465,
+            Some("587") => 587,
+            Some(other) => {
+                return Err(bad(
+                    "QUARK_MAIL_SES_PORT",
+                    format!("\"{other}\" is not 465 (TLS) or 587 (STARTTLS)."),
+                ));
+            }
+        };
+        Provider::Ses {
+            region,
+            access_key_id,
+            secret_access_key: quark_mail::Secret::new(secret.expose()),
+            port,
+        }
+    } else if let Some(url) = a.smtp_url {
+        Provider::SmtpUrl(quark_mail::Secret::new(url.expose()))
+    } else {
+        Provider::File(dir.unwrap_or_default())
+    };
+    let helo = quark_mail::hello_name(base_url.as_str(), helo.as_deref());
+    // Build it once, so a URL that cannot be used fails now and not at the first send.
+    quark_mail::Mailer::new(&provider, &from, helo.clone()).map_err(|e| {
+        let variable = match provider {
+            Provider::SmtpUrl(_) => "QUARK_MAIL_SMTP_URL",
+            Provider::File(_) => "QUARK_MAIL_DIR",
+            _ => "QUARK_MAIL_SES_REGION",
+        };
+        bad(variable, e.to_string())
+    })?;
+    Ok(Some(MailConfig {
+        from,
+        provider,
+        helo,
+    }))
+}
+
+/// An AWS access key ID: letters and digits, 16 to 128 of them.
+pub fn valid_access_key_id(id: &str) -> bool {
+    (16..=128).contains(&id.len()) && id.chars().all(|c| c.is_ascii_alphanumeric())
 }
 
 fn nonempty(v: Option<String>) -> Option<String> {
@@ -1171,5 +1358,179 @@ mod tests {
         )
         .unwrap_err();
         assert!(e.message.contains("QUARK_MASTER_KEY_FILE"), "{e}");
+    }
+
+    #[test]
+    fn email_is_off_unless_configured() {
+        assert!(parse(&[]).unwrap().mail.is_none());
+    }
+
+    #[test]
+    fn email_through_ses_smtp_or_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let secret = dir.path().join("ses");
+        std::fs::write(&secret, "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY\n").unwrap();
+        let c = parse(&[
+            "--base-url",
+            "https://quark.example.com/",
+            "--mail-from",
+            "Quark <noreply@example.com>",
+            "--mail-ses-region",
+            "eu-west-1",
+            "--mail-ses-access-key-id",
+            "AKIAIOSFODNN7EXAMPLE",
+            "--mail-ses-secret-access-key-file",
+            secret.to_str().unwrap(),
+        ])
+        .unwrap();
+        let mail = c.mail.as_ref().unwrap();
+        assert_eq!(mail.from, "Quark <noreply@example.com>");
+        assert_eq!(mail.helo.as_deref(), Some("quark.example.com"));
+        match &mail.provider {
+            quark_mail::Provider::Ses {
+                region,
+                port,
+                secret_access_key,
+                ..
+            } => {
+                assert_eq!((region.as_str(), *port), ("eu-west-1", 465));
+                assert_eq!(
+                    secret_access_key.expose(),
+                    "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+                );
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(
+            !format!("{c:?}").contains("EXAMPLEKEY"),
+            "debug output hides the secret"
+        );
+
+        let c = parse(&[
+            "--mail-from",
+            "noreply@example.com",
+            "--mail-smtp-url",
+            "smtps://quark:pa%40ss@smtp.example.com",
+            "--mail-helo",
+            "mail.example.com",
+        ])
+        .unwrap();
+        assert_eq!(
+            c.mail.as_ref().unwrap().helo.as_deref(),
+            Some("mail.example.com")
+        );
+        assert!(!format!("{c:?}").contains("pa%40ss"));
+
+        let c = parse(&[
+            "--mail-from",
+            "noreply@example.com",
+            "--mail-dir",
+            dir.path().to_str().unwrap(),
+        ])
+        .unwrap();
+        assert!(matches!(
+            c.mail.unwrap().provider,
+            quark_mail::Provider::File(_)
+        ));
+    }
+
+    #[test]
+    fn half_configured_email_names_the_variable() {
+        const FROM: [&str; 2] = ["--mail-from", "Quark <noreply@example.com>"];
+        let ses = |extra: &[&'static str]| {
+            let mut a = vec![
+                "--mail-from",
+                "noreply@example.com",
+                "--mail-ses-region",
+                "eu-west-1",
+                "--mail-ses-access-key-id",
+                "AKIAIOSFODNN7EXAMPLE",
+                "--mail-ses-secret-access-key",
+                "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+            ];
+            a.extend_from_slice(extra);
+            a
+        };
+        assert!(parse(&ses(&[])).is_ok());
+        assert!(parse(&ses(&["--mail-ses-port", "587"])).is_ok());
+        assert_eq!(variable_of(&FROM), "QUARK_MAIL_FROM");
+        assert_eq!(
+            variable_of(&["--mail-helo", "mail.example.com"]),
+            "QUARK_MAIL_HELO"
+        );
+        assert_eq!(variable_of(&["--mail-dir", "/tmp/mail"]), "QUARK_MAIL_FROM");
+        assert_eq!(
+            variable_of(&["--mail-from", "nobody", "--mail-dir", "/tmp/mail"]),
+            "QUARK_MAIL_FROM"
+        );
+        assert_eq!(
+            variable_of(&["--mail-ses-region", "eu-west-1"]),
+            "QUARK_MAIL_FROM"
+        );
+        assert_eq!(
+            variable_of(&[
+                FROM[0],
+                FROM[1],
+                "--mail-ses-access-key-id",
+                "AKIAIOSFODNN7EXAMPLE"
+            ]),
+            "QUARK_MAIL_SES_REGION"
+        );
+        assert_eq!(
+            variable_of(&[FROM[0], FROM[1], "--mail-ses-region", "mars-1"]),
+            "QUARK_MAIL_SES_REGION"
+        );
+        assert_eq!(
+            variable_of(&[FROM[0], FROM[1], "--mail-ses-region", "eu-west-1"]),
+            "QUARK_MAIL_SES_ACCESS_KEY_ID"
+        );
+        assert_eq!(
+            variable_of(&[
+                FROM[0],
+                FROM[1],
+                "--mail-ses-region",
+                "eu-west-1",
+                "--mail-ses-access-key-id",
+                "short"
+            ]),
+            "QUARK_MAIL_SES_ACCESS_KEY_ID"
+        );
+        assert_eq!(
+            variable_of(&[
+                FROM[0],
+                FROM[1],
+                "--mail-ses-region",
+                "eu-west-1",
+                "--mail-ses-access-key-id",
+                "AKIAIOSFODNN7EXAMPLE"
+            ]),
+            "QUARK_MAIL_SES_SECRET_ACCESS_KEY"
+        );
+        assert_eq!(
+            variable_of(&ses(&["--mail-ses-port", "25"])),
+            "QUARK_MAIL_SES_PORT"
+        );
+        assert_eq!(
+            variable_of(&ses(&["--mail-dir", "/tmp/mail"])),
+            "QUARK_MAIL_DIR"
+        );
+        assert_eq!(
+            variable_of(&[
+                FROM[0],
+                FROM[1],
+                "--mail-smtp-url",
+                "http://smtp.example.com"
+            ]),
+            "QUARK_MAIL_SMTP_URL"
+        );
+        let e = parse(&[
+            FROM[0],
+            FROM[1],
+            "--mail-smtp-url",
+            "smtp://quark:hunter22@/",
+        ])
+        .unwrap_err();
+        assert_eq!(e.variable, "QUARK_MAIL_SMTP_URL");
+        assert!(!e.to_string().contains("hunter22"), "{e}");
     }
 }

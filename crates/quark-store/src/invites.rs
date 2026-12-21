@@ -2,7 +2,7 @@
 //! SHA-256.
 
 use chrono::{DateTime, Utc};
-use quark_model::Invite;
+use quark_model::{Invite, InviteKind};
 use sqlx::Row;
 use sqlx::sqlite::{SqliteConnection, SqliteRow};
 
@@ -12,6 +12,7 @@ use crate::{Result, dt, ms, opt_dt};
 #[derive(Clone)]
 pub struct NewInvite {
     pub id: String,
+    pub kind: InviteKind,
     pub user_id: String,
     /// SHA-256 of the link's token, hex.
     pub hash: String,
@@ -24,6 +25,7 @@ pub struct NewInvite {
 #[derive(Clone, Debug, PartialEq)]
 pub struct InviteRow {
     pub id: String,
+    pub kind: InviteKind,
     pub user_id: String,
     /// The invited user's username.
     pub username: String,
@@ -38,11 +40,13 @@ impl InviteRow {
     pub fn to_invite(&self, url: Option<String>) -> Invite {
         Invite {
             id: self.id.clone(),
+            kind: self.kind,
             username: self.username.clone(),
             created_by: self.created_by.clone(),
             created_at: self.created_at,
             expires_at: self.expires_at,
             url,
+            email: None,
         }
     }
 
@@ -52,11 +56,28 @@ impl InviteRow {
 }
 
 const INVITE_COLUMNS: &str = "i.id, i.user_id, u.username, i.created_by, i.created_at, \
-     i.expires_at, i.accepted_at";
+     i.expires_at, i.accepted_at, i.kind";
+
+pub(crate) fn kind_str(k: InviteKind) -> &'static str {
+    match k {
+        InviteKind::Invite => "invite",
+        InviteKind::Reset => "reset",
+    }
+}
+
+fn parse_kind(s: &str) -> Result<InviteKind> {
+    match s {
+        "invite" => Ok(InviteKind::Invite),
+        "reset" => Ok(InviteKind::Reset),
+        other => Err(crate::StoreError::Corrupt(format!("invite kind {other:?}"))),
+    }
+}
 
 fn invite_from_row(r: &SqliteRow) -> Result<InviteRow> {
+    let kind: String = r.try_get(7)?;
     Ok(InviteRow {
         id: r.try_get(0)?,
+        kind: parse_kind(&kind)?,
         user_id: r.try_get(1)?,
         username: r.try_get(2)?,
         created_by: r.try_get(3)?,
@@ -81,8 +102,8 @@ async fn replace(c: &mut SqliteConnection, inv: &NewInvite) -> Result<InviteRow>
         .execute(&mut *c)
         .await?;
     sqlx::query(
-        "INSERT INTO invites (id, user_id, hash, created_by, created_at, expires_at) \
-         VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO invites (id, user_id, hash, created_by, created_at, expires_at, kind) \
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&inv.id)
     .bind(&inv.user_id)
@@ -90,6 +111,7 @@ async fn replace(c: &mut SqliteConnection, inv: &NewInvite) -> Result<InviteRow>
     .bind(&inv.created_by)
     .bind(ms(inv.created_at))
     .bind(ms(inv.expires_at))
+    .bind(kind_str(inv.kind))
     .execute(&mut *c)
     .await?;
     by_hash(c, &inv.hash)
@@ -150,6 +172,7 @@ mod tests {
     fn invite(user_id: &str, hash: &str) -> NewInvite {
         NewInvite {
             id: new_id(IdKind::Invite),
+            kind: InviteKind::Invite,
             user_id: user_id.into(),
             hash: hash.into(),
             created_by: "ada".into(),
@@ -164,6 +187,7 @@ mod tests {
         let g = user(&s, "grace", Role::Member).await;
         let inv = s.replace_invite(&invite(&g.id, "h1")).await.unwrap();
         assert_eq!(inv.username, "grace");
+        assert_eq!(inv.kind, InviteKind::Invite);
         assert!(inv.is_usable(at(1)));
         assert_eq!(inv.to_invite(None).url, None);
 
@@ -181,6 +205,24 @@ mod tests {
                 .is_usable(at(12))
         );
         assert!(s.accept_invite("missing", at(11)).await.unwrap().is_none());
+    }
+
+    #[tokio::test]
+    async fn resets_keep_their_kind() {
+        let s = store().await;
+        let g = user(&s, "grace", Role::Member).await;
+        let mut r = invite(&g.id, "h1");
+        r.kind = InviteKind::Reset;
+        assert_eq!(s.replace_invite(&r).await.unwrap().kind, InviteKind::Reset);
+        assert_eq!(
+            s.invite_by_hash("h1")
+                .await
+                .unwrap()
+                .unwrap()
+                .to_invite(None)
+                .kind,
+            InviteKind::Reset
+        );
     }
 
     #[tokio::test]

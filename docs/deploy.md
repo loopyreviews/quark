@@ -74,6 +74,7 @@ file, set `VALUES` to its path, and pass the same `-f "$VALUES"` argument to ins
 | `existingSecret`, `kubeconfigSecret` | External credentials as above, and optionally a Secret mounted at `/etc/quark/kube`. |
 | `nodePort.enabled`, `nodePort.api`, `nodePort.gateway` | Off by default. Expose the API and registry on 30080 and the private gateway on 30081. Choose distinct free ports in the cluster's NodePort range. |
 | `ingress.enabled`, `ingress.className`, `ingress.host`, `ingress.tlsSecret`, `ingress.annotations` | Off by default. Provide a host when enabled. Routes all paths to port 8080. Configure TLS, large registry uploads, streaming and timeouts at the ingress controller. |
+| `mail.provider`, `mail.from`, `mail.ses.*`, `mail.secretName`, `mail.secretKey`, `mail.helo` | Off by default, which leaves email to the dashboard. See [Email](#email). |
 
 All non-secret [server settings](configuration.md) use their exact names under `config`.
 Empty strings omit overrides. The chart derives `QUARK_NAMESPACE` and internal Service
@@ -95,6 +96,33 @@ Grafana of your own queries the server at `QUARK_API_INTERNAL_URL`, or at
 `QUARK_GRAFANA_DATASOURCE_URL` when that is set. Keep Grafana isolated because it
 trusts Quark's identity header. Never publish ports 3000 or 9090. Grafana's browser
 path is `/grafana/`.
+
+### Email
+
+Email can be set up by an admin in the dashboard, sealed under the master key, or by the chart,
+which makes the dashboard's settings read-only. For the chart, keep the secret in a Secret of
+your own in the release namespace: the chart mounts that one key as a file and points
+`QUARK_MAIL_SES_SECRET_ACCESS_KEY_FILE` or `QUARK_MAIL_SMTP_URL_FILE` at it, so the value is
+never in the environment or in Helm's release. For Amazon SES:
+
+```sh
+kubectl --kubeconfig "$K" -n quark create secret generic quark-mail \
+  --from-file=ses-secret=./ses-secret-access-key
+```
+
+```yaml
+mail:
+  provider: ses
+  from: Quark <noreply@example.com>
+  ses: {region: eu-west-1, accessKeyId: AKIAIOSFODNN7EXAMPLE, port: 465}
+  secretName: quark-mail
+  secretKey: ses-secret
+```
+
+For another mail server set `provider: smtp` and put a URL like
+`smtps://user:password@smtp.example.com:465` under the key. The chart refuses a half-set `mail`
+block. The pod reads the file at start, so restart the Deployment after changing the Secret.
+Setting up SES itself is in [administration](guide/administration.md#email).
 
 ## No ingress or existing registry
 

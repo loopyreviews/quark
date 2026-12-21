@@ -163,6 +163,7 @@ async fn info(
             grafana: crate::observability::grafana_ready(&state),
             public_services,
             native_runtime,
+            email: state.mail.is_on(),
         },
     }))
 }

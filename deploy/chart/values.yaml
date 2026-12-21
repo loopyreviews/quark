@@ -55,6 +55,21 @@ config:
   QUARK_GRAFANA_URL: "" # Local sidecar when enabled
   QUARK_GRAFANA_DATASOURCE_URL: "" # The server over loopback for the sidecar
 
+# Email for invites, password resets and changes of address. With provider empty, admins set it
+# up in the dashboard instead; set here, the dashboard shows it read-only. See docs/deploy.md.
+mail:
+  provider: "" # ses or smtp
+  from: "" # For example Quark <noreply@example.com>
+  ses:
+    region: "" # Of the verified identity, like eu-west-1
+    accessKeyId: ""
+    port: 465 # 465 (TLS) or 587 (STARTTLS)
+  # A Secret, and the key in it, holding the SES secret access key, or for smtp a URL like
+  # smtps://user:password@smtp.example.com:465. Mounted as a file, never put in the environment.
+  secretName: ""
+  secretKey: ""
+  helo: "" # The name given to the mail server; the host of QUARK_BASE_URL when empty
+
 nodePort:
   enabled: false
   api: 30080

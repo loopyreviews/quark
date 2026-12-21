@@ -1,6 +1,6 @@
 // Platform settings, for admins: the compute-unit weights with a worked example that follows the
-// typing, each role's default policy, the queue's switches, and the defaults for work that names
-// none. Every change saves the whole document; saves run in order and each starts from the
+// typing, each role's default policy, the queue's switches, the defaults for work that names
+// none, and how email is sent (EmailSettings.tsx, which saves through its own route). Every change saves the whole document; saves run in order and each starts from the
 // server's latest copy, so two quick changes never undo each other.
 import { useState } from "react";
 import { getSettings, putSettings } from "../../api/endpoints.ts";
@@ -12,6 +12,7 @@ import { AutoPicker, AutoSwitch, AutoTextField, useSaveQueue } from "../../ui/Au
 import { Segmented } from "../../ui/fields.tsx";
 import { Bone, Card, ErrorState, Page, PageHeader, Section, SettingRow, Settings } from "../../ui/page.tsx";
 import { rateOf } from "../usage/cu.ts";
+import { EmailSettings } from "./EmailSettings.tsx";
 import { AdminOnly } from "./parts.tsx";
 import { PolicyEditor } from "./PolicyEditor.tsx";
 import { parseField } from "./policy.ts";
@@ -244,6 +245,8 @@ function SettingsView() {
               </Settings>
             </Card>
           </Section>
+
+          <EmailSettings />
 
           <Section
             title="Role policies"

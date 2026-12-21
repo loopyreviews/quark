@@ -81,6 +81,9 @@ spec:
             {{- if .Values.kubeconfigSecret }}
             - {name: kubeconfig, mountPath: /etc/quark/kube, readOnly: true}
             {{- end }}
+            {{- if .Values.mail.provider }}
+            - {name: mail, mountPath: /etc/quark/mail, readOnly: true}
+            {{- end }}
         {{- with .Values.prometheus }}
         {{- if .enabled }}
         - name: prometheus
@@ -153,6 +156,15 @@ spec:
         - name: kubeconfig
           secret:
             secretName: {{ .Values.kubeconfigSecret | quote }}
+        {{- end }}
+        {{- with .Values.mail }}
+        {{- if .provider }}
+        - name: mail
+          secret:
+            secretName: {{ .secretName | quote }}
+            items:
+              - {key: {{ .secretKey | quote }}, path: secret}
+        {{- end }}
         {{- end }}
         {{- if .Values.prometheus.enabled }}
         - name: prom-config

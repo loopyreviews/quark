@@ -384,3 +384,26 @@
     text-overflow: ellipsis;
   }
 }
+
+/* A card's own buttons at its foot, after a hairline: a draft's Cancel and its one action. */
+.card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.card-actions .error-line {
+  flex: 1;
+  min-width: 0;
+}
+
+/* A provider named by its mark and its name, as a plain value. */
+.provider-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink);
+}
+.aws-mark {
+  color: #ff9900;
+}

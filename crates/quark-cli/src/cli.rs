@@ -1950,8 +1950,8 @@ pub enum UserSub {
     /// Delete a user. Refused while they have unfinished work unless --force.
     #[command(visible_alias = "rm")]
     Delete(UserDeleteArgs),
-    /// Make a fresh invite link, ending earlier ones.
-    Invite(UserRefArg),
+    /// Make a fresh invite link, ending earlier ones, and email it.
+    Invite(UserInviteArgs),
     /// Every active user's name and role (anyone may read it).
     Directory,
     Policy(PolicyCmd),
@@ -2009,8 +2009,19 @@ pub struct UserCreateArgs {
     /// Read a password from stdin instead of sending an invite.
     #[arg(long)]
     pub password_stdin: bool,
+    /// Do not email the invite link, even when the server sends email.
+    #[arg(long)]
+    pub no_email: bool,
     #[command(flatten)]
     pub write: WriteArgs,
+}
+
+#[derive(Args, Debug)]
+pub struct UserInviteArgs {
+    pub username: String,
+    /// Do not email the link, even when the server sends email.
+    #[arg(long)]
+    pub no_email: bool,
 }
 
 #[derive(Args, Debug)]
@@ -2159,6 +2170,124 @@ pub enum SettingsSub {
     Get,
     Set(SettingsSetArgs),
     Edit(SettingsEditArgs),
+    Email(EmailCmd),
+}
+
+/// How the server sends email: show, set, test or turn off (admins only).
+///
+/// Email carries invite links, password resets and confirmations of a new address. When the
+/// server's environment configures it (QUARK_MAIL_*), these settings are read-only. Secrets are
+/// read from a file, a named environment variable or stdin, never from the command line, and
+/// never shown again.
+#[derive(Args, Debug)]
+#[command(
+    after_help = "Examples:\n  quark settings email\n  quark settings email set ses --from 'Quark <noreply@example.com>' --region eu-west-1 --access-key-id AKIAIOSFODNN7EXAMPLE --secret-file ses.key\n  printf '%s' \"$SMTP_PASSWORD\" | quark settings email set smtp --from noreply@example.com --host smtp.example.com --username quark --password-stdin\n  quark settings email test\n  quark settings email off --yes"
+)]
+pub struct EmailCmd {
+    #[command(subcommand)]
+    pub command: Option<EmailSub>,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum EmailSub {
+    /// Show how email is sent, and who set it. Never a secret.
+    Get,
+    /// Send email through Amazon SES or an SMTP server.
+    Set(EmailSetCmd),
+    /// Send a test email to your own address.
+    Test,
+    /// Stop sending email. Links are still shown to copy by hand.
+    Off(YesArgs),
+}
+
+#[derive(Args, Debug)]
+pub struct EmailSetCmd {
+    #[command(subcommand)]
+    pub provider: EmailProvider,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum EmailProvider {
+    /// Amazon SES, through its SMTP interface. Needs a verified identity and an IAM user allowed
+    /// ses:SendRawEmail on it.
+    Ses(EmailSesArgs),
+    /// Any SMTP server.
+    Smtp(EmailSmtpArgs),
+}
+
+/// Where a secret comes from. With none of these, the secret saved before is kept.
+#[derive(Args, Debug, Default)]
+pub struct SecretSource {
+    /// A file holding the secret.
+    #[arg(long = "secret-file", value_name = "PATH", conflicts_with_all = ["secret_env", "secret_stdin"])]
+    pub secret_file: Option<PathBuf>,
+    /// An environment variable holding the secret.
+    #[arg(
+        long = "secret-env",
+        value_name = "VAR",
+        conflicts_with = "secret_stdin"
+    )]
+    pub secret_env: Option<String>,
+    /// Read the secret from stdin.
+    #[arg(long = "secret-stdin")]
+    pub secret_stdin: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct EmailSesArgs {
+    /// The address mail comes from, which may carry a name: 'Quark <noreply@example.com>'.
+    #[arg(long)]
+    pub from: String,
+    /// The region of the verified identity, like eu-west-1.
+    #[arg(long)]
+    pub region: String,
+    /// The IAM user's access key ID.
+    #[arg(long)]
+    pub access_key_id: String,
+    /// 465 (TLS, the default) or 587 (STARTTLS).
+    #[arg(long, default_value_t = 465)]
+    pub port: u16,
+    #[command(flatten)]
+    pub secret: SecretSource,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+pub enum SmtpSecurityArg {
+    Tls,
+    Starttls,
+    None,
+}
+
+#[derive(Args, Debug)]
+pub struct EmailSmtpArgs {
+    /// The address mail comes from, which may carry a name: 'Quark <noreply@example.com>'.
+    #[arg(long)]
+    pub from: String,
+    /// The SMTP server's host name.
+    #[arg(long)]
+    pub host: String,
+    /// The port: 587 by default, 465 for --security tls.
+    #[arg(long)]
+    pub port: Option<u16>,
+    /// starttls (default), tls, or none for a relay on a trusted network.
+    #[arg(long, value_enum, default_value = "starttls")]
+    pub security: SmtpSecurityArg,
+    /// The login, if the server wants one.
+    #[arg(long, default_value = "")]
+    pub username: String,
+    /// The password: --password-file, --password-env or --password-stdin.
+    #[arg(long = "password-file", value_name = "PATH", conflicts_with_all = ["password_env", "password_stdin"])]
+    pub password_file: Option<PathBuf>,
+    /// An environment variable holding the password.
+    #[arg(
+        long = "password-env",
+        value_name = "VAR",
+        conflicts_with = "password_stdin"
+    )]
+    pub password_env: Option<String>,
+    /// Read the password from stdin.
+    #[arg(long = "password-stdin")]
+    pub password_stdin: bool,
 }
 
 /// Change settings by path (KEY=VALUE, values read as YAML), or replace them from a file.

@@ -18,6 +18,7 @@ pub mod cu;
 pub mod error;
 pub mod ids;
 pub mod job;
+pub mod mail;
 pub mod node;
 pub mod platform;
 pub mod policy;
@@ -33,6 +34,10 @@ pub use ids::{IdKind, new_id};
 pub use job::{
     AfterPolicy, CuInfo, Estimate, Job, JobPatch, JobSpec, JobState, MetricsSpec, Priority, Queue,
     QueueEntry, QueueInfo, Runtime, SecretRef, VolumeMount, WorkloadEvent,
+};
+pub use mail::{
+    Delivery, MailProvider, MailSettings, MailSource, MailTest, SesSettings, SetMailSettings,
+    SmtpSecurity, SmtpSettings,
 };
 pub use node::{DEFAULT_POOL, LiveUsage, Node, NodeInfo, NodePatch};
 pub use platform::{
@@ -57,9 +62,10 @@ pub use usage::{
 };
 pub use user::{AVATAR_MAX_BYTES, AvatarKind, avatar_url};
 pub use user::{
-    AcceptInvite, ChangePassword, CreateToken, CreateUser, CreatedToken, CreatedUser, DeviceCode,
-    DeviceDecision, DeviceGrant, DevicePoll, DeviceRequest, DeviceStart, Invite, Login, Me, Scope,
-    Setup, Token, UpdateUser, User, UserRef, UserStatus,
+    AcceptInvite, ChangeEmail, ChangePassword, ConfirmEmail, ConfirmedEmail, CreateToken,
+    CreateUser, CreatedToken, CreatedUser, DeviceCode, DeviceDecision, DeviceGrant, DevicePoll,
+    DeviceRequest, DeviceStart, EmailChange, ForgotPassword, Invite, InviteKind, Login, Me,
+    PendingEmail, Scope, Setup, Token, UpdateUser, User, UserRef, UserStatus,
 };
 
 /// The API version segment of every route: `/api/v1/...`.

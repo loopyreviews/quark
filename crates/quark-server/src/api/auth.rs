@@ -9,12 +9,14 @@ use axum::routing::{get, post};
 use chrono::Duration;
 use quark_model::user::DeviceStart;
 use quark_model::{
-    AcceptInvite, ApiError, AuditOutcome, ChangePassword, DeviceCode, DeviceDecision, DeviceGrant,
-    DevicePoll, DeviceRequest, ErrorCode, IdKind, Invite, Login, Me, Role, Scope, Setup, Token,
-    Violation, new_id,
+    AcceptInvite, ApiError, AuditOutcome, ChangeEmail, ChangePassword, ConfirmEmail,
+    ConfirmedEmail, DeviceCode, DeviceDecision, DeviceGrant, DevicePoll, DeviceRequest,
+    EmailChange, ErrorCode, ForgotPassword, IdKind, Invite, InviteKind, Login, Me, PendingEmail,
+    Role, Scope, Setup, Token, Violation, new_id,
 };
 use quark_store::{
-    DeviceRow, DeviceStatus, InviteRow, NewDeviceCode, NewUser, UserChanges, UserRow,
+    DeviceRow, DeviceStatus, InviteRow, NewDeviceCode, NewEmailChange, NewUser, UserChanges,
+    UserRow,
 };
 
 use crate::api::invalid_field;
@@ -30,6 +32,10 @@ use crate::state::AppState;
 pub const DEVICE_TTL: Duration = Duration::minutes(10);
 /// How long a client must wait between polls.
 pub const DEVICE_INTERVAL: Duration = Duration::seconds(5);
+/// How long a reset link someone asked for by email works.
+pub const RESET_TTL: Duration = Duration::hours(1);
+/// How long the link that confirms a new address works.
+pub const EMAIL_CHANGE_TTL: Duration = Duration::minutes(30);
 
 pub fn routes() -> Router<AppState> {
     Router::new()
@@ -38,6 +44,12 @@ pub fn routes() -> Router<AppState> {
         .route("/auth/logout", post(logout))
         .route("/auth/me", get(me))
         .route("/auth/password", post(change_password))
+        .route("/auth/password/forgot", post(forgot_password))
+        .route(
+            "/auth/email",
+            post(change_email).delete(cancel_email_change),
+        )
+        .route("/auth/email/confirm", post(confirm_email))
         .route("/auth/invites/accept", post(accept_invite))
         .route("/auth/invites/{token}", get(get_invite))
         .route("/auth/device", post(device_start))
@@ -50,10 +62,19 @@ pub fn routes() -> Router<AppState> {
 pub async fn me_of(state: &AppState, user: &UserRow, token: Option<Token>) -> ApiResult<Me> {
     let view = state.user_view(user);
     let usage = crate::usage::summary(state, user, &view.policy).await?;
+    let pending_email = state
+        .store
+        .email_change_of_user(&user.id, state.now())
+        .await?
+        .map(|c| PendingEmail {
+            email: c.new_email,
+            expires_at: c.expires_at,
+        });
     Ok(Me {
         user: view,
         usage,
         token,
+        pending_email,
     })
 }
 
@@ -149,6 +170,8 @@ async fn do_setup(
             id: new_id(IdKind::User),
             username: username.clone(),
             email,
+            // The first admin gives their own address with the setup token in hand.
+            email_confirmed: true,
             display_name,
             role: Role::Admin,
             password_hash: Some(hash),
@@ -465,9 +488,21 @@ async fn accept_invite(
     } else {
         user
     };
-    // A password reset ends every session that the old password opened.
+    // A password reset ends every session that the old password opened, and any change of
+    // address that was waiting.
     tx.delete_user_sessions(&user.id, None).await?;
+    if invite.kind == InviteKind::Reset {
+        tx.cancel_email_change(&user.id).await?;
+    }
     tx.commit().await?;
+    if invite.kind == InviteKind::Reset
+        && state.mail.is_on()
+        && let Some(to) = &user.email
+    {
+        let letter =
+            quark_mail::password_changed_letter(&crate::mail::site(&state), &user.username);
+        crate::mail::send_later(&state, to.clone(), letter, "password changed");
+    }
 
     let cookies = session::start(&state, &user, &caller, door).await?;
     state
@@ -476,10 +511,16 @@ async fn accept_invite(
             "auth.invite_accept",
             Some(&user.username),
             AuditOutcome::Ok,
-            format!(
-                "{} accepted an invite from {} and set a password.",
-                user.username, invite.created_by
-            ),
+            match invite.kind {
+                InviteKind::Invite => format!(
+                    "{} accepted an invite from {} and set a password.",
+                    user.username, invite.created_by
+                ),
+                InviteKind::Reset => format!(
+                    "{} chose a new password with a reset link from {}, ending their other sessions.",
+                    user.username, invite.created_by
+                ),
+            },
         )
         .await;
     state
@@ -723,4 +764,436 @@ async fn device_decide(
         )
         .await;
     Ok(StatusCode::NO_CONTENT)
+}
+
+fn email_off() -> AppError {
+    ApiError::not_configured("This server does not send email.")
+        .hint("Ask an admin for a link to choose a new password.")
+        .into()
+}
+
+/// `POST /auth/password/forgot`: mails a reset link when the account can have one. The answer
+/// is the same, and as quick, whatever the account: the work happens after it, in the
+/// background. Limited per client address and per login as typed.
+async fn forgot_password(
+    State(state): State<AppState>,
+    caller: Caller,
+    Body(req): Body<ForgotPassword>,
+) -> ApiResult<StatusCode> {
+    let now = state.now();
+    let login = req.login.trim().to_string();
+    if login.is_empty() || login.chars().count() > 254 || login.chars().any(char::is_control) {
+        return Err(crate::api::invalid_field(
+            "login",
+            "invalid_login",
+            "Enter your username or email address.",
+        ));
+    }
+    if !state.mail.is_on() {
+        return Err(email_off());
+    }
+    let ip = caller.ip.as_deref().unwrap_or("-");
+    if let Some(wait) = state
+        .limiter
+        .hit("forgot-ip", ip, 10, Duration::minutes(15), now)
+    {
+        return Err(AppError::rate_limited(
+            "Too many reset requests from this address.",
+            wait,
+        ));
+    }
+    if let Some(wait) = state.limiter.hit(
+        "forgot-login",
+        &login.to_lowercase(),
+        3,
+        Duration::hours(1),
+        now,
+    ) {
+        return Err(AppError::rate_limited(
+            "Too many reset requests for this account.",
+            wait,
+        ));
+    }
+    let st = state.clone();
+    tokio::spawn(async move {
+        if let Err(e) = reset_by_email(&st, &caller, &login).await {
+            tracing::warn!(error = %e.api().message, "a password reset request failed");
+        }
+    });
+    Ok(StatusCode::ACCEPTED)
+}
+
+/// Why a reset link is not mailed to `user`, or `None` when it may be.
+fn no_reset_because(state: &AppState, user: &UserRow) -> Option<&'static str> {
+    if !user.is_active() {
+        Some("the account is disabled")
+    } else if user.password_hash.is_none() {
+        Some("the account has no password yet, so an admin's invite sets the first one")
+    } else if user.email.is_none() {
+        Some("the account has no email address")
+    } else if !user.email_confirmed {
+        Some("its email address is not confirmed")
+    } else if state
+        .limiter
+        .hit(
+            "forgot-account",
+            &user.id,
+            3,
+            Duration::hours(1),
+            state.now(),
+        )
+        .is_some()
+    {
+        Some("three were sent in the last hour")
+    } else {
+        None
+    }
+}
+
+async fn reset_by_email(state: &AppState, caller: &Caller, login: &str) -> ApiResult<()> {
+    let actor = caller.actor();
+    let Some(user) = state.store.user_by_login(login).await? else {
+        state
+            .audit(
+                &actor,
+                "auth.password_reset",
+                None,
+                AuditOutcome::Denied,
+                "A password reset was asked for an account that does not exist; nothing was sent.",
+            )
+            .await;
+        return Ok(());
+    };
+    if let Some(why) = no_reset_because(state, &user) {
+        state
+            .audit(
+                &actor,
+                "auth.password_reset",
+                Some(&user.username),
+                AuditOutcome::Denied,
+                format!(
+                    "A password reset for {} was not sent: {why}.",
+                    user.username
+                ),
+            )
+            .await;
+        return Ok(());
+    }
+    let mut tx = state.store.begin().await?;
+    let (_, link) =
+        crate::api::users::new_invite(state, &mut tx, &user, &user.username, RESET_TTL).await?;
+    tx.commit().await?;
+    let letter = quark_mail::reset_letter(
+        &crate::mail::site(state),
+        &user.username,
+        &link,
+        RESET_TTL.num_minutes() as u64,
+    );
+    let to = user.email.clone().unwrap_or_default();
+    let sent = crate::mail::send(state, &to, &letter, "password reset").await;
+    let (outcome, summary) = match sent {
+        Ok(()) => (
+            AuditOutcome::Ok,
+            format!("A password reset link was emailed to {}.", user.username),
+        ),
+        Err(_) => (
+            AuditOutcome::Error,
+            format!("A password reset link for {} did not send.", user.username),
+        ),
+    };
+    state
+        .audit(
+            &actor,
+            "auth.password_reset",
+            Some(&user.username),
+            outcome,
+            summary,
+        )
+        .await;
+    Ok(())
+}
+
+/// `POST /auth/email`: changes one's own address. Needs a browser session and the password, so
+/// a stolen session or token cannot point the account's mail elsewhere. With email on, the new
+/// address takes effect only when the link mailed to it is opened; with email off, at once, and
+/// unconfirmed.
+async fn change_email(
+    State(state): State<AppState>,
+    SessionOnly(auth): SessionOnly,
+    Body(req): Body<ChangeEmail>,
+) -> ApiResult<Response> {
+    let now = state.now();
+    let ip = auth.caller.ip.clone();
+    if let Some(wait) = state
+        .limiter
+        .login_wait(ip.as_deref(), auth.username(), now)
+    {
+        return Err(too_many(wait));
+    }
+    let new = match check_email("email", Some(&req.email)) {
+        Ok(Some(e)) => e,
+        Ok(None) => {
+            return Err(crate::api::invalid_field(
+                "email",
+                "required",
+                "Enter an email address.",
+            ));
+        }
+        Err(v) => return Err(ApiError::validation(vec![v]).into()),
+    };
+    if !state
+        .passwords
+        .verify(&req.password, auth.user.password_hash.as_deref())
+        .await
+    {
+        state
+            .limiter
+            .login_failed(ip.as_deref(), auth.username(), now);
+        state
+            .audit(
+                &auth.actor(),
+                "auth.email",
+                Some(auth.username()),
+                AuditOutcome::Denied,
+                format!(
+                    "{} tried to change their email address with a wrong password.",
+                    auth.username()
+                ),
+            )
+            .await;
+        return Err(crate::api::invalid_field(
+            "password",
+            "wrong_password",
+            "The password is not right.",
+        ));
+    }
+    state.limiter.login_succeeded(auth.username());
+    let current = auth.user.email.as_deref();
+    let same = current.is_some_and(|c| c.eq_ignore_ascii_case(&new));
+    if same && (auth.user.email_confirmed || !state.mail.is_on()) {
+        return Err(ApiError::conflict("That is already your email address.").into());
+    }
+    if !same
+        && let Some(other) = state.store.user_by_login(&new).await?
+        && other.id != auth.user.id
+    {
+        return Err(ApiError::conflict("Another user already has that email address.").into());
+    }
+
+    if !state.mail.is_on() {
+        let changes = UserChanges {
+            email: Some(Some(new.clone())),
+            ..Default::default()
+        };
+        match state.store.update_user(&auth.user.id, &changes, now).await {
+            Ok(_) => {}
+            Err(e) if e.conflict_field() == Some("email") => {
+                return Err(
+                    ApiError::conflict("Another user already has that email address.").into(),
+                );
+            }
+            Err(e) => return Err(e.into()),
+        }
+        state
+            .audit(
+                &auth.actor(),
+                "auth.email",
+                Some(auth.username()),
+                AuditOutcome::Ok,
+                format!("{} changed their email address.", auth.username()),
+            )
+            .await;
+        state
+            .hub
+            .changed("users", Some(&auth.user.id), Some(auth.username()));
+        return Ok(Json(EmailChange::Changed { email: new }).into_response());
+    }
+
+    if let Some(wait) = state
+        .limiter
+        .hit("email-change", &auth.user.id, 5, Duration::hours(1), now)
+    {
+        return Err(AppError::rate_limited(
+            "Too many changes of address in the last hour.",
+            wait,
+        ));
+    }
+    let token = secrets::opaque();
+    let expires_at = now + EMAIL_CHANGE_TTL;
+    state
+        .store
+        .replace_email_change(&NewEmailChange {
+            user_id: auth.user.id.clone(),
+            hash: secrets::hash(&token),
+            new_email: new.clone(),
+            created_at: now,
+            expires_at,
+        })
+        .await?;
+    let link = state.config.link(&format!("/confirm-email/{token}"));
+    let letter = quark_mail::email_confirm_letter(
+        &crate::mail::site(&state),
+        auth.username(),
+        &new,
+        &link,
+        EMAIL_CHANGE_TTL.num_minutes() as u64,
+    );
+    if crate::mail::send(&state, &new, &letter, "email confirmation")
+        .await
+        .is_err()
+    {
+        state.store.cancel_email_change(&auth.user.id).await?;
+        state
+            .audit(
+                &auth.actor(),
+                "auth.email",
+                Some(auth.username()),
+                AuditOutcome::Error,
+                format!(
+                    "{} asked to change their email address; the confirmation did not send.",
+                    auth.username()
+                ),
+            )
+            .await;
+        return Err(
+            ApiError::unavailable("The confirmation email did not send.")
+                .hint("Try again later, or ask an admin to check the email settings.")
+                .into(),
+        );
+    }
+    state
+        .audit(
+            &auth.actor(),
+            "auth.email",
+            Some(auth.username()),
+            AuditOutcome::Ok,
+            format!(
+                "{} asked to change their email address; a link went to the new one.",
+                auth.username()
+            ),
+        )
+        .await;
+    state
+        .hub
+        .changed("users", Some(&auth.user.id), Some(auth.username()));
+    Ok((
+        StatusCode::ACCEPTED,
+        Json(EmailChange::Pending {
+            email: new,
+            expires_at,
+        }),
+    )
+        .into_response())
+}
+
+/// `DELETE /auth/email`: drops one's waiting change of address.
+async fn cancel_email_change(
+    State(state): State<AppState>,
+    SessionOnly(auth): SessionOnly,
+) -> ApiResult<StatusCode> {
+    if state.store.cancel_email_change(&auth.user.id).await? {
+        state
+            .audit(
+                &auth.actor(),
+                "auth.email",
+                Some(auth.username()),
+                AuditOutcome::Ok,
+                format!(
+                    "{} cancelled the change of their email address.",
+                    auth.username()
+                ),
+            )
+            .await;
+        state
+            .hub
+            .changed("users", Some(&auth.user.id), Some(auth.username()));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn link_used() -> AppError {
+    ApiError::conflict("This link has expired or was already used.")
+        .hint("Ask for a new one from your account page.")
+        .into()
+}
+
+/// `POST /auth/email/confirm`: the link mailed to a new address. No session is needed: the
+/// token proves the address is theirs. The old address is told.
+async fn confirm_email(
+    State(state): State<AppState>,
+    caller: Caller,
+    Body(req): Body<ConfirmEmail>,
+) -> ApiResult<Json<ConfirmedEmail>> {
+    let now = state.now();
+    if let Some(wait) = state.limiter.hit(
+        "email-confirm",
+        caller.ip.as_deref().unwrap_or("-"),
+        30,
+        Duration::minutes(10),
+        now,
+    ) {
+        return Err(AppError::rate_limited("Too many confirmations.", wait));
+    }
+    let mut tx = state.store.begin().await?;
+    let Some(change) = tx
+        .take_email_change(&secrets::hash(&req.token), now)
+        .await?
+    else {
+        return Err(link_used());
+    };
+    let Some(user) = tx
+        .user_by_id(&change.user_id)
+        .await?
+        .filter(UserRow::is_active)
+    else {
+        return Err(link_used());
+    };
+    let changes = UserChanges {
+        email: Some(Some(change.new_email.clone())),
+        email_confirmed: Some(true),
+        ..Default::default()
+    };
+    let updated = match tx.update_user(&user.id, &changes, now).await {
+        Ok(u) => u,
+        Err(e) if e.conflict_field() == Some("email") => {
+            return Err(ApiError::conflict(
+                "Another user has taken that email address since the link was sent.",
+            )
+            .into());
+        }
+        Err(e) => return Err(e.into()),
+    };
+    tx.commit().await?;
+    let moved = !user
+        .email
+        .as_deref()
+        .is_some_and(|old| old.eq_ignore_ascii_case(&change.new_email));
+    state
+        .audit(
+            &caller.actor().as_user(&user.username),
+            "auth.email_confirm",
+            Some(&user.username),
+            AuditOutcome::Ok,
+            if moved {
+                format!("{} confirmed a new email address.", user.username)
+            } else {
+                format!("{} confirmed their email address.", user.username)
+            },
+        )
+        .await;
+    if moved && let Some(old) = &user.email {
+        let letter = quark_mail::email_changed_letter(
+            &crate::mail::site(&state),
+            &user.username,
+            &change.new_email,
+        );
+        crate::mail::send_later(&state, old.clone(), letter, "email changed");
+    }
+    state
+        .hub
+        .changed("users", Some(&user.id), Some(&user.username));
+    Ok(Json(ConfirmedEmail {
+        username: updated.username,
+        email: change.new_email,
+    }))
 }

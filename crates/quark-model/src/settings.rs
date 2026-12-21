@@ -168,6 +168,9 @@ pub struct Features {
     pub public_services: bool,
     /// Native jobs can run on at least one node.
     pub native_runtime: bool,
+    /// The server can send email: invites, password resets and confirmations go by mail.
+    #[serde(default)]
+    pub email: bool,
 }
 
 #[cfg(test)]

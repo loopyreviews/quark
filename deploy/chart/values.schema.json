@@ -102,6 +102,39 @@
         "QUARK_GRAFANA_DATASOURCE_URL": {"type": "string"}
       }
     },
+    "mail": {
+      "type": "object", "additionalProperties": false,
+      "required": ["provider", "from", "ses", "secretName", "secretKey"],
+      "properties": {
+        "provider": {"enum": ["", "ses", "smtp"]},
+        "from": {"type": "string"},
+        "ses": {
+          "type": "object", "additionalProperties": false, "required": ["region", "accessKeyId", "port"],
+          "properties": {
+            "region": {"type": "string", "pattern": "^$|^[a-z]{2}(-[a-z]+)+-[0-9]$"},
+            "accessKeyId": {"type": "string", "pattern": "^$|^[A-Za-z0-9]{16,128}$"},
+            "port": {"enum": [465, 587]}
+          }
+        },
+        "secretName": {"type": "string"},
+        "secretKey": {"type": "string"},
+        "helo": {"type": "string"}
+      },
+      "if": {"properties": {"provider": {"enum": ["ses", "smtp"]}}},
+      "then": {
+        "properties": {
+          "from": {"$ref": "#/definitions/text"},
+          "secretName": {"$ref": "#/definitions/text"},
+          "secretKey": {"$ref": "#/definitions/text"}
+        }
+      },
+      "else": {
+        "properties": {
+          "from": {"const": ""}, "secretName": {"const": ""}, "secretKey": {"const": ""}, "helo": {"const": ""},
+          "ses": {"properties": {"region": {"const": ""}, "accessKeyId": {"const": ""}}}
+        }
+      }
+    },
     "nodePort": {
       "type": "object", "additionalProperties": false, "required": ["enabled", "api", "gateway"],
       "properties": {

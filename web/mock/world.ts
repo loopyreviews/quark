@@ -9,6 +9,7 @@ import type {
   Job,
   JobSpec,
   JobState,
+  MailSettings,
   Me,
   Node,
   Policy,
@@ -162,6 +163,38 @@ export const SETUP_TOKEN = "dev-setup-token";
 export const INVITE_TOKEN = "welcome-mira";
 export const DEVICE_CODE = "WXYZ-2345";
 
+/** How the mock sends email: saved settings (SES), the server's environment, off, or failing.
+ * Switch with `/__mock/mail?mode=settings|environment|off|failing`; `MOCK_MAIL` sets the first. */
+export type MailMode = "settings" | "environment" | "off" | "failing";
+
+export function mailFor(mode: MailMode): MailSettings & { failing?: boolean } {
+  switch (mode) {
+    case "off":
+      return { source: "off", has_secret: false };
+    case "environment":
+      return {
+        source: "environment",
+        provider: "smtp",
+        from: "Quark <noreply@example.com>",
+        via: "SMTP (smtp.example.com:587)",
+        smtp: { host: "smtp.example.com", port: 587, security: "starttls", username: "quark" },
+        has_secret: false,
+      };
+    default:
+      return {
+        source: "settings",
+        provider: "ses",
+        from: "Quark <noreply@example.com>",
+        via: "Amazon SES (eu-west-1)",
+        ses: { region: "eu-west-1", access_key_id: "AKIAIOSFODNN7EXAMPLE", port: 465 },
+        has_secret: true,
+        updated_by: "ada",
+        updated_at: iso(Date.now() - 6 * 86_400_000),
+        failing: mode === "failing",
+      };
+  }
+}
+
 /** What the people in the world have used before the jobs below: earlier, finished work. */
 const BASELINE: Record<string, { week: number; month: number }> = {
   ada: { week: 1180, month: 3920 },
@@ -189,6 +222,10 @@ export class World {
   services: Service[] = [];
   tokens = new Map<string, Token[]>();
   sessions = new Map<string, { username: string; csrf: string }>();
+  /** Email: the settings, changes of address waiting for their link, and reset links. */
+  mail: MailSettings & { failing?: boolean; secret?: string } = mailFor((process.env.MOCK_MAIL as MailMode) || "settings");
+  pendingEmail = new Map<string, { email: string; expires_at: string; token: string }>();
+  resetTokens = new Map<string, { username: string; expires_at: string }>();
   listeners = new Set<(c: Change, owner: string | null) => void>();
   private seq = 0;
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -209,6 +246,7 @@ export class World {
       username,
       display_name: display,
       email: `${username}@example.com`,
+      email_confirmed: true,
       role,
       status: "active",
       policy,
@@ -455,7 +493,14 @@ export class World {
       registry: { architectures: ["amd64", "arm64"], push_host: "registry.example.com", pull_host: "registry.example.com", insecure: false },
       // The server sends the private address as a pattern; `{label}` stands for `<service>-<owner>`.
       gateway: { private_url: "https://{label}.internal.example.com", public_domains: this.scenario === "parts-off" ? [] : ["example.com"] },
-      features: { registry: this.scenario !== "parts-off", metrics: true, grafana: true, public_services: this.scenario !== "parts-off", native_runtime: false },
+      features: {
+        registry: this.scenario !== "parts-off",
+        metrics: true,
+        grafana: true,
+        public_services: this.scenario !== "parts-off",
+        native_runtime: false,
+        email: this.mail.source !== "off",
+      },
     };
   }
 
@@ -482,7 +527,13 @@ export class World {
     const u = this.user(username)!;
     const rate = this.jobs.filter((j) => j.owner === username && (j.state === "running" || j.state === "starting")).reduce((s, j) => s + j.cu.rate, 0);
     const svc = this.services.filter((s) => s.owner === username && (s.state === "running" || s.state === "degraded" || s.state === "deploying")).reduce((s, x) => s + x.cu.rate, 0);
-    return { user: this.publicUser(u), usage: { week: this.window(username, "week"), month: this.window(username, "month"), rate: round(rate + svc, 2) } };
+    const pending = this.pendingEmail.get(username);
+    const live = pending && Date.parse(pending.expires_at) > Date.now() ? { email: pending.email, expires_at: pending.expires_at } : undefined;
+    return {
+      user: this.publicUser(u),
+      usage: { week: this.window(username, "week"), month: this.window(username, "month"), rate: round(rate + svc, 2) },
+      pending_email: live,
+    };
   }
 
   usage(username: string) {

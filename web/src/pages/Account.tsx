@@ -1,14 +1,15 @@
-// The person's own page: who they are and what their role allows, their password, and their API
+// The person's own page: who they are and what their role allows, their email address (a new one
+// waits for the link mailed to it when the server sends email), their password, and their API
 // tokens (create with the secret shown once, revoke with a confirm).
 import { useState } from "react";
-import { changePassword, createToken, listTokens, removeAvatar, revokeToken, setAvatar } from "../api/endpoints.ts";
+import { cancelEmailChange, changeEmail, changePassword, createToken, listTokens, removeAvatar, revokeToken, setAvatar } from "../api/endpoints.ts";
 import { newIdempotencyKey } from "../api/client.ts";
-import { PASSWORD_MIN, type CreatedToken, type Scope, type Token } from "../api/types.ts";
+import { PASSWORD_MIN, type CreatedToken, type PendingEmail, type Scope, type Token } from "../api/types.ts";
 import { cu, durationSpec, left, shortDate } from "../lib/format.ts";
 import { PRIORITY_NAME } from "../lib/jobs.ts";
 import { useResource } from "../lib/resource.ts";
-import { nameError, newPasswordError } from "../lib/validation.ts";
-import { useMe, useSession } from "../session.tsx";
+import { emailError, nameError, newPasswordError } from "../lib/validation.ts";
+import { useInfo, useMe, useSession } from "../session.tsx";
 import { useTitle } from "../shell/frame.tsx";
 import { AvatarCrop, usePictureFile, type OpenedPicture } from "../ui/AvatarCrop.tsx";
 import { Avatar, Badge, Button, Chips, CopyButton, MonoPill } from "../ui/controls.tsx";
@@ -127,6 +128,163 @@ function Profile() {
           ]}
         />
       </div>
+    </Card>
+  );
+}
+
+/** Changing one's own address: the new address and the password, then a result. */
+function ChangeEmailModal({ open, onClose, current, confirming }: { open: boolean; onClose: () => void; current?: string; confirming?: string }) {
+  const { refresh } = useSession();
+  const [pending, setPending] = useState<PendingEmail | null>(null);
+  const form = useForm({
+    initial: { email: confirming ?? "", password: "" },
+    required: { email: "Enter an email address.", password: "Enter your password." },
+    rules: { email: (v) => emailError(v) },
+  });
+  const close = () => {
+    onClose();
+    window.setTimeout(() => {
+      setPending(null);
+      form.reset();
+    }, 200);
+  };
+  if (pending) {
+    return (
+      <Modal
+        open={open}
+        onClose={close}
+        srTitle="Check your email"
+        width={460}
+        footer={
+          <Button tone="primary" size="pill" block onClick={close}>
+            Done
+          </Button>
+        }
+      >
+        <div className="result-head">
+          <span className="result-pic">
+            <Icon name="mail" size={20} />
+          </span>
+          <div>
+            <h2 className="result-title">Check your email</h2>
+            <p className="result-line">
+              Open the link sent to {pending.email} within 30 minutes.{current ? ` Until then Quark writes to ${current}.` : ""}
+            </p>
+          </div>
+        </div>
+      </Modal>
+    );
+  }
+  return (
+    <Modal
+      open={open}
+      onClose={close}
+      title={confirming ? "Confirm email" : current ? "Change email" : "Add email"}
+      width={460}
+      locked={form.busy}
+      footer={
+        <>
+          <Button size="pill" block onClick={close} disabled={form.busy}>
+            Cancel
+          </Button>
+          <Button
+            tone="primary"
+            size="pill"
+            block
+            busy={form.busy}
+            disabled={!form.valid}
+            onClick={() =>
+              void form.submit(async (v) => {
+                const r = await changeEmail({ email: v.email.trim(), password: v.password });
+                await refresh();
+                if (r.status === "pending") {
+                  setPending({ email: r.email, expires_at: r.expires_at });
+                } else {
+                  close();
+                }
+              })
+            }
+          >
+            Continue
+          </Button>
+        </>
+      }
+    >
+      <div className="stack is-form">
+        <TextField
+          label={confirming ? "Email" : "New email"}
+          type="email"
+          placeholder="you@example.com"
+          autoComplete="email"
+          autoFocus={!confirming}
+          {...form.field("email")}
+        />
+        <PasswordField label="Password" autoComplete="current-password" autoFocus={!!confirming} {...form.field("password")} />
+        <ErrorLine error={form.serverLine} />
+      </div>
+    </Modal>
+  );
+}
+
+function Email() {
+  const me = useMe();
+  const info = useInfo();
+  const { refresh } = useSession();
+  const now = useNow();
+  const [changing, setChanging] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const u = me.user;
+  const on = info.features.email === true;
+  const pending = me.pending_email && Date.parse(me.pending_email.expires_at) > now ? me.pending_email : undefined;
+  const unconfirmed = on && !!u.email && u.email_confirmed === false;
+  return (
+    <Card>
+      <Settings>
+        <SettingRow name="Address" why={unconfirmed ? "Unconfirmed: no password resets." : undefined}>
+          <span className="setting-inline">
+            {u.email ? <span className="setting-value">{u.email}</span> : <span className="setting-value soft">None</span>}
+            <Button size="chip" onClick={() => setChanging(true)}>
+              {unconfirmed ? "Confirm" : u.email ? "Change" : "Add"}
+            </Button>
+          </span>
+        </SettingRow>
+        {pending ? (
+          <SettingRow name="Pending" why="Takes effect from the link mailed to it.">
+            <span className="setting-inline">
+              <span className="setting-value">
+                {pending.email} <span className="soft">· {left(pending.expires_at, now)}</span>
+              </span>
+              <Button
+                size="chip"
+                busy={cancelling}
+                onClick={async () => {
+                  setCancelling(true);
+                  setError(null);
+                  try {
+                    await cancelEmailChange();
+                    await refresh();
+                  } catch (e) {
+                    setError(e);
+                  } finally {
+                    setCancelling(false);
+                  }
+                }}
+              >
+                Cancel
+              </Button>
+            </span>
+            {error ? <ErrorLine error={error} /> : null}
+          </SettingRow>
+        ) : null}
+      </Settings>
+      <ChangeEmailModal
+        key={`${u.email ?? ""}-${unconfirmed}`}
+        open={changing}
+        onClose={() => setChanging(false)}
+        current={unconfirmed ? undefined : u.email}
+        confirming={unconfirmed ? u.email : undefined}
+      />
     </Card>
   );
 }
@@ -402,6 +560,9 @@ export function Account() {
     <Page>
       <PageHeader title="Account" />
       <Profile />
+      <Section title="Email">
+        <Email />
+      </Section>
       <Section title="Password">
         <Password />
       </Section>

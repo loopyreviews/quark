@@ -829,6 +829,217 @@ fn secrets_come_from_stdin_files_or_the_environment() {
     assert_eq!(r.code, exit::USAGE);
 }
 
+#[test]
+fn email_settings_take_secrets_from_files_variables_or_stdin() {
+    let fake = Fake::start();
+    let saved = json!({
+        "source": "settings", "provider": "ses", "from": "Quark <noreply@example.com>",
+        "via": "Amazon SES (eu-west-1)",
+        "ses": {"region": "eu-west-1", "access_key_id": "AKIAIOSFODNN7EXAMPLE", "port": 465},
+        "has_secret": true, "updated_by": "ada", "updated_at": "2026-01-05T09:00:00Z",
+    });
+    fake.on("PUT", "/settings/mail", vec![Reply::ok(saved.clone()); 4]);
+    fake.ok("GET", "/settings/mail", saved);
+    let mut q = Quark::new(&fake);
+    let ses = [
+        "settings",
+        "email",
+        "set",
+        "ses",
+        "--from",
+        "Quark <noreply@example.com>",
+        "--region",
+        "eu-west-1",
+        "--access-key-id",
+        "AKIAIOSFODNN7EXAMPLE",
+    ];
+    let file = support::write(
+        q.home.path(),
+        "ses.key",
+        "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY\n",
+    );
+    let mut args = ses.to_vec();
+    args.extend(["--secret-file", file.to_str().unwrap()]);
+    let r = q.run(&args);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.contains("Amazon SES (eu-west-1)"), "{}", r.stdout);
+    assert!(r.json()["has_secret"].as_bool().unwrap());
+    assert!(!r.stdout.contains("EXAMPLEKEY"));
+    let sent = fake.requests("PUT", "/settings/mail");
+    assert_eq!(
+        sent[0].json(),
+        json!({"provider": "ses", "from": "Quark <noreply@example.com>", "region": "eu-west-1",
+               "access_key_id": "AKIAIOSFODNN7EXAMPLE", "port": 465,
+               "secret_access_key": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"})
+    );
+    // No secret given: the saved one is kept.
+    assert_eq!(q.run(&ses).code, 0);
+    assert!(
+        fake.requests("PUT", "/settings/mail")[1]
+            .json()
+            .get("secret_access_key")
+            .is_none()
+    );
+
+    let smtp = [
+        "settings",
+        "email",
+        "set",
+        "smtp",
+        "--from",
+        "noreply@example.com",
+        "--host",
+        "smtp.example.com",
+        "--username",
+        "quark",
+        "--password-stdin",
+    ];
+    assert_eq!(q.run_with_stdin(&smtp, "hunter22\n").code, 0);
+    assert_eq!(
+        fake.requests("PUT", "/settings/mail")[2].json(),
+        json!({"provider": "smtp", "from": "noreply@example.com", "host": "smtp.example.com",
+               "port": 587, "security": "starttls", "username": "quark", "password": "hunter22"})
+    );
+    q.set("SMTP_PW", "from-env");
+    let mut args = smtp[..smtp.len() - 1].to_vec();
+    args.extend(["--security", "tls", "--password-env", "SMTP_PW"]);
+    assert_eq!(q.run(&args).code, 0);
+    let last = &fake.requests("PUT", "/settings/mail")[3].json();
+    assert_eq!(
+        (last["port"].clone(), last["password"].clone()),
+        (json!(465), json!("from-env"))
+    );
+
+    assert_eq!(
+        q.run_with_stdin(&smtp, "").code,
+        exit::USAGE,
+        "an empty secret is refused"
+    );
+    let mut args = ses.to_vec();
+    args.extend(["--secret-access-key", "oops"]);
+    assert_eq!(
+        q.run(&args).code,
+        exit::USAGE,
+        "no flag takes a secret on the command line"
+    );
+    assert_eq!(fake.requests("PUT", "/settings/mail").len(), 4);
+
+    let r = q.run(&["settings", "email", "-o", "table"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.contains("access key id"), "{}", r.stdout);
+}
+
+#[test]
+fn a_failed_test_email_is_not_sent_again() {
+    let fake = Fake::start();
+    fake.on(
+        "POST",
+        "/settings/mail/test",
+        vec![
+            Reply::error(503, "unavailable", "535 Authentication Credentials Invalid"),
+            Reply::ok(json!({"to": "ada@example.com", "via": "Amazon SES (eu-west-1)"})),
+        ],
+    );
+    let q = Quark::new(&fake);
+    let r = q.run(&["settings", "email", "test"]);
+    assert_eq!(r.code, exit::UNAVAILABLE);
+    assert!(
+        r.stderr.contains("535 Authentication Credentials Invalid"),
+        "{}",
+        r.stderr
+    );
+    assert_eq!(fake.requests("POST", "/settings/mail/test").len(), 1);
+    let r = q.run(&["settings", "email", "test", "-o", "table"]);
+    assert_eq!(r.code, 0);
+    assert_eq!(
+        r.stdout,
+        "Sent a test email to ada@example.com through Amazon SES (eu-west-1).\n"
+    );
+
+    fake.on("DELETE", "/settings/mail", vec![Reply::empty(204)]);
+    assert_eq!(q.run(&["settings", "email", "off", "--yes"]).code, 0);
+}
+
+#[test]
+fn invites_say_whether_they_were_emailed() {
+    let fake = Fake::start();
+    let created = |email: Value| {
+        json!({"user": support::user("grace"), "invite_url": "https://quark.example.com/invite/abc",
+               "invite_email": email})
+    };
+    fake.on(
+        "POST",
+        "/users",
+        vec![
+            Reply::ok(created(json!({"status": "sent", "to": "grace@example.com"}))),
+            Reply::ok(created(json!({"status": "failed", "to": "grace@example.com", "error": "554 Message rejected"}))),
+            Reply::ok(created(json!({"status": "skipped"}))),
+        ],
+    );
+    let q = Quark::new(&fake);
+    let create = [
+        "user",
+        "create",
+        "grace",
+        "--email",
+        "grace@example.com",
+        "-o",
+        "table",
+    ];
+    let r = q.run(&create);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout.contains("Email: sent to grace@example.com"),
+        "{}",
+        r.stdout
+    );
+    let r = q.run(&create);
+    assert!(
+        r.stdout
+            .contains("Email: failed to grace@example.com: 554 Message rejected"),
+        "{}",
+        r.stdout
+    );
+    assert!(r.stdout.contains("/invite/abc"), "the link is still shown");
+    let mut no = create.to_vec();
+    no.push("--no-email");
+    let r = q.run(&no);
+    assert!(r.stdout.contains("not sent (--no-email)"), "{}", r.stdout);
+    let bodies = fake.requests("POST", "/users");
+    assert_eq!(bodies[0].json()["send_email"], true);
+    assert_eq!(bodies[2].json()["send_email"], false);
+
+    fake.on(
+        "POST",
+        "/users/grace/invite",
+        vec![Reply::ok(json!({
+            "id": "inv-4kz7n2qf8m", "username": "grace", "created_by": "ada", "url": "https://quark.example.com/reset/abc", "kind": "reset",
+            "expires_at": "2026-01-12T09:00:00Z", "created_at": "2026-01-05T09:00:00Z",
+            "email": {"status": "off"},
+        })); 2],
+    );
+    let r = q.run(&["user", "invite", "grace", "--no-email", "-o", "table"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout.contains("this server does not send email"),
+        "{}",
+        r.stdout
+    );
+    assert!(r.stdout.contains("a new password"), "{}", r.stdout);
+    assert_eq!(
+        fake.requests("POST", "/users/grace/invite")[0]
+            .param("send_email")
+            .as_deref(),
+        Some("false")
+    );
+    let r = q.run(&["user", "invite", "grace", "--json"]);
+    assert_eq!(r.json()["email"]["status"], "off");
+    assert_eq!(
+        fake.requests("POST", "/users/grace/invite")[1].param("send_email"),
+        None
+    );
+}
+
 // ---------------------------------------------------------------------------------------------
 // Waiting and logs
 // ---------------------------------------------------------------------------------------------

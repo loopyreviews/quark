@@ -198,6 +198,8 @@ export interface User {
   id: string;
   username: string;
   email?: string;
+  /** Set by an admin, or confirmed by a mailed link. Reset links go only to a confirmed address. */
+  email_confirmed?: boolean;
   display_name: string;
   /**
    * The profile picture: a relative URL carrying a version, so the bytes behind it never change.
@@ -230,12 +232,16 @@ export interface CreateUser {
   role?: Role;
   password?: string | null;
   overrides?: PolicyPatch;
+  /** Email the invite link when the server sends email. Default true. */
+  send_email?: boolean;
 }
 
 export interface CreatedUser {
   user: User;
   /** A one-time link for the user to choose their password, when none was given. */
   invite_url?: string;
+  /** How emailing the link went, when there is a link. */
+  invite_email?: Delivery;
 }
 
 /** Changes to a user. `overrides` replaces the user's overrides as a whole; `{}` clears them. */
@@ -252,6 +258,36 @@ export interface Me {
   usage: UsageSummary;
   /** Present when the request was authenticated by an API token. */
   token?: Token;
+  /** A change of address waiting for the link mailed to it. */
+  pending_email?: PendingEmail;
+}
+
+export interface PendingEmail {
+  email: string;
+  expires_at: Timestamp;
+}
+
+/** Changing one's own address. */
+export interface ChangeEmail {
+  email: string;
+  password: string;
+}
+
+/** With email on, the new address waits for its link; with email off, it is changed at once. */
+export type EmailChange = { status: "pending"; email: string; expires_at: Timestamp } | { status: "changed"; email: string };
+
+export interface ConfirmEmail {
+  token: string;
+}
+
+export interface ConfirmedEmail {
+  username: string;
+  email: string;
+}
+
+export interface ForgotPassword {
+  /** A username or an email address. */
+  login: string;
 }
 
 export interface Login {
@@ -307,14 +343,97 @@ export interface CreatedToken extends Token {
 
 export const TOKEN_PREFIX = "qk_";
 
+/** `reset` is a link for someone who already has a password: it sets a new one. */
+export type InviteKind = "invite" | "reset";
+
 export interface Invite {
   id: string;
+  kind?: InviteKind;
   username: string;
   created_by: string;
   created_at: Timestamp;
   expires_at: Timestamp;
   url?: string;
+  /** How emailing the link went. Only in the answer that made it. */
+  email?: Delivery;
 }
+
+// ---------------------------------------------------------------------------- mail.rs
+
+/** How an email went. A failure never fails the request: the link is in the answer either way. */
+export type Delivery =
+  | { status: "sent"; to: string }
+  | { status: "failed"; to: string; error: string }
+  | { status: "off" }
+  | { status: "no_address" }
+  | { status: "skipped" };
+
+export type MailProvider = "ses" | "smtp" | "file";
+export type MailSource = "environment" | "settings" | "off";
+export type SmtpSecurity = "tls" | "starttls" | "none";
+
+export interface SesSettings {
+  region: string;
+  access_key_id: string;
+  port: number;
+}
+
+export interface SmtpSettings {
+  host: string;
+  port: number;
+  security: SmtpSecurity;
+  username: string;
+}
+
+/** The email settings as an admin sees them. Never a secret. */
+export interface MailSettings {
+  source: MailSource;
+  provider?: MailProvider;
+  from?: string;
+  /** What mail goes through, in words: "Amazon SES (eu-west-1)". */
+  via?: string;
+  ses?: SesSettings;
+  smtp?: SmtpSettings;
+  has_secret: boolean;
+  updated_by?: string;
+  updated_at?: Timestamp;
+}
+
+/** Settings to save. A secret left out keeps the one saved for the same provider. */
+export type SetMailSettings =
+  | { provider: "ses"; from: string; region: string; access_key_id: string; secret_access_key?: string; port?: number }
+  | { provider: "smtp"; from: string; host: string; port: number; security?: SmtpSecurity; username?: string; password?: string };
+
+export interface MailTest {
+  to: string;
+  via: string;
+}
+
+/** Regions with an SES SMTP endpoint (quark-mail `SES_REGIONS`). */
+export const SES_REGIONS: readonly string[] = [
+  "us-east-1",
+  "us-east-2",
+  "us-west-1",
+  "us-west-2",
+  "ca-central-1",
+  "eu-west-1",
+  "eu-west-2",
+  "eu-west-3",
+  "eu-central-1",
+  "eu-north-1",
+  "eu-south-1",
+  "ap-south-1",
+  "ap-northeast-1",
+  "ap-northeast-2",
+  "ap-northeast-3",
+  "ap-southeast-1",
+  "ap-southeast-2",
+  "sa-east-1",
+  "me-south-1",
+  "af-south-1",
+  "il-central-1",
+  "us-gov-west-1",
+];
 
 export interface DeviceRequest {
   user_code: string;
@@ -617,6 +736,8 @@ export interface Features {
   grafana: boolean;
   public_services: boolean;
   native_runtime: boolean;
+  /** The server sends email: invites, password resets, confirmations of a new address. */
+  email?: boolean;
 }
 
 export interface ServerInfo {
