@@ -164,7 +164,7 @@ function seedWorld(world: World, s: Part2State) {
     }
     if (n.name === "gpu-a") {
       n.other = { cpu: "2", memory: "16Gi", gpu: 0 };
-      n.info = { ...n.info, address: "10.0.0.11" };
+      n.info = { ...n.info, address: "192.0.2.11" };
     }
     if (n.name === "cpu-3") {
       n.schedulable = false;

@@ -135,6 +135,8 @@
   line-height: 12px;
   font-weight: 500;
   letter-spacing: -0.01em;
+  /* A solid badge is a short word in capitals, whatever case the page hands it. */
+  text-transform: uppercase;
   white-space: nowrap;
   vertical-align: 1px;
 }
