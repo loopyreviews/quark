@@ -404,3 +404,60 @@ async fn a_manifest_carries_a_control() {
         .await;
     assert_eq!(r.status, 404);
 }
+
+#[tokio::test]
+async fn a_pipeline_of_only_a_control_is_listed_and_removed() {
+    let e = Edge::start().await;
+    let (ada, demo) = with_demo(&e).await;
+    let r = e
+        .api(Method::POST, "/api/v1/apply")
+        .session(&ada)
+        .json(json!({
+            "pipeline": "panels",
+            "controls": [{"name": "panel", "services": ["demo"], "expose": {"access": {"mode": "quark"}}}],
+        }))
+        .send()
+        .await;
+    assert_eq!(r.status, 201, "{}", r.text());
+    assert_eq!(r.json()["controls"][0]["spec"]["services"], json!([demo]));
+
+    let r = e
+        .api(Method::GET, "/api/v1/pipelines")
+        .session(&ada)
+        .send()
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let names: Vec<String> = r.json()["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["name"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(names, ["panels"]);
+
+    let r = e
+        .api(Method::DELETE, "/api/v1/pipelines/panels")
+        .session(&ada)
+        .send()
+        .await;
+    assert_eq!(r.status, 204, "{}", r.text());
+    let r = e
+        .api(Method::GET, "/api/v1/controls/panel")
+        .session(&ada)
+        .send()
+        .await;
+    assert_eq!(r.status, 404, "{}", r.text());
+    // The service it controlled is not part of the pipeline and stays.
+    let r = e
+        .api(Method::GET, &format!("/api/v1/services/{demo}"))
+        .session(&ada)
+        .send()
+        .await;
+    assert_eq!(r.json()["state"], "running", "{}", r.text());
+    let r = e
+        .api(Method::DELETE, "/api/v1/pipelines/panels")
+        .session(&ada)
+        .send()
+        .await;
+    assert_eq!(r.status, 404, "{}", r.text());
+}

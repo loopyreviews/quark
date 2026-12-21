@@ -175,6 +175,41 @@ mod tests {
         .unwrap()
     }
 
+    /// A pipeline made only of controls or only of dashboards is listed like any other.
+    #[tokio::test]
+    async fn pipelines_of_only_parts_are_listed() {
+        let s = store().await;
+        let ada = user(&s, "ada", Role::Member).await;
+        s.insert_control(&NewControl {
+            id: "c-aaaaaaaaaa".into(),
+            user_id: ada.id.clone(),
+            spec: spec("panel"),
+            pipeline: Some("panels".into()),
+            expires_at: None,
+            created_at: at(2),
+        })
+        .await
+        .unwrap();
+        let board: quark_model::Dashboard = serde_json::from_value(serde_json::json!({
+            "id": "d-aaaaaaaaaa", "owner": "ada", "builtin": false, "url": "", "embed_path": "",
+            "spec": {"name": "board", "charts": []},
+            "created_at": t0(), "updated_at": t0(),
+        }))
+        .unwrap();
+        s.insert_dashboard(&ada.id, &board, Some("boards"))
+            .await
+            .unwrap();
+        let names: Vec<String> = s
+            .pipelines(Some(&ada.id))
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|(_, name, _)| name)
+            .collect();
+        // Newest first.
+        assert_eq!(names, ["panels", "boards"]);
+    }
+
     #[tokio::test]
     async fn round_trip_pipelines_and_expiry() {
         let s = store().await;

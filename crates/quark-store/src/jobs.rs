@@ -702,7 +702,8 @@ async fn counts(c: &mut SqliteConnection) -> Result<Vec<(String, u32, u32)>> {
         .collect())
 }
 
-/// Every pipeline name a user's jobs carry, with when it was first used.
+/// Every pipeline name a user's jobs, services, dashboards and controls carry, with when it was
+/// first used. A pipeline made only of dashboards or controls is a pipeline too.
 async fn pipeline_names(
     c: &mut SqliteConnection,
     user_id: Option<&str>,
@@ -712,6 +713,10 @@ async fn pipeline_names(
            SELECT user_id, pipeline, submitted_at AS at FROM jobs WHERE pipeline IS NOT NULL \
            UNION ALL \
            SELECT user_id, pipeline, created_at AS at FROM services WHERE pipeline IS NOT NULL AND deleted_at IS NULL \
+           UNION ALL \
+           SELECT user_id, pipeline, created_at AS at FROM dashboards WHERE pipeline IS NOT NULL AND user_id IS NOT NULL \
+           UNION ALL \
+           SELECT user_id, pipeline, created_at AS at FROM controls WHERE pipeline IS NOT NULL \
          ) WHERE ?1 IS NULL OR user_id = ?1 GROUP BY user_id, pipeline ORDER BY min(at) DESC",
     )
     .bind(user_id)
