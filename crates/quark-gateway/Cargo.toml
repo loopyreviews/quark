@@ -5,6 +5,33 @@ edition.workspace = true
 license.workspace = true
 publish.workspace = true
 repository.workspace = true
+description = "The reverse proxy in front of Quark's services and control pages: routing by host, access, status pages."
 
 [dependencies]
 quark-model.workspace = true
+async-trait.workspace = true
+base64.workspace = true
+bytes.workspace = true
+chrono.workspace = true
+hmac.workspace = true
+http.workspace = true
+http-body = "1"
+http-body-util.workspace = true
+hyper = { workspace = true, features = ["server"] }
+hyper-util = { workspace = true, features = ["server", "server-auto", "server-graceful"] }
+pin-project-lite = "0.2"
+rand.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+subtle.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+axum = { workspace = true, features = ["ws"] }
+tokio-tungstenite = "0.29"
+futures.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
