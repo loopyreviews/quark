@@ -71,7 +71,7 @@ function EventRow({ e }: { e: AuditEvent }) {
   return (
     <Row
       lead={system ? <span className="audit-system" aria-hidden="true">Q</span> : <Avatar name={e.actor} size={26} />}
-      name={e.summary}
+      name={<span className="audit-summary">{e.summary}</span>}
       line={
         <>
           {e.outcome === "denied" ? (

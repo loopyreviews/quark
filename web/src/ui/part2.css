@@ -370,3 +370,17 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* An audit summary is the record itself, so it wraps instead of being cut short. */
+.row-name:has(> .audit-summary) {
+  white-space: normal;
+}
+
+/* On a phone a stat's aside goes under its value, so neither is cut short. */
+@media (max-width: 760px) {
+  .stat-value > .soft {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
