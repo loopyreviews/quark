@@ -107,10 +107,17 @@ outlines of the one word.
 
 ## Renders
 
-Photographic art for pages and mail: thick frosted glass tiles, each with a dot-matrix screen
-showing the Quark star or one of the parts Quark is made of, and two header banners. They are
-drawn by a three.js scene and an HTML page in `tools/renders/`, captured with headless Chrome at
-twice their CSS size, and saved as progressive JPEGs in `renders/`.
+Photographic art for pages and mail: frosted glass tiles, each with a dot-matrix face showing
+the Quark star or one of the parts Quark is made of, and two header banners. There is one
+pipeline per kind of image, all in `tools/renders/`:
+
+- The tiles are a Blender scene, `tiles.py`, built from code and rendered with Cycles. No
+  `.blend` file is kept.
+- The social card is the same scene in its own layout, with the white lockup laid over it by
+  `social.html` in headless Chrome, so the mark stays vector-sharp.
+- The headers are `header.html`, captured with headless Chrome.
+
+The images are saved as progressive JPEGs in `renders/`.
 
 | File | Size (px) | What it is for |
 |---|---|---|
@@ -120,18 +127,31 @@ twice their CSS size, and saved as progressive JPEGs in `renders/`.
 | `renders/header-dark.jpg` | 2240 × 576 (1120 × 288 at 2x) | Mail header on dark: an aurora with a few stars, the white lockup centred. |
 | `renders/header-light.jpg` | 2240 × 576 (1120 × 288 at 2x) | Mail header on light: a pastel wash, the lockup in ink centred. |
 
-The floor of the dark renders is night (`#10120f`) and of the light ones a warm grey near
-`#f2f2f1`. The colour lives in the glass. The tile icons are Tabler Icons (MIT, see
-`tools/renders/icons/LICENSE.md`); the star is `quark-mark.svg`.
+The floor of the dark renders is near night (`#10120f`) and of the light ones a warm grey near
+`#f2f2f1`. The colour lives in the glass. On dark the icon is lit; on light it is set in ink
+(`#181d16`), like the star everywhere else on light. The star is `quark-mark.svg`.
 
-Regenerate them all with one command from the repository root. It needs Python 3.10 or later
-with Pillow, Google Chrome, and a network connection: the pages load three.js 0.170.0 and the
-Geist font, pinned, from cdn.jsdelivr.net.
+The tile icons are [Tabler Icons](https://tabler.io/icons) 3.24.0 (MIT) and the labels are set
+in Geist 1.3.1 (SIL Open Font License). Neither is kept in this repository. The script reads
+the icons from `web/node_modules/@tabler/icons` when that exists, and otherwise fetches both
+from cdn.jsdelivr.net into `tools/renders/.cache/`, which git ignores. Every file is checked
+against a SHA-256 pinned in `render.py` before it is used.
+
+Regenerate them all with one command from the repository root:
 
 ```sh
 python3 brand/tools/renders/render.py
 ```
 
+It needs Python 3.10 or later with Pillow, Blender 5.3 (tested with 5.3.1), Google Chrome, and
+a network connection the first time, to fill the cache. On an Apple M5 Max, with Cycles on the
+GPU, the whole set takes about two and a half minutes. The first run on a machine takes a few
+minutes more while Cycles compiles its GPU kernels. Without a GPU, Cycles renders the same scene
+on the CPU, much more slowly.
+
 Pass names to render only some (`render.py social header`), and `--seed N` for another scatter
-of tiles. The same seed gives the same images, byte for byte. `CHROME=/path/to/chrome` points it
-at another Chrome or Chromium.
+of tiles. The same seed always gives the same scene: the same tiles, places, colours and icons.
+The headers come out byte for byte the same. Cycles does not: two runs differ by a few pixel
+values in a few pixels, and a render on another machine, GPU or driver may differ by a little
+more. So the committed JPEGs are the artefact; regenerate them only to change them. `BLENDER=/path/to/blender` and
+`CHROME=/path/to/chrome` point the script at other binaries.
