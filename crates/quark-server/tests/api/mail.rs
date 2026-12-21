@@ -677,6 +677,27 @@ async fn with_email_off_a_change_is_immediate() {
     assert_eq!(r.status, 409, "taken");
 }
 
+#[tokio::test]
+async fn asking_for_addresses_is_limited_before_it_says_who_has_them() {
+    let s = Server::start().await;
+    let ada = s.setup().await;
+    let grace = s.user(&ada, "grace", "member").await;
+    let ask = || async {
+        s.post("/api/v1/auth/email")
+            .session(&grace)
+            .json(json!({"email": "ada@example.com", "password": PASSWORD}))
+            .send()
+            .await
+    };
+    for n in 0..5 {
+        assert_eq!(ask().await.status, 409, "attempt {n}");
+    }
+    // The sixth in an hour is refused without a word about the address.
+    let r = ask().await;
+    assert_eq!(r.status, 429, "{}", r.text());
+    assert!(!r.text().contains("already has"), "{}", r.text());
+}
+
 // --------------------------------------------------------------------------------------------
 // Settings
 

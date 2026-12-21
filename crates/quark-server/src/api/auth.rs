@@ -968,6 +968,17 @@ async fn change_email(
         ));
     }
     state.limiter.login_succeeded(auth.username());
+    // Before the answer can say whether someone else has the address, so that asking again and
+    // again does not list who is here.
+    if let Some(wait) = state
+        .limiter
+        .hit("email-change", &auth.user.id, 5, Duration::hours(1), now)
+    {
+        return Err(AppError::rate_limited(
+            "Too many changes of address in the last hour.",
+            wait,
+        ));
+    }
     let current = auth.user.email.as_deref();
     let same = current.is_some_and(|c| c.eq_ignore_ascii_case(&new));
     if same && (auth.user.email_confirmed || !state.mail.is_on()) {
@@ -1009,15 +1020,6 @@ async fn change_email(
         return Ok(Json(EmailChange::Changed { email: new }).into_response());
     }
 
-    if let Some(wait) = state
-        .limiter
-        .hit("email-change", &auth.user.id, 5, Duration::hours(1), now)
-    {
-        return Err(AppError::rate_limited(
-            "Too many changes of address in the last hour.",
-            wait,
-        ));
-    }
     let token = secrets::opaque();
     let expires_at = now + EMAIL_CHANGE_TTL;
     state
