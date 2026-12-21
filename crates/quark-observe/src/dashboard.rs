@@ -320,7 +320,7 @@ pub fn platform_dashboard() -> DashboardSpec {
             ),
             chart(
                 "Node allocation",
-                r#"quark_node_resources{job="quark",category="allocated"} / ignoring(category) quark_node_resources{job="quark",category="allocatable"}"#,
+                r#"quark_node_resources{job="quark",category="allocated"} / ignoring(category) (quark_node_resources{job="quark",category="allocatable"} > 0)"#,
                 "percentunit",
                 "{{node}} {{resource}}",
             ),

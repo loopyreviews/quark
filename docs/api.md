@@ -324,7 +324,9 @@ can supply the same target fields as query parameters, for example
 Omit times for an instant query. For a range, give both `start` and `end` at most
 365 days apart. The optional `step` defaults to 30 seconds and must be between one
 second and one year. Return at most 11,000 steps including the first point per series
-and 16 MiB of data per query.
+and 16 MiB of data per query. A sample that is not a finite number (`NaN`, `+Inf`,
+`-Inf`: a share of nothing is 0/0) is left out, as a gap in its series, and a series
+with no samples left is left out of the result.
 
 Every series scraped from or pushed by a workload carries `quark_owner`, `quark_kind`, `quark_id`,
 `quark_name` and, when set, `quark_pipeline`. A member's queries are confined to their own series:

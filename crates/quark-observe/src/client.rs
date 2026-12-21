@@ -25,7 +25,7 @@ pub enum PromError {
     #[error("Prometheus is unavailable. Check the sidecar and retry.")]
     Unavailable,
     /// Invalid or unrepresentable data from Prometheus.
-    #[error("Prometheus returned an unsupported result. Query finite numeric samples.")]
+    #[error("Prometheus returned a result that cannot be shown. Query numeric samples.")]
     Unsupported,
 }
 
@@ -185,15 +185,18 @@ fn decode(bytes: &[u8]) -> Result<MetricResult, PromError> {
     let mut add = |labels, values: Vec<Point>| -> Result<(), PromError> {
         let mut points = Vec::with_capacity(values.len());
         for (time, s) in values {
-            // Non-finite f64 values serialize to null, breaking MetricResult.
-            let value = s
-                .parse::<f64>()
-                .ok()
-                .filter(|v| v.is_finite())
-                .ok_or(PromError::Unsupported)?;
-            points.push((time, value));
+            let value = s.parse::<f64>().map_err(|_| PromError::Unsupported)?;
+            // A sample that is not a number has no place in JSON, and it is how a query says
+            // "nothing here": a share of nothing is 0/0. It is left out, as a gap in its series.
+            if value.is_finite() {
+                // Negative zero is zero to a reader, and prints as `-0`.
+                points.push((time, value + 0.0));
+            }
         }
-        series.push(MetricSeries { labels, points });
+        // A series with nothing left in it is not a result.
+        if !points.is_empty() {
+            series.push(MetricSeries { labels, points });
+        }
         Ok(())
     };
     match response.data {
@@ -228,7 +231,26 @@ mod tests {
             let r = decode(format!(r#"{{"data":{data}}}"#).as_bytes()).unwrap();
             assert_eq!(r.series[0].points, [(1., 2.)]);
         }
-        assert!(decode(br#"{"data":{"resultType":"scalar","result":[1,"NaN"]}}"#).is_err());
+    }
+
+    #[test]
+    fn samples_that_are_not_numbers_are_gaps() {
+        // One node has no GPUs, so its share of them is 0/0. The others still have theirs.
+        let r = decode(
+            br#"{"data":{"resultType":"matrix","result":[
+                {"metric":{"node":"a"},"values":[[1,"0.5"],[2,"NaN"],[3,"0.75"]]},
+                {"metric":{"node":"b"},"values":[[1,"NaN"],[2,"+Inf"],[3,"-Inf"]]},
+                {"metric":{"node":"c"},"values":[[1,"-0"]]}]}}"#,
+        )
+        .unwrap();
+        assert_eq!(r.series.len(), 2);
+        assert_eq!(r.series[0].points, [(1., 0.5), (3., 0.75)]);
+        assert_eq!(r.series[1].labels["node"], "c");
+        assert!(r.series[1].points[0].1.is_sign_positive());
+        let r = decode(br#"{"data":{"resultType":"scalar","result":[1,"NaN"]}}"#).unwrap();
+        assert!(r.series.is_empty());
+        // What is not a number at all is still refused.
+        assert!(decode(br#"{"data":{"resultType":"scalar","result":[1,"many"]}}"#).is_err());
     }
 
     #[test]

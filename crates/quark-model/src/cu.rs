@@ -84,7 +84,8 @@ impl std::ops::AddAssign for Cu {
 
 impl std::iter::Sum for Cu {
     fn sum<I: Iterator<Item = Cu>>(iter: I) -> Cu {
-        Cu(iter.map(|c| c.0).sum())
+        // The sum of no floats is negative zero, which a gauge would show as `-0`.
+        Cu(iter.map(|c| c.0).sum::<f64>() + 0.0)
     }
 }
 
@@ -244,6 +245,14 @@ mod tests {
 
     fn at(s: &str) -> DateTime<Utc> {
         DateTime::parse_from_rfc3339(s).unwrap().with_timezone(&Utc)
+    }
+
+    #[test]
+    fn the_sum_of_nothing_is_plain_zero() {
+        let none: Cu = std::iter::empty().sum();
+        assert!(none.0 == 0.0 && none.0.is_sign_positive());
+        let some: Cu = [Cu(1.5), Cu(2.0)].into_iter().sum();
+        assert_eq!(some, Cu(3.5));
     }
 
     #[test]
