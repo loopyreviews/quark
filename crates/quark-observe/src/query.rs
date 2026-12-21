@@ -258,6 +258,15 @@ mod tests {
             ),
             ("x # or y", "x{OWNER}"),
             ("vector(2)", "vector(2)"),
+            // What the dashboard page asks for a latest value once its work is over.
+            (
+                r#"last_over_time(train_loss{quark_id="j-1"}[21600s])"#,
+                r#"last_over_time(train_loss{quark_id="j-1",OWNER}[21600s])"#,
+            ),
+            (
+                "last_over_time((sum(rate(x[1m])))[21600s:15s])",
+                "last_over_time((sum(rate(x{OWNER}[1m])))[21600s:15s])",
+            ),
         ] {
             let got = confine(q, "ada").unwrap_or_else(|e| panic!("{q} {e}"));
             assert_eq!(

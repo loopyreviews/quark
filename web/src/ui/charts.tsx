@@ -76,7 +76,35 @@ export interface Series {
   key: string;
   label: string;
   color: string;
-  values: number[];
+  /** One value per step. Null where the series has nothing: a gap in its line. */
+  values: (number | null)[];
+}
+
+/**
+ * A series as line segments and lone points: a gap breaks the line, and a value with a gap on both
+ * sides has no line to be part of, so it is drawn as a dot. Exported for tests.
+ */
+export function segments(values: (number | null)[]): { runs: number[][]; dots: number[] } {
+  const runs: number[][] = [];
+  const dots: number[] = [];
+  let run: number[] = [];
+  const close = () => {
+    if (run.length > 1) {
+      runs.push(run);
+    } else if (run.length === 1) {
+      dots.push(run[0]);
+    }
+    run = [];
+  };
+  values.forEach((v, i) => {
+    if (v == null) {
+      close();
+    } else {
+      run.push(i);
+    }
+  });
+  close();
+  return { runs, dots };
 }
 
 export interface TimeSeriesProps {
@@ -104,7 +132,8 @@ export function TimeSeries({ title, hideTitle, aside, series, start, step, forma
   const keys = useMemo(() => series.map((s) => s.key), [series]);
   const [focus, toggle] = useFocus(keys);
   const n = Math.max(0, ...series.map((s) => s.values.length));
-  const peak = Math.max(0, ...series.flatMap((s) => s.values));
+  const peak = Math.max(0, ...series.flatMap((s) => s.values.map((v) => v ?? 0)));
+  const any = series.some((s) => s.values.some((v) => v != null));
   const { max, ticks } = niceScale(peak);
   const iw = Math.max(0, width - PAD.left - PAD.right);
   const ih = height - PAD.top - PAD.bottom;
@@ -112,7 +141,7 @@ export function TimeSeries({ title, hideTitle, aside, series, start, step, forma
   const y = (v: number) => PAD.top + ih - (v / max) * ih;
   const timeAt = (i: number) => start + i * step * 1000;
   const xTicks = n > 1 ? [0, Math.round((n - 1) / 3), Math.round((2 * (n - 1)) / 3), n - 1] : [0];
-  const blank = n === 0 || (peak === 0 && !(zeroIsData && series.length > 0));
+  const blank = n === 0 || !any || (peak === 0 && !zeroIsData);
 
   const onMove = (e: React.PointerEvent<SVGSVGElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -154,15 +183,18 @@ export function TimeSeries({ title, hideTitle, aside, series, start, step, forma
             {hover != null ? <line className="chart-cursor" x1={Math.round(x(hover)) + 0.5} x2={Math.round(x(hover)) + 0.5} y1={PAD.top} y2={PAD.top + ih} /> : null}
             {order.map((s) => {
               const dim = focus != null && focus !== s.key;
-              const d = s.values.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
+              const { runs, dots } = segments(s.values);
+              const d = runs.map((r) => r.map((i, k) => `${k ? "L" : "M"}${x(i).toFixed(1)},${y(s.values[i] ?? 0).toFixed(1)}`).join("")).join("");
               // A solid grey for faded series, so overlapping lines never stack into two greys.
               const color = dim ? "var(--skeleton)" : s.color;
+              const at = hover != null ? s.values[hover] : null;
               return (
                 <g key={s.key}>
-                  <path d={d} fill="none" stroke={color} strokeWidth={dim ? 1.5 : 2} strokeLinejoin="round" strokeLinecap="round" />
-                  {hover != null && s.values[hover] !== undefined && !dim ? (
-                    <circle cx={x(hover)} cy={y(s.values[hover])} r={3.5} fill={s.color} stroke="var(--card)" strokeWidth={2} />
-                  ) : null}
+                  {d ? <path d={d} fill="none" stroke={color} strokeWidth={dim ? 1.5 : 2} strokeLinejoin="round" strokeLinecap="round" /> : null}
+                  {dots.map((i) => (
+                    <circle key={i} cx={x(i)} cy={y(s.values[i] ?? 0)} r={dim ? 2 : 2.5} fill={color} />
+                  ))}
+                  {hover != null && at != null && !dim ? <circle cx={x(hover)} cy={y(at)} r={3.5} fill={s.color} stroke="var(--card)" strokeWidth={2} /> : null}
                 </g>
               );
             })}
@@ -173,13 +205,16 @@ export function TimeSeries({ title, hideTitle, aside, series, start, step, forma
             <div className="chart-tip-title">{formatTime(timeAt(hover))}</div>
             {series
               .filter((s) => !focus || s.key === focus)
-              .map((s) => (
-                <div key={s.key} className="chart-tip-row">
-                  <i className="swatch" style={{ "--sw": s.color } as CSSProperties} />
-                  {s.label}
-                  <b>{format(s.values[hover] ?? 0)}</b>
-                </div>
-              ))}
+              .map((s) => {
+                const v = s.values[hover];
+                return (
+                  <div key={s.key} className="chart-tip-row">
+                    <i className="swatch" style={{ "--sw": s.color } as CSSProperties} />
+                    {s.label}
+                    <b>{v == null ? "–" : format(v)}</b>
+                  </div>
+                );
+              })}
           </div>
         ) : null}
       </div>

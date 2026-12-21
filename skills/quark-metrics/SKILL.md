@@ -91,6 +91,18 @@ An empty result right after starting is normal: wait for the first push or scrap
 scraped workload stays empty, ask whether the scrape works: `up{quark_id="$job"}` with
 `--job <name>` is 1 when it does and 0 when the port, the path or the format is wrong.
 
+**A workload's series end with it.** Its last pushed values are read once more as it ends, and
+then there is nothing left to read, so an instant query about a finished job is empty. Ask over
+a range, or for the last value in one:
+
+```sh
+quark metrics query 'train_loss{quark_id="$job"}' --job train --since 2h --json
+quark metrics query 'last_over_time(eval_accuracy{quark_pipeline="$pipeline"}[2h])' --pipeline moons --json
+```
+
+Pushed values are read every 15 seconds: a job that runs for less leaves one reading, and a
+line on a chart needs a run of a minute or more.
+
 ## Dashboards
 
 A dashboard has a `name`, a `title`, a `target` (`job`, `service` and/or `pipeline`: ids, or
@@ -99,6 +111,14 @@ target's id (match it with `quark_id`) and `$pipeline` the pipeline name (match 
 `quark_pipeline`). A chart is `title`, `query`, `kind` (`timeseries`, the default, `stat`,
 `gauge`, `bar`, `table`), `unit` (Grafana units: `short`, `percentunit`, `bytes`, `s`,
 `reqps`), `legend` (`{{quark_name}}`) and `width` (out of 24, default 12).
+
+A dashboard of a job or a pipeline opens on that work's own run (the **Run** range, beside 1h
+to 30d) and refreshes by itself while it runs. `stat`, `gauge`, `bar` and `table` show the
+latest values in the range on screen: on Run the last value of every series in the run, so a
+stage that is over keeps its final numbers; on a range that ends now, what reports now, or what
+last reported in it when nothing does. A dashboard made in a pipeline's manifest follows its
+stage: when the stage is run again (`quark job retry`, start on a control page), its `$job` is
+the new job.
 
 A first dashboard for a training run, as it goes in a manifest:
 

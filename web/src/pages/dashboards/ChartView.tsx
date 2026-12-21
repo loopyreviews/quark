@@ -1,17 +1,17 @@
 // One chart of a dashboard, drawn natively from `POST /metrics/query` with the kit's charts: a line
-// chart over the page's range, or the latest values as a big figure, gauges, bars or a table. Each
-// chart asks on its own, so a slow or broken query never holds up the rest.
+// chart over the page's range, or the latest values in it as a big figure, gauges, bars or a table.
+// Each chart asks on its own, so a slow or broken query never holds up the rest.
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import { isAbort } from "../../api/client.ts";
+import { ApiError, isAbort } from "../../api/client.ts";
 import { queryMetrics } from "../../api/endpoints.ts";
 import type { Chart, DashboardTarget, MetricResult } from "../../api/types.ts";
-import { clock, shortDate } from "../../lib/format.ts";
+import { clock, clockSeconds, shortDate } from "../../lib/format.ts";
 import { BarChart, TimeSeries } from "../../ui/charts.tsx";
 import { Meter } from "../../ui/Meter.tsx";
 import { Bone, ErrorLine } from "../../ui/page.tsx";
 import { PartOff, isOff } from "../../ui/PartOff.tsx";
 import { SortTable, type Column } from "../../ui/SortTable.tsx";
-import { alignSeries, formatValue, lastValue, seriesName } from "./metrics.ts";
+import { alignSeries, formatValue, lastValue, latestIn, seriesName } from "./metrics.ts";
 
 const COLORS = ["var(--series-2)", "var(--series-3)", "var(--series-4)", "var(--series-5)", "var(--series-6)", "var(--series-1)"];
 const MAX_LINES = 6;
@@ -20,6 +20,8 @@ export interface Window {
   start: number;
   end: number;
   step: number;
+  /** The window is a run, read as a whole: a latest value is each series' last one in it. */
+  whole?: boolean;
 }
 
 function ChartHead({ title, aside }: { title: string; aside?: ReactNode }) {
@@ -45,10 +47,10 @@ function Body({ chart, data, win }: { chart: Chart; data: MetricResult; win: Win
       win.step,
     );
     // The busiest lines first; past six the chart says how many it left out.
-    const ranked = named.map((n, i) => ({ ...n, values: values[i], peak: Math.max(0, ...values[i]) })).sort((a, b) => b.peak - a.peak);
+    const ranked = named.map((n, i) => ({ ...n, values: values[i], peak: Math.max(0, ...values[i].map((v) => v ?? 0)) })).sort((a, b) => b.peak - a.peak);
     const shown = ranked.slice(0, MAX_LINES);
     const hidden = ranked.length - shown.length;
-    const long = win.end - win.start > 2 * 86_400;
+    const span = win.end - win.start;
     return (
       <TimeSeries
         title={chart.title}
@@ -58,8 +60,9 @@ function Body({ chart, data, win }: { chart: Chart; data: MetricResult; win: Win
         step={win.step}
         format={fmt}
         formatTime={(ms) => {
+          // Days across days, seconds across a few minutes: a short run's points are seconds apart.
           const iso = new Date(ms).toISOString();
-          return long ? shortDate(iso) : clock(iso);
+          return span > 2 * 86_400 ? shortDate(iso) : span <= 600 ? clockSeconds(iso) : clock(iso);
         }}
         height={200}
         empty="No data in this range."
@@ -73,7 +76,7 @@ function Body({ chart, data, win }: { chart: Chart; data: MetricResult; win: Win
       <>
         <ChartHead title={chart.title} />
         <div className={kind === "stat" ? "chart-empty is-short" : "chart-empty is-chart"}>
-          No data right now.
+          No data in this range.
         </div>
       </>
     );
@@ -136,7 +139,7 @@ function Body({ chart, data, win }: { chart: Chart; data: MetricResult; win: Win
         bars={named.slice(0, 24).map((n, i) => ({ key: n.key, label: n.name, value: lastValue(n.s), color: COLORS[i % COLORS.length] }))}
         format={fmt}
         height={180}
-        empty="No data right now."
+        empty="No data in this range."
       />
     );
   }
@@ -196,19 +199,35 @@ function useKeptQuery<T>(load: ((signal: AbortSignal) => Promise<T>) | null, dep
   return { data, error };
 }
 
+/**
+ * The latest values in the window, asked at its end: now when the window reaches the present,
+ * else the moment it closed. A workload's series end with it, so work that is over has no value
+ * "now": see `latestIn` for what is read instead.
+ */
+function latest(query: string, target: DashboardTarget, win: Window, signal: AbortSignal): Promise<MetricResult> {
+  const open = win.end * 1000 >= Date.now() - win.step * 1000;
+  const iso = new Date(win.end * 1000).toISOString();
+  const at = open ? {} : { start: iso, end: iso, step: win.step };
+  return latestIn(
+    (q) => queryMetrics({ query: q, ...at }, target, { signal }),
+    query,
+    win.end - win.start,
+    !!win.whole,
+    (e) => e instanceof ApiError && e.code === "invalid_request",
+  );
+}
+
 /** A chart's card body: it asks for its data and draws it, with its own loading and error states. */
 export function ChartView({ chart, target, win, tick }: { chart: Chart; target?: DashboardTarget; win: Window; tick: number }) {
-  const instant = (chart.kind ?? "timeseries") !== "timeseries";
+  const line = (chart.kind ?? "timeseries") === "timeseries";
   const result = useKeptQuery(
     chart.query.trim()
       ? (signal) =>
-          queryMetrics(
-            instant ? { query: chart.query } : { query: chart.query, start: new Date(win.start * 1000).toISOString(), end: new Date(win.end * 1000).toISOString(), step: win.step },
-            target ?? {},
-            { signal },
-          )
+          line
+            ? queryMetrics({ query: chart.query, start: new Date(win.start * 1000).toISOString(), end: new Date(win.end * 1000).toISOString(), step: win.step }, target ?? {}, { signal })
+            : latest(chart.query, target ?? {}, win, signal)
       : null,
-    [chart.query, chart.kind, instant ? 0 : win.start, win.end, win.step, target?.job, target?.service, target?.pipeline, tick],
+    [chart.query, chart.kind, win.start, win.end, win.step, win.whole, target?.job, target?.service, target?.pipeline, tick],
   );
   if (result.error) {
     return (

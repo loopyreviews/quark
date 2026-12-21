@@ -80,6 +80,19 @@ each pod:
 quark metrics query 'rate(pod_cpu_usage_seconds_total[5m]) * on(pod) group_left(quark_name) quark_pod_info{quark_pipeline="$pipeline"}' --pipeline nightly --since 2h
 ```
 
+## Work that is over
+
+A workload's series end with it. Its last pushed values are read once more as it ends, and
+then there is nothing left to read, so an instant query about a finished job is empty. Ask over
+a range, or for the last value in one:
+
+```sh
+quark metrics query 'train_loss{quark_id="$job"}' --job train --since 2h
+quark metrics query 'last_over_time(eval_accuracy{quark_pipeline="$pipeline"}[2h])' --pipeline nightly
+```
+
+Pushed values are read every 15 seconds, so a job that runs for less leaves one reading.
+
 ## Dashboards
 
 A dashboard is a list of charts about a target: a job, a service or a pipeline. In a chart's
@@ -107,6 +120,18 @@ Chart kinds are `timeseries` (the default), `stat`, `gauge`, `bar` and `table`; 
 columns out of 24. In a pipeline the dashboard goes in the manifest and names its job by name
 ([pipelines](pipelines.md)). To change one, `quark dashboard get train -o yaml > train.yaml`,
 edit it, and `quark dashboard update train -f train.yaml`.
+
+The page of a job's or a pipeline's dashboard opens on that work's own run: **Run**, beside the
+ranges from 1h to 30d, is from its first start to its last end, and the page refreshes by
+itself while the work runs. A `stat`, `gauge`, `bar` or `table` shows the latest values in the
+range on screen. On Run that is the last value of every series in the run, so a stage that is
+over keeps its final numbers beside the ones still running. On a range that ends now it is
+what reports now, or what last reported in the range when nothing does. A line is drawn where
+its series has readings and left open where it has none.
+
+A dashboard that a pipeline's manifest made follows its stage. When the stage is run again (a
+retry, or start on a control page), the dashboard's job is the new one. A dashboard made by
+hand for a job stays on that job.
 
 ## Read next
 

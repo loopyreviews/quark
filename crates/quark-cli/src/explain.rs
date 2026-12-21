@@ -509,6 +509,10 @@ $service (the id) and $pipeline:
   quark metrics query 'train_loss{quark_name=\"train\"}' --since 1h
   quark metrics query 'rate(pod_cpu_usage_seconds_total{quark_id=\"$job\"}[5m])' --job train
 
+A workload's series end with it: its last pushed values are read once more as it ends. An
+instant query about a finished job is therefore empty; ask over a range (--since 2h) or for
+last_over_time(train_loss{quark_id=\"$job\"}[2h]). Pushed values are read every 15 seconds.
+
 A dashboard is a name, a title, a target and charts. The target is {job, service, pipeline}
 (ids, or names in a manifest); $job, $service and $pipeline in queries become the target's
 id or pipeline name. A chart is title, query, kind (timeseries, the default, stat, gauge,
@@ -522,7 +526,13 @@ bar or table), unit (a Grafana unit: short, percentunit, bytes, s, reqps), legen
   quark dashboard url train                            # the link to send
   quark dashboard get train -o yaml > train.yaml       # edit, then dashboard update -f
 
-In a manifest, dashboards: [{name, title, target, charts}] (quark explain manifest).
+In a manifest, dashboards: [{name, title, target, charts}] (quark explain manifest). One made
+that way follows its stage: when the stage is run again, its job is the new one.
+
+The page of a job's or a pipeline's dashboard opens on that work's own run and refreshes while
+it runs. stat, gauge, bar and table show the latest values in the range on screen: on the run,
+the last value of every series in it, so work that is over keeps its final numbers; on a range
+that ends now, what reports now, or what last reported in it when nothing does.
 ";
 
 const WORKFLOWS: &str = "\

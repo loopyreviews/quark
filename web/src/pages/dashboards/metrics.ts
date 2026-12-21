@@ -2,7 +2,7 @@
 // the built-in dashboards use), series named by a legend template, a range query's points laid on
 // an even grid, and the time window for a range preset. No React here, so it is tested on its own.
 
-import type { MetricSeries } from "../../api/types.ts";
+import { isTerminal, type Job, type MetricSeries } from "../../api/types.ts";
 
 export interface UnitInfo {
   value: string;
@@ -113,13 +113,14 @@ export function seriesName(labels: Record<string, string>, legend?: string): str
 }
 
 /**
- * Lays a range answer on an even grid from `start` to `end` every `step` seconds. A missing point
- * (Prometheus leaves out steps with no sample) is drawn as 0.
+ * Lays a range answer on an even grid from `start` to `end` every `step` seconds. A step with no
+ * point (Prometheus leaves them out) stays empty, so a series that began late or ended early is
+ * drawn where it was and nowhere else.
  */
-export function alignSeries(series: MetricSeries[], start: number, end: number, step: number): number[][] {
+export function alignSeries(series: MetricSeries[], start: number, end: number, step: number): (number | null)[][] {
   const n = Math.max(1, Math.floor((end - start) / step) + 1);
   return series.map((s) => {
-    const out = new Array<number>(n).fill(0);
+    const out = new Array<number | null>(n).fill(null);
     for (const [t, v] of s.points) {
       const i = Math.round((t - start) / step);
       if (i >= 0 && i < n && Number.isFinite(v)) {
@@ -135,7 +136,65 @@ export function lastValue(s: MetricSeries): number {
   return s.points.length ? s.points[s.points.length - 1][1] : NaN;
 }
 
+/**
+ * PromQL for the last value each series of `query` had in the `span` seconds before the time it is
+ * asked at. A workload's series end with it, so "the latest" of work that is over is this, not an
+ * instant query. A bare selector is read straight from its samples; anything else is evaluated
+ * along the span, closely enough to catch a job that reported only as it ended.
+ */
+export function lastKnownQuery(query: string, span: number): string {
+  const q = query.trim();
+  const s = Math.max(15, Math.ceil(span));
+  if (/^(?:[a-zA-Z_:][a-zA-Z0-9_:]*(?:\{[^{}]*\})?|\{[^{}]*\})$/.test(q)) {
+    return `last_over_time(${q}[${s}s])`;
+  }
+  return `last_over_time((${q})[${s}s:${Math.max(15, Math.ceil(s / 2880))}s])`;
+}
+
+/**
+ * The latest value of each series of `query` in a window `span` seconds long. `ask` puts a query
+ * to the server at the window's end. A run is read as a `whole`: every series' last value in it,
+ * so a stage that is over keeps its numbers beside the ones still running. Any other window is
+ * about its end: what reports then, and only when nothing does, what last reported in it.
+ * `unreadable` tells the error of a query that is not a set of series (a bare number), which has
+ * no history to read back.
+ */
+export async function latestIn<T extends { series: unknown[] }>(
+  ask: (query: string) => Promise<T>,
+  query: string,
+  span: number,
+  whole: boolean,
+  unreadable: (e: unknown) => boolean,
+): Promise<T> {
+  const known = lastKnownQuery(query, span);
+  if (whole) {
+    try {
+      return await ask(known);
+    } catch (e) {
+      if (!unreadable(e)) {
+        throw e;
+      }
+      return ask(query);
+    }
+  }
+  const now = await ask(query);
+  if (now.series.length) {
+    return now;
+  }
+  try {
+    return await ask(known);
+  } catch (e) {
+    if (!unreadable(e)) {
+      throw e;
+    }
+    return now;
+  }
+}
+
 export type RangePreset = "1h" | "6h" | "24h" | "7d" | "30d";
+
+/** A range a page can show: a preset ending now, or the run of the dashboard's target. */
+export type RangeChoice = RangePreset | "run";
 
 export const RANGE_PRESETS: { value: RangePreset; label: string; seconds: number }[] = [
   { value: "1h", label: "1h", seconds: 3600 },
@@ -154,6 +213,44 @@ export function rangeWindow(preset: RangePreset, now: number): { start: number; 
   const step = Math.max(15, Math.round(span / 240));
   const end = Math.ceil(now / 1000 / step) * step;
   return { start: end - span, end, step };
+}
+
+/** When a target ran, in seconds since the epoch. `end` is null while it still runs. */
+export interface Run {
+  start: number;
+  end: number | null;
+}
+
+type Lifecycle = Pick<Job, "state" | "started_at" | "finished_at">;
+
+/**
+ * The run of some jobs taken together (one job, or the stages of a pipeline): from the first start
+ * to the last end. Null until one has started; open-ended until every one is over.
+ */
+export function runOf(jobs: Lifecycle[]): Run | null {
+  const starts = jobs.flatMap((j) => (j.started_at ? [Date.parse(j.started_at) / 1000] : []));
+  if (!starts.length) {
+    return null;
+  }
+  const start = Math.min(...starts);
+  if (jobs.some((j) => !isTerminal(j.state))) {
+    return { start, end: null };
+  }
+  const ends = jobs.flatMap((j) => (j.finished_at ? [Date.parse(j.finished_at) / 1000] : []));
+  return { start, end: Math.max(start, ...ends) };
+}
+
+/**
+ * The window that holds a run: about 200 points across it on the same kind of grid as a preset,
+ * with a step to spare before it and, once it is over, two after: a workload's last readings are
+ * taken as it ends.
+ */
+export function runWindow(run: Run, now: number): { start: number; end: number; step: number } {
+  const until = run.end ?? Math.max(run.start, now / 1000);
+  const step = Math.max(15, Math.round((until - run.start) / 200));
+  const start = Math.floor(run.start / step) * step - step;
+  const end = Math.ceil(until / step) * step + (run.end == null ? 0 : 2 * step);
+  return { start, end, step };
 }
 
 /** How much room a chart takes out of 24 columns: the asked width, else half. */

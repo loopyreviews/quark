@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { alignSeries, chartSpan, formatValue, lastValue, rangeWindow, seriesName } from "./metrics.ts";
+import { alignSeries, chartSpan, formatValue, lastKnownQuery, lastValue, latestIn, rangeWindow, runOf, runWindow, seriesName } from "./metrics.ts";
 
 describe("formatValue", () => {
   it("writes each unit", () => {
@@ -43,9 +43,11 @@ describe("seriesName", () => {
 });
 
 describe("alignSeries", () => {
-  it("lays points on the grid and fills gaps with zero", () => {
+  it("lays points on the grid and leaves the steps without one empty", () => {
     const s = [{ labels: {}, points: [[100, 1], [130, 3], [999, 9]] as [number, number][] }];
-    expect(alignSeries(s, 100, 130, 10)).toEqual([[1, 0, 0, 3]]);
+    expect(alignSeries(s, 100, 130, 10)).toEqual([[1, null, null, 3]]);
+    // A zero that was measured is a reading, not a gap.
+    expect(alignSeries([{ labels: {}, points: [[110, 0]] }], 100, 120, 10)).toEqual([[null, 0, null]]);
   });
 
   it("takes the last point", () => {
@@ -67,5 +69,116 @@ describe("rangeWindow", () => {
     expect(chartSpan()).toBe(12);
     expect(chartSpan(24)).toBe(24);
     expect(chartSpan(40)).toBe(12);
+  });
+});
+
+describe("lastKnownQuery", () => {
+  it("reads a bare selector straight from its samples", () => {
+    expect(lastKnownQuery('eval_accuracy{quark_pipeline="$pipeline"}', 3600)).toBe('last_over_time(eval_accuracy{quark_pipeline="$pipeline"}[3600s])');
+    expect(lastKnownQuery(" train_step ", 90.2)).toBe("last_over_time(train_step[91s])");
+    expect(lastKnownQuery('{quark_id="$job"}', 5)).toBe('last_over_time({quark_id="$job"}[15s])');
+  });
+
+  it("evaluates anything else along the span", () => {
+    expect(lastKnownQuery('rate(pod_cpu_usage_seconds_total{quark_id="$job"}[5m])', 600)).toBe('last_over_time((rate(pod_cpu_usage_seconds_total{quark_id="$job"}[5m]))[600s:15s])');
+    // Coarser across a long range, so a month is still a few thousand evaluations.
+    expect(lastKnownQuery("sum(up)", 30 * 86_400)).toBe("last_over_time((sum(up))[2592000s:900s])");
+    // A selector with a modifier, or a brace inside a value, is not taken for a bare one.
+    expect(lastKnownQuery("up offset 5m", 60)).toBe("last_over_time((up offset 5m)[60s:15s])");
+    expect(lastKnownQuery('up{a="}"}', 60)).toBe('last_over_time((up{a="}"})[60s:15s])');
+  });
+});
+
+describe("latestIn", () => {
+  const KNOWN = "last_over_time(train_step[600s])";
+  // A server that answers each query with the series it is given, or refuses it.
+  const server = (answers: Record<string, string[] | Error>) => {
+    const asked: string[] = [];
+    const ask = async (query: string) => {
+      asked.push(query);
+      const a = answers[query];
+      if (a instanceof Error) {
+        throw a;
+      }
+      return { series: a ?? [] };
+    };
+    return { asked, ask };
+  };
+  const refused = new Error("not a set of series");
+  const unreadable = (e: unknown) => e === refused;
+
+  it("reads a run as a whole: every series' last value in it", async () => {
+    const s = server({ train_step: ["running"], [KNOWN]: ["over", "running"] });
+    expect(await latestIn(s.ask, "train_step", 600, true, unreadable)).toEqual({ series: ["over", "running"] });
+    expect(s.asked).toEqual([KNOWN]);
+  });
+
+  it("reads any other window at its end, and back into it only when nothing reports", async () => {
+    const live = server({ train_step: ["running"], [KNOWN]: ["over", "running"] });
+    expect(await latestIn(live.ask, "train_step", 600, false, unreadable)).toEqual({ series: ["running"] });
+    expect(live.asked).toEqual(["train_step"]);
+    const over = server({ [KNOWN]: ["over"] });
+    expect(await latestIn(over.ask, "train_step", 600, false, unreadable)).toEqual({ series: ["over"] });
+    expect(over.asked).toEqual(["train_step", KNOWN]);
+  });
+
+  it("asks a bare number as it is, having no history to read back", async () => {
+    const whole = server({ "1 + 1": ["2"], "last_over_time((1 + 1)[600s:15s])": refused });
+    expect(await latestIn(whole.ask, "1 + 1", 600, true, unreadable)).toEqual({ series: ["2"] });
+    const empty = server({ "time() < 0": [], "last_over_time((time() < 0)[600s:15s])": refused });
+    expect(await latestIn(empty.ask, "time() < 0", 600, false, unreadable)).toEqual({ series: [] });
+  });
+
+  it("passes on any other failure", async () => {
+    const down = new Error("metrics are off");
+    await expect(latestIn(server({ [KNOWN]: down }).ask, "train_step", 600, true, unreadable)).rejects.toBe(down);
+    await expect(latestIn(server({ train_step: [], [KNOWN]: down }).ask, "train_step", 600, false, unreadable)).rejects.toBe(down);
+    await expect(latestIn(server({ train_step: down }).ask, "train_step", 600, false, unreadable)).rejects.toBe(down);
+  });
+});
+
+describe("runOf", () => {
+  const at = (s: number) => new Date(s * 1000).toISOString();
+
+  it("is from the first start to the last end", () => {
+    expect(
+      runOf([
+        { state: "succeeded", started_at: at(100), finished_at: at(160) },
+        { state: "failed", started_at: at(170), finished_at: at(400) },
+        // Cancelled before it started: it ended, and never ran.
+        { state: "cancelled", finished_at: at(405) },
+      ]),
+    ).toEqual({ start: 100, end: 405 });
+  });
+
+  it("is open while anything has yet to finish, and nothing before a start", () => {
+    expect(runOf([{ state: "succeeded", started_at: at(100), finished_at: at(160) }, { state: "queued" }])).toEqual({ start: 100, end: null });
+    expect(runOf([{ state: "running", started_at: at(100) }])).toEqual({ start: 100, end: null });
+    expect(runOf([{ state: "queued" }, { state: "starting" }])).toBeNull();
+    expect(runOf([])).toBeNull();
+  });
+});
+
+describe("runWindow", () => {
+  it("holds a short run on the finest grid, with room for its last readings", () => {
+    // 39 seconds of training: every scrape is a point, and the window ends after the run does.
+    const w = runWindow({ start: 1_000_003, end: 1_000_042 }, 0);
+    expect(w).toEqual({ start: 999_975, end: 1_000_080, step: 15 });
+  });
+
+  it("keeps about two hundred points across a long one", () => {
+    const w = runWindow({ start: 0, end: 86_400 }, 0);
+    expect(w.step).toBe(432);
+    expect(w.start).toBe(-432);
+    expect(w.end).toBe(86_400 + 2 * 432);
+  });
+
+  it("ends now while the run is under way", () => {
+    const w = runWindow({ start: 1000, end: null }, 4_600_000);
+    expect(w.step).toBe(18);
+    expect(w.end).toBe(4608);
+    expect(w.start).toBe(972);
+    // A clock behind the server's start never turns the window inside out.
+    expect(runWindow({ start: 1000, end: null }, 0).end).toBeGreaterThan(runWindow({ start: 1000, end: null }, 0).start);
   });
 });

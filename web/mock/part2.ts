@@ -186,6 +186,7 @@ function seedWorld(world: World, s: Part2State) {
   });
   const resnet = world.jobs.find((j) => j.spec.name === "train-resnet" && j.owner === "ada")?.id ?? "j-000000";
   const evals = world.jobs.find((j) => j.spec.name === "eval-shards" && j.owner === "grace")?.id ?? "j-000001";
+  const smoke = world.jobs.find((j) => j.spec.name === "train-resnet-smoke" && j.owner === "ada")?.id ?? "j-000002";
   const ch = (title: string, query: string, unit: string, legend?: string, kind: Chart["kind"] = "timeseries", width?: number): Chart => ({ title, query, kind, unit, legend, width });
   s.dashboards = [
     dash(
@@ -257,6 +258,21 @@ function seedWorld(world: World, s: Part2State) {
       ],
       { service: "s-model-api" },
       30 * DAY,
+    ),
+    // A job that is over: its series ended with it, so its dashboard is read over its own run.
+    dash(
+      "ada",
+      "d-5sm0k3",
+      "resnet-smoke",
+      "ResNet smoke test",
+      [
+        ch("Loss", 'train_loss{quark_id="$job"}', "short", "loss", "timeseries", 16),
+        ch("Accuracy", 'train_accuracy_ratio{quark_id="$job"}', "percentunit", undefined, "stat", 8),
+        ch("Samples per second", 'sum(rate(train_samples_total{quark_id="$job"}[1m]))', "short", undefined, "stat", 8),
+        ch("Memory", 'pod_memory_working_set_bytes{job="nodes",quark_id="$job"}', "bytes", "{{pod}}", "timeseries", 16),
+      ],
+      { job: smoke },
+      420 * MIN,
     ),
     dash("grace", "d-8gr4c3", "evals", "Evals", [ch("Shards done", 'sum(evals_shards_done_total{quark_id="$job"})', "short", undefined, "stat", 12)], { job: evals }, 4 * DAY),
   ];
@@ -949,7 +965,7 @@ function dashboardRoutes(c: Part2Context): boolean {
     if (q.start && q.end && Date.parse(q.end) - Date.parse(q.start) > 365 * DAY) {
       c.fail("invalid_request", "Check the Prometheus request. A range is at most 365 days.");
     }
-    c.send(200, { series: metricSeries(expanded, q.start, q.end, q.step, u.username, u.role === "admin") });
+    c.send(200, { series: metricSeries(world, expanded, q.start, q.end, q.step, u.username, u.role === "admin") });
     return true;
   }
   return false;
@@ -1017,11 +1033,34 @@ function parseProblem(q: string): string | null {
   return null;
 }
 
+/**
+ * When the series a query names exist, in seconds: a job's from its start to its end (its series
+ * end with it, after one last reading), a pipeline's across its jobs. Null for anything else,
+ * which reports all the time.
+ */
+function lifeOf(world: World, q: string): { from: number; to: number } | null {
+  const id = /quark_id="(j-[^"]+)"/.exec(q)?.[1];
+  const pipeline = /quark_pipeline="([^"]+)"/.exec(q)?.[1];
+  const jobs = id ? world.jobs.filter((j) => j.id === id) : pipeline ? world.jobs.filter((j) => j.spec.pipeline === pipeline) : [];
+  if (!jobs.length) {
+    return null;
+  }
+  const starts = jobs.flatMap((j) => (j.started_at ? [Date.parse(j.started_at) / 1000] : []));
+  if (!starts.length) {
+    return { from: Infinity, to: -Infinity };
+  }
+  const over = jobs.every((j) => j.finished_at);
+  return { from: Math.min(...starts), to: over ? Math.max(...jobs.map((j) => Date.parse(j.finished_at ?? "") / 1000)) + 15 : Infinity };
+}
+
 /** Made-up series shaped by the query: grouped by worker or node, scaled by what it measures. */
-function metricSeries(q: string, start: string | undefined, end: string | undefined, step: number | undefined, owner: string, admin: boolean): MetricSeries[] {
+function metricSeries(world: World, q: string, start: string | undefined, end: string | undefined, step: number | undefined, owner: string, admin: boolean): MetricSeries[] {
   if (/nothing/.test(q)) {
     return [];
   }
+  const life = lifeOf(world, q);
+  // last_over_time(x[90s]) or last_over_time((x)[90s:15s]): the last reading in the span before.
+  const reach = Number(/^last_over_time\(.*\[(\d+)s(?::\d+s)?\]\)$/.exec(q)?.[1] ?? 0);
   let by = /by \(([^)]*)\)/.exec(q)?.[1]?.split(",")[0]?.trim();
   if (!by) {
     by = /quark_node|node_resources/.test(q)
@@ -1076,14 +1115,26 @@ function metricSeries(q: string, start: string | undefined, end: string | undefi
     const base = scale * (0.6 + ki * 0.12);
     const points: [number, number][] = [];
     for (let i = 0; i < n; i++) {
-      const t = startS + i * stepS;
-      const trend = /loss/.test(q) ? Math.exp(-i / Math.max(1, n / 3)) : /accuracy/.test(q) ? Math.min(1, 0.5 + i / (n * 1.6)) : 1;
+      const at = startS + i * stepS;
+      // A reading is the series' own while it lives, its last one within the reach after, else none.
+      let t = at;
+      let part = i / Math.max(1, n);
+      if (life) {
+        const last = Math.min(life.to, Date.now() / 1000);
+        if (at < life.from || (at > last && !(reach && at - reach <= last))) {
+          rnd();
+          continue;
+        }
+        t = Math.min(at, last);
+        part = (t - life.from) / Math.max(1, last - life.from);
+      }
+      const trend = /loss/.test(q) ? Math.exp(-3 * part) : /accuracy/.test(q) ? Math.min(1, 0.5 + part / 1.6) : 1;
       const wave = 1 + 0.18 * Math.sin(t / 1800 + ki) + 0.08 * (rnd() - 0.5);
       const v = Math.max(0, base * trend * wave);
-      points.push([t, /ratio|accuracy|code=~/.test(q) ? Math.min(0.999, v) : v]);
+      points.push([at, /ratio|accuracy|code=~/.test(q) ? Math.min(0.999, v) : v]);
     }
     return { labels, points };
-  });
+  }).filter((x) => x.points.length);
 }
 
 // ------------------------------------------------------------------------------------ Entry

@@ -366,6 +366,8 @@ up to 1 MiB and 32 labels per sample, with up to 5,000 live series per workload.
 and decoded label values are limited to 1,024 bytes each. Bad batches change nothing.
 Pushed samples expire after five minutes without a refresh or after a final scrape
 when the workload ends. They live in memory and must be pushed again after a restart.
+A workload's series therefore end with it: an instant query about a finished job is
+empty, and its last values are read with a range or `last_over_time(...)`.
 
 Node CPU and memory series carry `quark_owner`, `quark_kind` and `quark_id`, without
 name or pipeline. Use `job="nodes"` to select them. For Quark's ledger metrics use
