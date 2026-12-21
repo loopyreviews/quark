@@ -253,7 +253,7 @@ fn a_server_without_a_registry_is_not_worth_retrying() {
         dir.to_str().unwrap(),
     ]);
     assert!(fake.requests("GET", "/v2/").is_empty());
-    assert_eq!(r.code, exit::UNAVAILABLE, "{}", r.stderr);
+    assert_eq!(r.code, exit::NOT_CONFIGURED, "{}", r.stderr);
     let e = r.error();
     assert_eq!(e["code"], "not_configured");
     assert_eq!(e["retryable"], false);
