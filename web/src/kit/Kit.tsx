@@ -5,7 +5,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../api/client.ts";
 import { cu } from "../lib/format.ts";
-import { BrandIcon, Logo, Mark } from "../shell/Brand.tsx";
+import { Logo, Mark } from "../shell/Brand.tsx";
 import { useTitle } from "../shell/frame.tsx";
 import { BarChart, TimeSeries } from "../ui/charts.tsx";
 import { CodeBlock } from "../ui/CodeBlock.tsx";
@@ -125,7 +125,7 @@ function Buttons() {
   );
 }
 
-/** The brand in every form it takes: the logo follows the theme; the bare star only on night. */
+/** The brand: the lockup and the star, in the colour of the text around them on any ground. */
 function Brand() {
   return (
     <Block title="Brand">
@@ -133,21 +133,13 @@ function Brand() {
         <Logo height={24} />
         <Logo height={32} />
       </Line>
-      <Line label="Icon">
-        <BrandIcon size={16} />
-        <BrandIcon size={24} />
-        <BrandIcon size={32} />
-        <BrandIcon size={48} />
-      </Line>
-      <Line label="Star on night">
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 16, padding: "12px 16px", borderRadius: 10, background: "var(--night)" }}>
-          <Mark size={12} />
-          <Mark size={16} />
-          <Mark size={20} />
-          <Mark size={24} />
-          <Mark size={32} />
-          <Mark size={48} />
-        </span>
+      <Line label="Star">
+        <Mark size={12} />
+        <Mark size={16} />
+        <Mark size={20} />
+        <Mark size={24} />
+        <Mark size={32} />
+        <Mark size={48} />
       </Line>
     </Block>
   );

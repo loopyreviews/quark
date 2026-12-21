@@ -41,11 +41,11 @@ production.
 | `scripts/` | Icon generation and the screenshot tour. |
 
 The artwork comes from [`brand/`](../brand) at the repository root and is not copied here;
-`src/shell/Brand.tsx` inlines it, following `brand/README.md`. The star is always white: `Logo`
-is the white lockup on the dark theme's night ground and, on a light ground, the icon (the star
-on its night tile) with the wordmark in ink. `Mark` is the bare star for night surfaces, at any
-size, using the small cut below 24 px. The favicon, touch icon and link-preview image are served
-from `brand/` in development and copied into `dist/brand/` by the build.
+`src/shell/Brand.tsx` inlines it, following `brand/README.md`. `Logo` is the lockup and `Mark` the
+star (the small cut below 24 px); both fill with `currentColor`, so they are ink on a light ground
+and near-white on night, the same artwork in both themes. The night tile is the app icon only:
+the favicon and touch icon. Those, and the link-preview image, are served from `brand/` in
+development and copied into `dist/brand/` by the build.
 
 ## Conventions
 
