@@ -245,7 +245,8 @@ pub(super) async fn datasource(State(s): State<AppState>, req: Request) -> ApiRe
     let path = req
         .uri()
         .path()
-        .trim_start_matches("/internal/prom")
+        .strip_prefix("/internal/prom")
+        .ok_or_else(|| ApiError::forbidden("Use the internal Prometheus read API."))?
         .to_owned();
     params.extend(url::form_urlencoded::parse(&body(req).await?).into_owned());
     let r = runtime(&s)?;

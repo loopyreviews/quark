@@ -124,6 +124,8 @@ pub(super) async fn proxy(State(s): State<AppState>, req: Request) -> ApiResult<
         )
         .await
         .map_err(|e| {
+            r.grafana_ready.store(false, Ordering::Release);
+            r.wake.notify_one();
             tracing::warn!(%e,"Grafana request failed");
             ApiError::unavailable("Grafana did not respond.")
                 .hint("Check the sidecar and QUARK_GRAFANA_URL.")

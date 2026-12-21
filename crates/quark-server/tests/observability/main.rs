@@ -396,6 +396,26 @@ async fn both_proxy_boundaries() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     let path = "/grafana/check";
+    let token = value(
+        a.post("/api/v1/tokens")
+            .json(&json!({"name":"read","scopes":["read"]})),
+    )
+    .await;
+    let token = token["secret"].as_str().unwrap();
+    status(t.api.get(path).bearer_auth(token), 403).await;
+    status(t.api.post(LIST).bearer_auth(token).json(&dashboard()), 403).await;
+    // A read-only token of an admin cannot opt out of tenant confinement.
+    let response = value(
+        t.api
+            .post(QUERY)
+            .bearer_auth(token)
+            .json(&json!({"query":"x"})),
+    )
+    .await;
+    assert_eq!(
+        response["series"][0]["labels"]["expr"],
+        r#"x{quark_owner="ada"}"#
+    );
     status(u.get(path).header("Origin", "https://example.com"), 403).await;
     for upgrade in [false, true] {
         let mut req = u
@@ -422,6 +442,18 @@ async fn both_proxy_boundaries() {
     let key = hex::encode(t.state.keys.subkey("grafana datasource"));
     let request = |path: &str| t.api.get(path).header("x-quark-datasource", &key);
     status(request(callback), 403).await;
+    status(
+        request(callback)
+            .header("x-grafana-user", "ada")
+            .header("x-grafana-user", "grace"),
+        403,
+    )
+    .await;
+    status(
+        request("/internal/prom/api/v1/query?query=x&query=y").header("x-grafana-user", "grace"),
+        400,
+    )
+    .await;
     status(
         request("/internal/prom/api/v1/targets").header("x-grafana-user", "ada"),
         403,
