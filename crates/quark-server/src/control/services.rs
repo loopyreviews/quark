@@ -415,7 +415,7 @@ async fn create_pods(
         state,
         &owner,
         &svc.id,
-        Some(&svc.image),
+        Some((&svc.spec.image, &svc.image)),
         &svc.spec.secrets,
         &svc.spec.volumes,
     )

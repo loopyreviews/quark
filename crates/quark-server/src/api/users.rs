@@ -488,6 +488,7 @@ async fn remove(
     Query(q): Query<DeleteQuery>,
 ) -> ApiResult<StatusCode> {
     let actor = auth.actor();
+    let registry = crate::images::lock_owner(&state, &username, q.force).await?;
     let mut tx = state.store.begin().await?;
     let target = tx
         .user_by_username(&username)
@@ -528,8 +529,14 @@ async fn remove(
         let again = state.store.begin().await?;
         tx = keep_an_admin(&state, again, &target, &actor, "user.delete", "delete").await?;
     }
+    if let Some(locked) = &registry {
+        locked.remove(&target.username).await?;
+    }
     tx.delete_user(&target.id).await?;
     tx.commit().await?;
+    if let Some(locked) = registry {
+        locked.removed(&state, &actor, &target.username).await;
+    }
     state
         .audit(
             &actor,

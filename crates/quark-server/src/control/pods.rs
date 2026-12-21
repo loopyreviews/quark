@@ -29,6 +29,7 @@ impl Observed {
 /// before its pod is created, so a pod listed here without a row really has none.
 pub async fn observe(state: &AppState) -> Result<Observed, ClusterError> {
     let pods = state.cluster.list_pods(None).await?;
+    crate::observability::observe_pods(state, &pods);
     Ok(Observed {
         pods: pods.into_iter().map(|p| (p.name.clone(), p)).collect(),
     })

@@ -77,6 +77,28 @@ pub trait ImageResolver: Send + Sync {
         owner: &UserRow,
         image: &str,
     ) -> Result<ResolvedImage, ApiError>;
+
+    /// Resolve at submission against the nodes eligible for this workload.
+    async fn resolve_for(
+        &self,
+        state: &AppState,
+        owner: &UserRow,
+        image: &str,
+        _architectures: &[String],
+    ) -> Result<ResolvedImage, ApiError> {
+        self.resolve(state, owner, image).await
+    }
+
+    /// Recover a credential for a persisted reference without moving its pin.
+    async fn pull(
+        &self,
+        state: &AppState,
+        owner: &UserRow,
+        _written: &str,
+        pinned: &str,
+    ) -> Result<Option<PullCredential>, ApiError> {
+        Ok(self.resolve(state, owner, pinned).await?.pull)
+    }
 }
 
 /// The resolver until the registry is connected: anything with a registry host, and Docker Hub

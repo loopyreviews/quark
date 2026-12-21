@@ -190,6 +190,15 @@ impl Registry {
         name(repo)?;
         let actor = if !read || kind == "session" {
             let actor = identity.as_ref().ok_or_else(challenge)?;
+            if method == Method::DELETE && kind != "session" {
+                if !actor.delete {
+                    return Err(denied("Deleting published content requires write access."));
+                }
+            } else if !actor.push {
+                return Err(denied(
+                    "This credential can only pull images. Ask an administrator for push access.",
+                ));
+            }
             if !actor.admin && actor.username != owner(repo) {
                 return Err(denied(
                     "Only the owner or an administrator can modify this repository.",
@@ -200,7 +209,7 @@ impl Registry {
             ""
         };
         let reference = tail.as_ref();
-        match (kind, reference, method) {
+        let response = match (kind, reference, method.clone()) {
             ("tags", "list", Method::GET | Method::HEAD) => self.list(Some(repo), &params).await,
             ("blobs", "uploads", Method::POST) => {
                 self.start(repo, actor, headers, &params, body).await
@@ -257,7 +266,17 @@ impl Registry {
                 self.referrers(repo, d, &params).await
             }
             _ => Err(unsupported()),
+        }?;
+        // Audit published content, not every chunk of a resumable upload.
+        if !read
+            && (kind == "manifests"
+                || response.status() == Status::CREATED
+                || (kind == "blobs" && method == Method::DELETE))
+            && let Some(actor) = identity
+        {
+            self.0.auth.changed(&actor, repo, path, &method).await;
         }
+        Ok(response)
     }
 
     async fn list(&self, repo: Option<&str>, params: &Params) -> Result<Response> {

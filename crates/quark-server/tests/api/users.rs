@@ -302,7 +302,13 @@ async fn the_last_admin_stays() {
     );
     let mut statuses = [a.status, b.status];
     statuses.sort();
-    assert_eq!(statuses, [200, 409], "exactly one demotion wins");
+    // The loser is refused one of two ways, depending on which request the server reads first:
+    // theirs would leave no admin (409), or the winner already took their admin role, so they
+    // may no longer change anyone (403).
+    assert!(
+        statuses == [200, 409] || statuses == [200, 403],
+        "exactly one demotion wins: {statuses:?}"
+    );
     let admins: Vec<_> = s
         .get("/api/v1/directory")
         .session(&ada)

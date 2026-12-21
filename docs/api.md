@@ -223,13 +223,41 @@ what it did not use when it ends. Weeks start Monday 00:00 UTC; months are calen
 
 ## Images
 
-Quark's registry speaks the OCI distribution protocol at `/v2/` on the main address. Repositories
-are `<username>/<name>`. `docker login <push_host>` takes a username and an API token with the
-`registry` scope as the password. Members push to their own namespace and pull anything; admins
-push anywhere.
+Quark serves the OCI distribution protocol at `/v2/` on the main listener. `GET /info`
+reports `features.registry` when the module is mounted. For signed-in callers,
+`registry.architectures` lists the distinct architectures of ready container nodes in
+their allowed pools. The list is omitted when unknown. This lets a registry-only token
+check an image before uploading without access to node records.
 
-In a spec, `image: ada/train:1` means that repository in Quark's registry. An image with a
-registry host in it (`ghcr.io/...`, `docker.io/library/python:3.12`) is pulled from there.
+Use `docker login <push_host>` with a username and a live API token carrying the
+`registry` scope as the password, or send the token as a bearer. CLI device sign-in
+includes this scope by default. Everyone can pull. Members with `push_images` can
+push under their username and admins can push anywhere. Viewers and the derived
+node credential can only pull. Published content deletion over OCI also requires
+`write`. The owner's `registry_quota` counts each distinct blob once across their
+repositories, even when an admin pushes it.
+
+In a job or service, `ada/train:1` resolves locally. A missing tag defaults to
+`latest`. Quark keeps the input in `spec.image` and stores the immutable
+`<pull_host>/ada/train@sha256:...` in `image`. Retries within the job, new replicas
+and service restarts use that digest. To pick up a moved tag, include `image` again
+in a service patch. A new submission resolves afresh. Local images must support an
+eligible node architecture when known. Images with explicit registry hosts pass
+through without inspection or credentials. To pull from Docker Hub, write
+`docker.io/pytorch/pytorch:2.4`.
+
+Readers can browse all repositories. Changes require ownership and write access or
+administrative access. `ImageTag.in_use` counts unfinished jobs and live services
+matching the tag or its current digest, once per workload. Both the submitted tag and
+the pinned digest stay protected if a tag moves. Deleting a user with `force=true`
+removes their repositories and pending uploads after stopping their work. If another
+user's work still needs an image, deletion returns `conflict`.
+
+Retention and collection run at 03:00 UTC, after deletion and on an admin's request.
+Deleting a tag does not immediately reclaim space. Untagged manifests observe the
+repository's `untagged_after` and at least one hour of grace. Inactive upload sessions
+expire after 24 hours. `GET /registry` includes the data volume's `free_bytes` and
+the last completed collection report when available.
 
 | Route | Auth | Body | Returns |
 |---|---|---|---|
@@ -266,6 +294,23 @@ A volume is created the first time a spec mounts a name that does not exist yet,
 | `DELETE /dashboards/{dashboard}` | write | | 204 |
 | `POST /metrics/query` | read | `MetricQuery` | `MetricResult` |
 
+Use a dashboard id or name, a job or service id, `pipeline:<name>`, `my-work` or
+`platform` (admins only). Built-ins are read-only. A stored dashboard belongs to its
+creator. Dashboard writes also require the effective `manage_dashboards` policy.
+Manifest dashboards are removed with their pipeline even if their target changes.
+A target can refer to a job or service by id or by the owner's name for it, or to a
+pipeline by name. A name from the same apply takes precedence. Job and service targets
+are stored as ids, so a later job with the same name does not move a chart.
+
+For a chart with `target: {job: train}`, use `loss{quark_id="$job"}`. Service charts
+use `quark_id="$service"` and pipelines use `quark_pipeline="$pipeline"`. Direct queries
+can supply the same target fields as query parameters, for example
+`POST /api/v1/metrics/query?job=train` with `{"query":"loss{quark_id=\"$job\"}"}`.
+Omit times for an instant query. For a range, give both `start` and `end` at most
+365 days apart. The optional `step` defaults to 30 seconds and must be between one
+second and one year. Return at most 11,000 steps including the first point per series
+and 16 MiB of data per query.
+
 Every series scraped from or pushed by a workload carries `quark_owner`, `quark_kind`, `quark_id`,
 `quark_name` and, when set, `quark_pipeline`. A member's queries are confined to their own series:
 the server adds `quark_owner="<them>"` to every selector. Admins query everything.
@@ -273,10 +318,27 @@ the server adds `quark_owner="<them>"` to every selector. Admins query everythin
 A workload exposes metrics by setting `metrics.port` in its spec (Quark scrapes
 `http://<pod>:<port><path>`), or pushes them: `POST $QUARK_METRICS_URL` with
 `Authorization: Bearer $QUARK_METRICS_TOKEN` and a body in the Prometheus text format. Both
-variables are set in every workload.
+variables are set in every workload. A successful push returns 204. Each push accepts
+up to 1 MiB and 32 labels per sample, with up to 5,000 live series per workload. Names
+and decoded label values are limited to 1,024 bytes each. Bad batches change nothing.
+Pushed samples expire after five minutes without a refresh or after a final scrape
+when the workload ends. They live in memory and must be pushed again after a restart.
+
+Node CPU and memory series carry `quark_owner`, `quark_kind` and `quark_id`, without
+name or pipeline. Use `job="nodes"` to select them. For Quark's ledger metrics use
+`job="quark"` and the following series.
+
+| Series | Labels and meaning |
+|---|---|
+| `quark_cu_consumed_total` | Lifetime counter per `quark_owner`, incremented when each ledger interval closes. |
+| `quark_cu_used`, `quark_cu_limit` | Usage including open intervals and configured limits per `quark_owner` and `window` (`week` or `month`). Unlimited windows omit the limit. |
+| `quark_owner_cu_rate`, `quark_node_cu_rate` | Admitted units per hour by `quark_owner` or `node`. |
+| `quark_workload_cu_used` | Gauge for each running workload across all attempts and replicas. Carries the workload labels above. For example, `quark_workload_cu_used{job="quark",quark_id="$job"}`. |
 
 Grafana is served under `/grafana/` behind Quark's sign-in. `Dashboard.embed_path` is the path to
-load in a frame.
+load in a same-origin frame. It is empty when Grafana is disabled. Dashboard definitions
+are available with either sidecar configured. Grafana synchronization is asynchronous.
+Only Quark sessions can open Grafana. Members have Viewer access to their own folder.
 
 ## Integrations and controls
 
@@ -313,6 +375,7 @@ stop or restart chosen jobs and services and show their state and logs. It is al
 | `GET /metrics` | metrics token | Quark's own metrics: queue depth, running workloads, compute units per user and node |
 | `GET /internal/prometheus/sd` | metrics token | Scrape targets, in Prometheus `http_sd` format |
 | `POST /internal/metrics/push` | a workload's metrics token | Pushed metrics, labelled by the token's workload |
+| `GET /internal/metrics/pushed` | metrics token | The last pushed values for Prometheus with `honor_labels` |
 | `/internal/prom/*` | Grafana's datasource secret | The Prometheus query API, confined to the Grafana user's own series |
 | `/grafana/*` | session | Grafana, embedded |
 | `/v2/*` | registry | The OCI registry |

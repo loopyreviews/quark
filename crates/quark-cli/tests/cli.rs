@@ -1774,6 +1774,20 @@ fn version_and_completion_work_offline() {
 }
 
 #[test]
+fn doctor_skips_registry_advice_when_the_server_has_none() {
+    let fake = Fake::start();
+    let mut server = info();
+    server["features"]["registry"] = json!(false);
+    fake.on("GET", "/healthz", vec![Reply::text(200, "ok")]);
+    fake.ok("GET", "/info", server);
+    fake.ok("GET", "/auth/me", me("ada", &["read", "write"]));
+    let result = Quark::new(&fake).run(&["doctor"]);
+    assert_eq!(result.code, 0, "{}", result.stderr);
+    assert!(!result.stdout.contains("registry login"));
+    assert!(!result.stdout.contains("no registry scope"));
+}
+
+#[test]
 fn doctor_reports_each_check() {
     let fake = Fake::start();
     fake.on("GET", "/healthz", vec![Reply::text(200, "ok")]);

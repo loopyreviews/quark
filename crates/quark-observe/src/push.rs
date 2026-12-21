@@ -79,6 +79,7 @@ type Series = BTreeMap<String, (f64, Instant)>;
 #[derive(Default)]
 pub struct PushStore {
     limits: Limits,
+    finishing: BTreeSet<String>,
     live: BTreeMap<String, Series>,
 }
 
@@ -285,8 +286,20 @@ impl PushStore {
         Ok(accepted)
     }
 
+    /// Preserve an ending workload for one final scrape, subject to the usual TTL.
+    pub fn finish(&mut self, id: &str, now: Instant) {
+        self.expire(now);
+        if let Some(series) = self.live.get_mut(id) {
+            for (_, time) in series.values_mut() {
+                *time = now;
+            }
+            self.finishing.insert(id.to_owned());
+        }
+    }
+
     /// Remove all samples when the workload ends. Safe to repeat.
     pub fn end(&mut self, id: &str) {
+        self.finishing.remove(id);
         self.live.remove(id);
     }
 
@@ -295,6 +308,7 @@ impl PushStore {
             series.retain(|_, (_, at)| now.saturating_duration_since(*at) < self.limits.ttl);
             !series.is_empty()
         });
+        self.finishing.retain(|id| self.live.contains_key(id));
     }
 
     /// Text 0.0.4 body for the trusted pushed scrape. Metadata is local to
@@ -315,6 +329,9 @@ impl PushStore {
                 out.push_str(&value.to_string())
             }
             out.push('\n');
+        }
+        for id in std::mem::take(&mut self.finishing) {
+            self.live.remove(&id);
         }
         out
     }

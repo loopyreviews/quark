@@ -130,6 +130,9 @@ pub struct ServerInfo {
 /// is not signed in.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RegistryInfo {
+    /// Architectures available to the signed-in caller, for push preflight.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub architectures: Vec<String>,
     /// The host people push to, for `docker login` and image names: `<push_host>/<user>/<repo>:<tag>`.
     pub push_host: String,
     /// The host the cluster's nodes pull from. Quark rewrites registry shorthand to it.
@@ -151,6 +154,9 @@ pub struct GatewayInfo {
 /// Optional parts that are switched on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Features {
+    /// The in-house OCI registry is mounted.
+    #[serde(default)]
+    pub registry: bool,
     /// Metrics queries and dashboards are available.
     pub metrics: bool,
     /// Grafana is embedded.

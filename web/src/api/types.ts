@@ -581,6 +581,8 @@ export interface Service {
 
 /** Both hosts are empty for a caller who is not signed in. */
 export interface RegistryInfo {
+  /** The architectures of the nodes the caller's work can run on, like `arm64`; an image needs one of them. */
+  architectures?: string[];
   push_host: string;
   pull_host: string;
   insecure: boolean;
@@ -593,6 +595,8 @@ export interface GatewayInfo {
 }
 
 export interface Features {
+  /** The image registry is part of this server. */
+  registry: boolean;
   metrics: boolean;
   grafana: boolean;
   public_services: boolean;

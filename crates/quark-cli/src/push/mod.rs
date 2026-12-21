@@ -10,7 +10,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-use quark_model::{ErrorCode, Me, Node, ServerInfo, exit};
+use quark_model::{ErrorCode, Me, ServerInfo, exit};
 use serde_json::json;
 
 use crate::Ctx;
@@ -161,6 +161,12 @@ pub fn run(ctx: &Ctx, a: ImagePushArgs) -> Result<i32> {
         )?),
         _ => None,
     };
+    // A registry-only credential can inspect the target architectures without
+    // needing access to node records. Never forward it to a different origin.
+    let info = match &api {
+        Some(c) if a.registry.is_none() || !a.force => Some(parse::<ServerInfo>(&c.get("/info")?)?),
+        _ => None,
+    };
     let (base, auth, own) = match &a.registry {
         Some(reg) => {
             let url = url::Url::parse(&crate::config::normalise_server(reg)?).map_err(|e| {
@@ -183,9 +189,19 @@ pub fn run(ctx: &Ctx, a: ImagePushArgs) -> Result<i32> {
                 CliError::unauthenticated("Pushing to Quark's registry needs you signed in.")
                     .hint("Run quark auth login, or set QUARK_TOKEN.")
             })?;
-            if let Some(host) = &target.host {
-                let info: ServerInfo = parse(&c.get("/info")?)?;
-                if *host != info.registry.push_host {
+            if let Some(info) = &info {
+                if !info.features.registry {
+                    return Err(CliError::api(
+                        ErrorCode::NotConfigured,
+                        "This server has no image registry.",
+                    )
+                    .hint(
+                        "Check quark version --json or use --registry to select another registry.",
+                    ));
+                }
+                if let Some(host) = &target.host
+                    && *host != info.registry.push_host
+                {
                     return Err(CliError::usage(format!(
                         "{host} is not this server's registry ({}).",
                         info.registry.push_host
@@ -203,12 +219,10 @@ pub fn run(ctx: &Ctx, a: ImagePushArgs) -> Result<i32> {
         }
     };
 
-    // The platform check needs the nodes, so it runs when a Quark server is configured.
     if !a.force {
-        match &api {
-            Some(c) => {
-                let nodes: Vec<Node> = parse(&c.get("/nodes")?)?;
-                let arches: BTreeSet<String> = nodes.iter().filter(|n| !n.info.arch.is_empty()).map(|n| arch(&n.info.arch)).collect();
+        match &info {
+            Some(i) => {
+                let arches = i.registry.architectures.iter().map(|a| arch(a)).collect();
                 check_platforms(&plan.platforms(), &arches)?;
             }
             None => ctx.out.note("No Quark server is configured, so the image's platforms were not checked against any nodes."),
