@@ -162,7 +162,10 @@ async fn another_origin_cannot_send_the_csrf_header() {
             .api(Method::OPTIONS, "/api/v1/tokens")
             .header("origin", origin)
             .header("access-control-request-method", "POST")
-            .header("access-control-request-headers", "x-quark-csrf, content-type")
+            .header(
+                "access-control-request-headers",
+                "x-quark-csrf, content-type",
+            )
             .send()
             .await;
         assert!(
@@ -178,6 +181,9 @@ async fn another_origin_cannot_send_the_csrf_header() {
             .send()
             .await;
         assert_eq!(r.status, 200);
-        assert!(r.header("access-control-allow-origin").is_none(), "{origin}");
+        assert!(
+            r.header("access-control-allow-origin").is_none(),
+            "{origin}"
+        );
     }
 }
