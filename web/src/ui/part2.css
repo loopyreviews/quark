@@ -63,6 +63,16 @@
     grid-column: span 24;
   }
 }
+/* A chart that is one figure has no height of its own to fill. Beside a taller chart its card is
+   as tall as the row, so the figure sits at the card's foot and the height reads as a tile, not
+   as a gap under the number. In a row of its own the card keeps its natural height. */
+.chart-grid-24 > .card:has(> .chart-end) {
+  display: flex;
+  flex-direction: column;
+}
+.chart-grid-24 > .card > .chart-end {
+  margin-top: auto;
+}
 
 /* ------------------------------------------------------------------ Frame */
 

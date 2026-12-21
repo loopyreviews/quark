@@ -87,7 +87,7 @@ function Body({ chart, data, win }: { chart: Chart; data: MetricResult; win: Win
       return (
         <>
           <ChartHead title={chart.title} />
-          <div className="figure">{fmt(lastValue(named[0].s))}</div>
+          <div className="figure chart-end">{fmt(lastValue(named[0].s))}</div>
         </>
       );
     }
@@ -111,7 +111,7 @@ function Body({ chart, data, win }: { chart: Chart; data: MetricResult; win: Win
     return (
       <>
         <ChartHead title={chart.title} />
-        <div className="stack is-tight">
+        <div className={named.length === 1 ? "stack is-tight chart-end" : "stack is-tight"}>
           {named.slice(0, 6).map((n, i) => {
             const v = lastValue(n.s);
             return (
@@ -238,10 +238,18 @@ export function ChartView({ chart, target, win, tick }: { chart: Chart; target?:
     );
   }
   if (!result.data) {
+    // A figure's skeleton waits where the figure will be, so nothing moves when it arrives.
+    const figure = chart.kind === "stat" || chart.kind === "gauge";
     return (
       <>
         <ChartHead title={chart.title || "Untitled"} />
-        <Bone w="100%" h={(chart.kind ?? "timeseries") === "stat" ? 48 : 160} />
+        {figure ? (
+          <div className="chart-end">
+            <Bone w="100%" h={chart.kind === "stat" ? 48 : 56} />
+          </div>
+        ) : (
+          <Bone w="100%" h={160} />
+        )}
       </>
     );
   }
