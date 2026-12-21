@@ -97,6 +97,22 @@ name, `ghcr.io/loopyreviews/quark:v0.2.1`.
 - **A run that failed** can have its failed jobs run again from its page. A run that stopped
   half way through publishing leaves a draft release behind, which the next attempt removes and
   makes again.
+- **A macOS build that gets no runner.** GitHub is at times short of Apple silicon runners. The
+  build then waits, and is cancelled after a quarter of an hour with "The job was not acquired
+  by Runner of type hosted". Run the failed jobs again. When that keeps happening, build on an
+  Intel Mac for this release: set the repository variable `RELEASE_MACOS_RUNNER`, run the failed
+  jobs again, which read it, and remove it once the release is out. `gh run list --workflow
+  release.yml` gives the run's number.
+
+  ```sh
+  gh variable set RELEASE_MACOS_RUNNER --body macos-26-intel
+  gh run rerun 1234567890 --failed
+  gh variable delete RELEASE_MACOS_RUNNER
+  ```
+
+  An Intel Mac builds for Apple silicon but cannot run what it built, so that build is checked
+  for its architecture only. Run it on a Mac with Apple silicon before telling anyone about the
+  release.
 - **Pre-releases.** A version with a suffix, such as `0.3.0-rc.1` tagged `v0.3.0-rc.1`, is
   published as a pre-release. GitHub does not call it the latest, so no copy updates to it, and
   the tap stays as it is.

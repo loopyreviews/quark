@@ -58,11 +58,14 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Both on Apple silicon: Apple's toolchain compiles and links for both kinds of Mac, and
+          # Rosetta runs the Intel build there, so both are run before they ship. When GitHub has
+          # no such runner to give, the repository variable RELEASE_MACOS_RUNNER names another
+          # (macos-26-intel); the build that cannot run there is checked for its architecture only.
           - target: aarch64-apple-darwin
-            runner: macos-26
-          # Built on Apple silicon too: Apple's toolchain compiles and links for both.
+            runner: ${{ vars.RELEASE_MACOS_RUNNER || 'macos-26' }}
           - target: x86_64-apple-darwin
-            runner: macos-26
+            runner: ${{ vars.RELEASE_MACOS_RUNNER || 'macos-26' }}
           # Static builds against musl, each on a runner of its own architecture.
           - target: x86_64-unknown-linux-musl
             runner: ubuntu-24.04
@@ -103,10 +106,11 @@ jobs:
             aarch64-apple-darwin) test "$(lipo -archs "$exe")" = arm64 ;;
             x86_64-apple-darwin) test "$(lipo -archs "$exe")" = x86_64 ;;
           esac
-          # It runs and knows its version. The Intel build runs here only where Rosetta is.
+          # It runs and knows its version. A build for the other kind of Mac runs here only where
+          # the system translates it, which is the Intel build on Apple silicon with Rosetta.
           said=$("$exe" --version 2> /dev/null) || said=
-          if [ -z "$said" ] && [ "$TARGET" = x86_64-apple-darwin ]; then
-            echo "::notice::The x86_64-apple-darwin build was not run: this runner has no Rosetta."
+          if [ -z "$said" ] && [ "$RUNNER_OS" = macOS ] && [ "$(lipo -archs "$exe")" != "$(uname -m)" ]; then
+            echo "::notice::The $TARGET build was not run: this runner cannot run it."
           elif [ "$said" != "quark $VERSION" ]; then
             echo "::error::$exe says \"$said\", not \"quark $VERSION\"."
             exit 1
