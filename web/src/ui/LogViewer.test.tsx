@@ -58,10 +58,15 @@ describe("log viewer helpers", () => {
 
   it("splits the server's time and worker prefixes off a line", () => {
     expect(splitPrefix("[w1] hello")).toEqual({ prefix: "[w1]", rest: "hello" });
-    const t = splitPrefix("2026-12-20T09:00:00.123456789Z [w0] step 1");
+    // The server's order: the worker, then the time.
+    const t = splitPrefix("[w0] 2026-12-20T09:00:00.123456789Z step 1");
     expect(t.rest).toBe("step 1");
     expect(t.prefix).toMatch(/^\d\d:\d\d:\d\d \[w0\]$/);
+    expect(splitPrefix("2026-12-20T09:00:00Z [w0] step 1").rest).toBe("step 1");
+    expect(splitPrefix("2026-12-20T09:00:00Z only a time").rest).toBe("only a time");
     expect(splitPrefix("plain [w1] text")).toEqual({ prefix: "", rest: "plain [w1] text" });
+    // A program's own output that looks like a prefix stays in the line.
+    expect(splitPrefix("[w1] [w2] twice")).toEqual({ prefix: "[w1]", rest: "[w2] twice" });
   });
 });
 
