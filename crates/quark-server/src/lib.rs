@@ -49,9 +49,14 @@ const DRAIN: Duration = Duration::from_secs(30);
 pub fn app(state: AppState) -> Router {
     let mut api = api::routes(&state);
     let mut root = Router::new();
+    let mut distribution = Router::new();
     for m in &state.modules {
         api = api.merge(m.api());
-        root = root.merge(m.root());
+        if m.name() == "registry" {
+            distribution = distribution.merge(m.root());
+        } else {
+            root = root.merge(m.root());
+        }
     }
     let api = api
         .fallback(middleware::no_route)
@@ -59,12 +64,13 @@ pub fn app(state: AppState) -> Router {
     Router::new()
         .nest("/api/v1", api)
         .merge(api::platform::probes())
+        .merge(root)
         .fallback(web::fallback)
         .method_not_allowed_fallback(middleware::wrong_method)
         .layer(DefaultBodyLimit::max(middleware::BODY_LIMIT))
         .layer(CompressionLayer::new())
-        // Modules at the root stream their own bodies (notably OCI uploads and ranges).
-        .merge(root)
+        // OCI uploads stream without a JSON cap. Preserve byte ranges on downloads.
+        .merge(distribution)
         .layer(CatchPanicLayer::custom(middleware::panic_response))
         .layer(axum::middleware::from_fn(middleware::request_context))
         .with_state(state)

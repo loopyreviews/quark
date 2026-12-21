@@ -290,6 +290,12 @@ async fn validation_and_workload_pins_follow_the_submission_not_a_moving_tag() {
     assert_eq!(tags().await.json()[0]["in_use"], 1);
     let svc=s.post("/api/v1/services").session(&grace).json(json!({"name":"web","image":"grace/train:latest","port":8080,"resources":{"cpu":"1","memory":"1Gi"}})).send().await;
     assert_eq!(svc.status, 201, "{}", svc.text());
+    let conflict = s
+        .req(Method::DELETE, "/api/v1/users/grace?force=true")
+        .session(&admin)
+        .send()
+        .await;
+    assert_eq!(conflict.status, 409, "{}", conflict.text());
     let second = push(&s, &key, "arm64", "latest", 3).await;
     assert_eq!(
         s.last_audit("image.push").await.token.as_deref(),
@@ -434,4 +440,88 @@ async fn gc_does_not_break_an_upload_between_chunks() {
             .as_ref(),
         data.as_slice()
     );
+}
+
+#[tokio::test]
+async fn removal_wakes_collection_and_the_task_exits_on_shutdown() {
+    let s = Server::start().await;
+    let admin = s.setup().await;
+    let grace = s.user(&admin, "grace", "member").await;
+    let push_key = s.token(&grace, "publish", &["registry"]).await;
+    let admin_key = s.token(&admin, "manage", &["admin"]).await;
+    let mut tasks = s
+        .state
+        .modules
+        .iter()
+        .find(|m| m.name() == "registry")
+        .unwrap()
+        .start(&s.state);
+    push(&s, &push_key, "arm64", "1", 1).await;
+    let page = s
+        .get("/api/v1/images?user=grace&limit=1")
+        .session(&admin)
+        .send()
+        .await
+        .json();
+    assert_eq!(page["items"][0]["name"], "grace/train");
+    assert_eq!(
+        s.req(Method::DELETE, TRAIN)
+            .bearer(&push_key)
+            .send()
+            .await
+            .status,
+        403
+    );
+    let mut events = s.state.hub.subscribe();
+    assert_eq!(
+        s.req(Method::DELETE, &format!("{TRAIN}/tags/1"))
+            .bearer(&admin_key)
+            .send()
+            .await
+            .status,
+        204
+    );
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let event = events.recv().await.unwrap();
+            if event.topic == "registry" && event.id.is_none() {
+                break;
+            }
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(s.last_audit("registry.gc").await.actor, "system");
+    assert_eq!(
+        s.req(Method::DELETE, TRAIN)
+            .session(&grace)
+            .send()
+            .await
+            .status,
+        204
+    );
+    s.state.begin_shutdown();
+    tokio::time::timeout(Duration::from_secs(5), tasks.pop().unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+}
+
+#[tokio::test]
+async fn unavailable_storage_can_be_repaired_without_restarting() {
+    let s = Server::start().await;
+    let admin = s.setup().await;
+    let path = s.state.config.data_dir.join("registry");
+    tokio::fs::write(&path, b"blocked").await.unwrap();
+    let get = || s.get("/api/v1/registry").session(&admin).send();
+    let r = get().await;
+    assert_eq!(r.status, 503);
+    assert!(
+        r.json()["error"]["hint"]
+            .as_str()
+            .unwrap()
+            .contains("QUARK_DATA_DIR")
+    );
+    tokio::fs::remove_file(path).await.unwrap();
+    assert_eq!(get().await.status, 200);
 }

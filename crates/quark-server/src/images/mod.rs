@@ -138,7 +138,7 @@ async fn distribution(State(state): State<AppState>, mut req: Request) -> Respon
     let dispatch = router.clone().oneshot(req);
     let result = if delete {
         let _lock = store.pins.write().await;
-        policy::with_pins(&state, dispatch).await
+        policy::with_pins(dispatch).await
     } else {
         dispatch.await
     };
@@ -179,7 +179,7 @@ async fn gc(state: &AppState, actor: &Actor) -> Result<GcReport, ApiError> {
     let store = storage(state)?;
     let _exclusive = store.pins.write().await;
     let reg = registry(state).await?;
-    let result = policy::with_pins(state, reg.gc()).await.map_err(failure);
+    let result = policy::with_pins(reg.gc()).await.map_err(failure);
     match &result {
         Ok(report) => {
             changed(
@@ -235,6 +235,7 @@ pub(crate) struct LockedOwner {
 /// need to write its audit record before releasing its guard.
 pub(crate) async fn lock_owner(
     state: &AppState,
+    owner: &str,
     force: bool,
 ) -> Result<Option<LockedOwner>, ApiError> {
     if !force || !state.has_module("registry") {
@@ -245,16 +246,21 @@ pub(crate) async fn lock_owner(
     let writes = store.writes.clone().try_write_owned().map_err(|_| {
         ApiError::conflict("A registry write is in progress. Retry the deletion after it finishes.")
     })?;
+    let pins = store.pins.clone().write_owned().await;
+    // Refuse before stopping any of the owner's own workloads.
+    policy::check_dependents(state, owner)
+        .await
+        .map_err(failure)?;
     Ok(Some(LockedOwner {
         registry,
         _writes: writes,
-        _pins: store.pins.clone().write_owned().await,
+        _pins: pins,
     }))
 }
 
 impl LockedOwner {
-    pub(crate) async fn remove(&self, state: &AppState, owner: &str) -> Result<(), ApiError> {
-        policy::with_pins(state, self.registry.delete_owner(owner))
+    pub(crate) async fn remove(&self, owner: &str) -> Result<(), ApiError> {
+        policy::with_pins(self.registry.delete_owner(owner))
             .await
             .map_err(failure)?;
         Ok(())

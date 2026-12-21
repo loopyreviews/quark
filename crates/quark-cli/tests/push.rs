@@ -261,6 +261,36 @@ fn a_server_without_a_registry_is_not_worth_retrying() {
 }
 
 #[test]
+fn a_proxy_request_limit_is_not_a_storage_quota() {
+    let fake = Fake::start();
+    fake.ok("GET", "/info", support::info());
+    fake.ok("GET", "/auth/me", support::me("ada", &["read", "registry"]));
+    fake.ok("GET", "/images", support::page(vec![], None));
+    fake.on("GET", "/v2/", vec![Reply::ok(json!({}))]);
+    fake.on("HEAD", "/v2/ada/hello/blobs/*", vec![Reply::empty(200)]);
+    fake.on(
+        "PUT",
+        "/v2/ada/hello/manifests/1",
+        vec![Reply::text(413, "Request too large")],
+    );
+    let q = Quark::new(&fake);
+    let dir = q.path("img");
+    let layout = Layout::new(&dir);
+    layout.finish(layout.image("amd64", &[layer(&[("a", b"a")])]));
+    let result = q.run(&[
+        "image",
+        "push",
+        "ada/hello:1",
+        "--from",
+        dir.to_str().unwrap(),
+    ]);
+    let error = result.error();
+    assert_eq!(error["code"], "invalid_request");
+    assert!(error["hint"].as_str().unwrap().contains("private address"));
+    assert!(fake.requests("GET", "/nodes").is_empty());
+}
+
+#[test]
 fn bad_sources_and_references_are_usage_errors() {
     let q = Quark::bare();
     let junk = support::write(

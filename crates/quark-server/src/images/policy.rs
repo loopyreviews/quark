@@ -5,7 +5,11 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use http::Method;
 use quark_model::{Role, Scope};
 use quark_registry::{Authenticator, Credentials, Error, Identity, Policy, Result};
-use std::{collections::HashMap, sync::Weak};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Weak},
+};
+use tokio::sync::OnceCell;
 
 const NODE: &str = "quark-pull";
 const PURPOSE: &str = "registry node pull credential";
@@ -117,12 +121,31 @@ impl Authenticator for Host {
 // A single operation can ask about thousands of tags. Load the active set
 // once for that operation. Destructive callers exclude new submissions.
 type Pins = HashMap<String, Vec<(String, String)>>;
-tokio::task_local! {static PINS: Result<Pins>;}
-pub(super) async fn with_pins<F: Future>(_state: &AppState, operation: F) -> F::Output {
-    PINS.scope(load(_state).await, operation).await
+tokio::task_local! {static PINS: Arc<OnceCell<Pins>>;}
+pub(super) async fn with_pins<F: Future>(operation: F) -> F::Output {
+    // Only read the workload store if an authenticated request reaches a
+    // policy hook. A rejected DELETE should cost just a credential lookup.
+    PINS.scope(Arc::default(), operation).await
 }
 
-async fn load(state: &AppState) -> Result<Pins> {
+pub(super) async fn check_dependents(state: &AppState, owner: &str) -> Result<()> {
+    let pins = load(state, Some(owner)).await?;
+    if let Some(repo) = pins
+        .keys()
+        .find(|repo| repo.split('/').next() == Some(owner))
+    {
+        return Err(Error::Rejected {
+            status: http::StatusCode::FORBIDDEN,
+            code: "DENIED",
+            message: format!(
+                "Another account still uses {repo}. Wait for its workloads to finish before deleting {owner}."
+            ),
+        });
+    }
+    Ok(())
+}
+
+async fn load(state: &AppState, excluding: Option<&str>) -> Result<Pins> {
     let mut pins = Pins::new();
     let mut add = |written: &str, pinned: &str| {
         let Some((_, rest)) = pinned.split_once('/') else {
@@ -145,31 +168,29 @@ async fn load(state: &AppState) -> Result<Pins> {
         }
     };
     for j in state.store.unfinished_jobs().await.map_err(unavailable)? {
-        if let Some(written) = j.spec.image {
+        if excluding != Some(&j.owner)
+            && let Some(written) = j.spec.image
+        {
             add(&written, &j.image)
         }
     }
     for s in state.store.tended_services().await.map_err(unavailable)? {
-        if s.deleted_at.is_none() {
+        if excluding != Some(&s.owner) && s.deleted_at.is_none() {
             add(&s.spec.image, &s.image)
         }
     }
     Ok(pins)
 }
 
-fn count(repo: &str, reference: &str, other: Option<&str>) -> Result<u32> {
-    PINS.try_with(|pins| {
-        let pins = pins.as_ref().map_err(|_| Error::Unavailable)?;
-        Ok(pins
-            .get(repo)
-            .into_iter()
-            .flatten()
-            .filter(|(tag, digest)| {
-                tag == reference || digest == reference || other == Some(digest)
-            })
-            .count() as u32)
-    })
-    .map_err(|_| Error::Unavailable)?
+async fn count(state: &AppState, repo: &str, reference: &str, other: Option<&str>) -> Result<u32> {
+    let snapshot = PINS.try_with(Arc::clone).unwrap_or_default();
+    let pins = snapshot.get_or_try_init(|| load(state, None)).await?;
+    Ok(pins
+        .get(repo)
+        .into_iter()
+        .flatten()
+        .filter(|(tag, digest)| tag == reference || digest == reference || other == Some(digest))
+        .count() as u32)
 }
 
 #[async_trait]
@@ -186,9 +207,9 @@ impl Policy for Host {
             .map(|q| q.bytes()))
     }
     async fn in_use(&self, repo: &str, r: &str) -> Result<u32> {
-        count(repo, r, None)
+        count(&self.state()?, repo, r, None).await
     }
     async fn tag_usage(&self, repo: &str, tag: &str, digest: &str) -> Result<u32> {
-        count(repo, tag, Some(digest))
+        count(&self.state()?, repo, tag, Some(digest)).await
     }
 }

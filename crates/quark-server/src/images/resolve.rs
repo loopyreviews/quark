@@ -143,7 +143,7 @@ impl ImageResolver for Images {
                 status: StatusCode::NOT_FOUND,
                 ..
             }) => {
-                let mut tags = match super::policy::with_pins(state, reg.tags(repo)).await {
+                let mut tags = match super::policy::with_pins(reg.tags(repo)).await {
                     Ok(tags) => tags,
                     Err(Error::Rejected {
                         status: StatusCode::NOT_FOUND,
@@ -168,7 +168,7 @@ impl ImageResolver for Images {
                 return Err(invalid(
                     "image_not_found",
                     format!(
-                        "Quark has no image {image}. {near} Push it with quark image push {push} or, to pull from Docker Hub, write docker.io/{image}."
+                        "Quark has no image {image}. {near} Push it with quark image push {push} --docker IMAGE. Alternatively, to pull from Docker Hub, write docker.io/{image}."
                     ),
                 ));
             }
