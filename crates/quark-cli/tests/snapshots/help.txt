@@ -6,11 +6,12 @@ Kubernetes. Jobs wait in a priority queue and are charged in compute units (CU) 
 they hold; services keep running behind Quark's gateway; images go to Quark's own registry.
 
 Output: on a terminal you get tables. Anywhere else (a pipe, a script, a coding agent), stdout
-carries exactly the API's JSON and nothing else; force either with `-o table` or `--json`. Errors go
-to stderr, as {"error": {...}} in the API's shape whenever the output is not a table. Every command
-that creates something is safe to retry: it sends an Idempotency-Key, and `--idempotency-key` makes
-a retried command safe too. `--dry-run` shows the estimate or plan before anything is created.
-Nothing prompts unless a person is at a terminal; destructive commands need `--yes` otherwise.
+normally carries JSON. URL commands print one address per line. Choose a format with `-o table` or
+`--json`. Errors go to stderr, as {"error": {...}} in the API's shape whenever the output is not a
+table. Every command that creates something is safe to retry: it sends an Idempotency-Key, and
+`--idempotency-key` makes a retried command safe too. `--dry-run` shows the estimate or plan before
+anything is created. Nothing prompts unless a person is at a terminal; destructive commands need
+`--yes` otherwise.
 
 Reference text is built in: `quark explain` lists the topics.
 
@@ -982,14 +983,14 @@ Examples:
 Submit, watch and change jobs: work that runs to completion.
 
 A job waits in the queue (priority, then submission time), starts when there is room and its owner's
-compute-unit limits allow, and is charged its rate for as long as it holds its resources. A job is
-named by its id (j-...) or by its name; a name that several of your jobs share is refused with the
-list of their ids, unless they are one stage of one pipeline run several times, where the name is
-the newest of them.
+compute-unit limits allow, and is charged its rate for as long as it holds its resources. Use a job
+id (j-...), a unique name or PIPELINE/STAGE for the current job of a stage. A bare stage name works
+across retries if no other job or pipeline shares the name.
 
 Usage: quark job [OPTIONS] <COMMAND>
 
 Commands:
+  estimate  Estimate what a job would cost and when it would start, without submitting it
   submit    Submit a job to the queue
   list      List jobs, newest first [alias: ls]
   get       Show one job
@@ -1049,6 +1050,156 @@ Examples:
   quark job cancel train --yes
 
 Spec fields: quark explain job-spec
+
+===== quark job estimate --help
+Estimate what a job would cost and when it would start, without submitting it.
+
+Takes the same flags as `quark job submit`. --compare tries several shapes at once and puts them
+side by side (rate, most it can cost, estimated start, whether it fits now and within your limits):
+this is how to pick a shape. Each --compare is a comma-separated list of overrides of the base spec:
+cpu, memory, gpu, workers, max_runtime, priority, pool, node.
+
+Usage: quark job estimate [OPTIONS] [-- <COMMAND>...]
+
+Arguments:
+  [COMMAND]...
+          The command to run, after `--`. Replaces the image's entrypoint
+
+Options:
+  -f, --file <FILE>
+          Read the spec from a YAML or JSON file; `-` reads stdin
+
+  -o, --output <FORMAT>
+          Output format: table, json, yaml or name (ids, one per line).
+          
+          The default is table on a terminal and json anywhere else. JSON is exactly what the API
+          returned; its shapes are a compatibility promise.
+
+          Possible values:
+          - table: Aligned columns for people. The default on a terminal
+          - json:  The API's JSON, unchanged. The default when stdout is not a terminal
+          - yaml:  The same document as YAML
+          - name:  Ids (or names) only, one per line
+
+      --json
+          Shorthand for --output json
+
+      --name <NAME>
+          A name for people. Lowercase letters, digits and hyphens. Many jobs may share one
+
+      --context <NAME>
+          Use this context (a server and its credentials) instead of the current one
+
+      --image <IMAGE>
+          The image: ada/train:1 is in Quark's registry; ghcr.io/org/app:1 is pulled from there
+
+      --agent <NAME>
+          Name the coding agent running this command, for the audit log. Detected when left out.
+          
+          Also QUARK_AGENT. Claude Code, Codex and Muse are detected from the variables they set. It
+          is attribution only and grants nothing.
+
+      --cpu <CPU>
+          CPU per worker: cores (2, 0.5) or millicores (500m)
+
+      --memory <SIZE>
+          Memory per worker: 512Mi, 16Gi
+
+      --no-color
+          No colour, even on a terminal. NO_COLOR does the same
+
+      --gpu <N>
+          GPUs per worker
+
+      --workers <N>
+          Identical workers that run in parallel; each gets QUARK_WORKER_INDEX. Default 1
+
+      --max-runtime <DURATION>
+          The longest it may run (30m, 2h, 1d). Also sizes the compute units reserved. Default: the
+          platform's
+
+      --retries <N>
+          Retries of a failed attempt. Default: the platform's
+
+      --priority <PRIORITY>
+          low, normal, high or urgent. Default normal; your policy caps it
+
+      --after <JOB>
+          A job that must finish first, by id or name. Repeat for several
+
+      --after-policy <POLICY>
+          Start after the --after jobs succeeded (default) or merely finished
+
+          Possible values:
+          - succeeded: Start once every job it waits on succeeded
+          - finished:  Start once every job it waits on finished, however it ended
+
+      --runtime <RUNTIME>
+          container (default) or native
+
+          Possible values:
+          - container: A container from an image. The default
+          - native:    A process directly on the node. Needs the native_runtime permission
+
+      --node <NODE>
+          Run only on this node
+
+      --pool <POOL>
+          Run only on nodes of this pool
+
+      --working-dir <PATH>
+          The working directory in the container. An absolute path
+
+      --env <KEY=VALUE>
+          An environment variable, KEY=VALUE. Repeat for several. Not for secrets: use --secret
+
+      --env-file <PATH>
+          Read KEY=VALUE lines from a file (# comments allowed)
+
+      --secret <NAME[:ENV]>
+          One of your secrets as an environment variable: NAME, or NAME:ENV_VAR
+
+      --volume <NAME:PATH[:SIZE][:ro]>
+          Mount a volume: NAME:/path, with :SIZE to create it at that size and :ro for read-only
+
+      --label <KEY=VALUE>
+          A label, KEY=VALUE. Repeat for several
+
+      --metrics-port <PORT>
+          Quark scrapes Prometheus metrics from this port
+
+      --metrics-path <PATH>
+          The metrics path. Default /metrics
+
+      --metrics-interval <DURATION>
+          Time between scrapes. Default 15s
+
+      --preemptible
+          An urgent job may stop this one; it then goes back in the queue
+
+      --pipeline <PIPELINE>
+          Group it under this pipeline name
+
+      --arg <ARG>
+          An argument for the image's entrypoint (replaces its default arguments). Repeat for
+          several
+
+      --compare <OVERRIDES>
+          A shape to compare, like cpu=4,memory=16Gi,workers=2. Repeat for several
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+
+Examples:
+  quark estimate --name train --image ada/train:1 --cpu 4 --memory 16Gi --max-runtime 2h
+  quark estimate -f train.yaml --compare cpu=2,memory=8Gi --compare cpu=4,memory=16Gi --compare
+  cpu=8,memory=32Gi
+  quark estimate -f train.yaml --compare workers=1 --compare workers=2 --compare workers=4 --json
+
+How estimates work: quark explain compute-units
 
 ===== quark job submit --help
 Submit a job to the queue.
@@ -1518,8 +1669,10 @@ Examples:
 ===== quark job retry --help
 Submit a finished job again as a new job with the same spec
 
-Submits the job's spec again as a new job, which waits in the queue like any other. The old job
-stays as it was. --dry-run estimates the new attempt instead; --wait waits for it to finish.
+Submits the job's spec again as a new job, which waits in the queue like any other. A failed or
+stopped stage also brings back stages that failed waiting for it. After success, retry any later
+successful stage separately. --dry-run estimates the new attempt instead; --wait waits for it to
+finish.
 
 Usage: quark job retry [OPTIONS] <JOB>
 
@@ -2183,8 +2336,8 @@ How estimates work: quark explain compute-units
 Create, expose and run services: workloads that keep running and answer HTTP.
 
 A service is temporary unless --persistent: it gets a lifetime (--ttl, default the platform's, one
-hour) and is removed when it runs out; extend it with `quark service extend`. Every service has a
-private URL on Quark's gateway; `expose --public` also publishes it on a public hostname. Access is
+hour) and is removed when it runs out; extend it with `quark service extend`. A private URL needs a
+gateway address pattern or free port. `expose --public` publishes on a public hostname. Access is
 quark (signed-in users), password (from one of your secrets) or open. A service is named by its id
 (s-...) or its name.
 
@@ -3065,8 +3218,8 @@ Examples:
 ===== quark service url --help
 Print a service's URLs, one per line
 
-Prints the service's addresses, one per line: the private gateway address and, when it is exposed,
-the public one. --public or --private picks one.
+Prints the service's addresses, one per line: any private gateway addresses and the public one if
+published. --public or --private picks one.
 
 Usage: quark service url [OPTIONS] <SERVICE>
 
@@ -4646,8 +4799,8 @@ Fields: quark explain dashboards
 Create a dashboard from flags or a file
 
 From a file (-f) or flags. Targets (--job, --service, --pipeline) scope the dashboard's queries;
-each --chart is title=...;query=...;kind;unit;legend;width (see quark explain dashboards). Without
-charts, the default charts for the targets are used.
+each --chart is title=...;query=...;kind;unit;legend;width (see quark explain dashboards). Include
+at least one chart.
 
 Usage: quark dashboard create [OPTIONS]
 
@@ -4715,7 +4868,6 @@ Options:
           Print version
 
 Examples:
-  quark dashboard create --name train --job train
   quark dashboard create --name loss --job train --chart
   'title=Loss;query=train_loss{quark_id="$job"}'
   quark dashboard create -f dashboard.yaml
@@ -5237,7 +5389,7 @@ Options:
           Print version
 
 Examples:
-  quark control create --name demo --service demo --action start --action stop --ttl 7d
+  quark control create --name demo-control --service demo --action start --action stop --ttl 7d
   quark control create --name sweep --job train --public --access password --password-secret
   demo-password
 

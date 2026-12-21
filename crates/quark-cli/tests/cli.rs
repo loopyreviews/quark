@@ -664,7 +664,7 @@ fn a_shared_name_is_refused_with_the_ids() {
 
 #[test]
 fn a_stage_s_name_is_its_newest_job_in_the_pipeline() {
-    // A pipeline that was run again has two jobs of every name. The stage is the newer one.
+    // The pipeline view decides, even when the jobs list has tied timestamps.
     let stage = |id: &str, pipeline: &str, at: &str| {
         let mut j = job(id, "train", "succeeded");
         j["spec"]["pipeline"] = json!(pipeline);
@@ -677,17 +677,32 @@ fn a_stage_s_name_is_its_newest_job_in_the_pipeline() {
         "/jobs",
         page(
             vec![
-                stage(OTHER, "moons", "2026-01-05T09:00:00Z"),
+                stage(OTHER, "moons", "2026-01-05T10:00:00Z"),
                 stage(JOB, "moons", "2026-01-05T10:00:00Z"),
             ],
             None,
         ),
+    );
+    fake.ok(
+        "GET",
+        "/pipelines/moons",
+        json!({"jobs":[job(JOB,"train","running")]}),
     );
     fake.ok("GET", &format!("/jobs/{JOB}"), job(JOB, "train", "running"));
     let r = Quark::new(&fake).run(&["job", "get", "train"]);
     assert_eq!(r.code, 0, "{}", r.stderr);
     assert_eq!(r.json()["id"], JOB);
 
+    let r = Quark::new(&fake).run(&[
+        "job",
+        "wait",
+        "moons/train",
+        "--until",
+        "running",
+        "--timeout",
+        "1s",
+    ]);
+    assert_eq!(r.json()["id"], JOB);
     // Two pipelines with a stage of the same name are two different jobs: still a question.
     let fake = Fake::start();
     fake.ok(
@@ -704,6 +719,9 @@ fn a_stage_s_name_is_its_newest_job_in_the_pipeline() {
     let r = Quark::new(&fake).run(&["job", "get", "train"]);
     assert_eq!(r.code, exit::USAGE);
     assert_eq!(r.error()["violations"].as_array().unwrap().len(), 2);
+    for reference in ["moons/train", "stars/train", JOB, OTHER] {
+        assert!(r.error()["hint"].as_str().unwrap().contains(reference));
+    }
 }
 
 #[test]
@@ -2477,6 +2495,11 @@ fn a_domain_made_outside_quark_needs_no_token_and_takes_one_only_off_argv() {
 #[test]
 fn a_query_names_what_its_placeholders_stand_for() {
     let fake = Fake::start();
+    fake.ok(
+        "GET",
+        "/jobs",
+        page(vec![job(JOB, "train", "running")], None),
+    );
     fake.ok("POST", "/metrics/query", json!({"series": []}));
     let q = Quark::new(&fake);
     let r = q.run(&[
@@ -2490,7 +2513,7 @@ fn a_query_names_what_its_placeholders_stand_for() {
     assert_eq!(r.code, 0, "{}", r.stderr);
     let seen = fake.requests("POST", "/metrics/query");
     assert_eq!(seen.len(), 1);
-    assert_eq!(seen[0].param("job").as_deref(), Some("train"));
+    assert_eq!(seen[0].param("job").as_deref(), Some(JOB));
     assert_eq!(seen[0].param("service"), None);
     assert_eq!(seen[0].param("pipeline"), None);
     // The query goes as written: the server puts the id in, not the shell and not the CLI.
@@ -2610,4 +2633,178 @@ fn removing_a_picture_asks_first_and_can_name_someone() {
     assert_eq!(r.code, 0, "{}", r.stderr);
     assert_eq!(r.stdout, "Removed grace's picture.\n");
     assert_eq!(fake.requests("DELETE", "/users/grace/avatar").len(), 1);
+}
+
+#[test]
+fn urls_are_lines_through_a_pipe_unless_json_is_requested() {
+    let fake = Fake::start();
+    let mut svc = service("demo", "running");
+    let urls = json!([{"url":"https://demo.example.com","public":false},{"url":"https://share.example.com","public":true}]);
+    svc["urls"] = urls.clone();
+    fake.ok("GET", "/services/demo", svc);
+    fake.ok("GET", "/controls/demo", json!({"urls": urls}));
+    fake.ok(
+        "GET",
+        "/dashboards/demo",
+        json!({"url":"https://demo.example.com"}),
+    );
+    let q = Quark::new(&fake);
+    for kind in ["dashboard", "control", "service"] {
+        let plain = q.run(&[kind, "url", "demo"]);
+        assert_eq!(plain.code, 0, "{}", plain.stderr);
+        let (lines, doc) = if kind == "dashboard" {
+            ("https://demo.example.com\n", urls[0]["url"].clone())
+        } else {
+            (
+                "https://demo.example.com\nhttps://share.example.com\n",
+                urls.clone(),
+            )
+        };
+        assert_eq!(plain.stdout, lines);
+        assert_eq!(q.run(&[kind, "url", "demo", "--json"]).json(), doc);
+        assert_eq!(q.run(&[kind, "url", "demo", "-o", "json"]).json(), doc);
+    }
+}
+
+#[test]
+fn creation_warns_about_missing_gateway_addresses_in_both_formats() {
+    let fake = Fake::start();
+    let mut svc = service("demo", "running");
+    svc["urls"] = json!([]);
+    let control = json!({"id":"c-demo","owner":"ada","spec":{"name":"buttons","jobs":[JOB],"actions":["start"]},"urls":[],"created_at":"2026-01-05T09:00:00Z"});
+    fake.ok("POST", "/services", svc.clone());
+    fake.ok("POST", "/controls", control.clone());
+    fake.ok("POST","/apply",json!({"jobs":[],"services":[svc],"dashboards":[],"controls":[control],"plan":{"jobs":[],"services":[],"max_cost":0,"service_rate":1,"ok":true}}));
+    let q = Quark::new(&fake);
+    let file = support::write(
+        q.home.path(),
+        "demo.yaml",
+        "services:\n  - name: demo\n    image: ada/demo:1\n    port: 8080\n    resources: {cpu: '1', memory: 1Gi}\n",
+    );
+    for (args, n) in [
+        (
+            vec![
+                "service",
+                "create",
+                "--name",
+                "demo",
+                "--image",
+                "ada/demo:1",
+                "--port",
+                "8080",
+                "--cpu",
+                "1",
+                "--memory",
+                "1Gi",
+            ],
+            1,
+        ),
+        (
+            vec![
+                "control", "create", "--name", "buttons", "--job", JOB, "--action", "start",
+            ],
+            1,
+        ),
+        (vec!["apply", "-f", file.to_str().unwrap()], 2),
+    ] {
+        let r = q.run(&args);
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        assert_eq!(r.json()["warnings"].as_array().unwrap().len(), n);
+        assert!(
+            r.json()["warnings"][0]
+                .as_str()
+                .unwrap()
+                .contains("expose.public")
+        );
+        let r = q.run(&[&args[..], &["-o", "table"]].concat());
+        assert_eq!(r.stderr.matches("expose.public").count(), n, "{}", r.stderr);
+    }
+}
+
+#[test]
+fn comparison_prints_durations_in_the_shape_column() {
+    let fake = Fake::start();
+    fake.ok("POST", "/estimate", estimate(true, vec![]));
+    let r = Quark::new(&fake).run(&[
+        "job",
+        "estimate",
+        "--name",
+        "train",
+        "--image",
+        "ada/train:1",
+        "--cpu",
+        "1",
+        "--memory",
+        "1Gi",
+        "--compare",
+        "max_runtime=45m",
+        "-o",
+        "table",
+    ]);
+    assert!(
+        r.stdout.contains("max_runtime=45m"),
+        "{} {}",
+        r.stdout,
+        r.stderr
+    );
+}
+
+#[test]
+fn dry_run_resolves_external_stages_and_prints_the_whole_plan() {
+    let fake = Fake::start();
+    fake.ok(
+        "GET",
+        "/pipelines/moons",
+        json!({"jobs":[job(JOB,"train","succeeded")]}),
+    );
+    fake.ok("POST","/apply",json!({
+        "jobs": [{"name":"evaluate","estimate":estimate(true,vec![])}],
+        "services": [{"name":"report","estimate":estimate(true,vec![]),"urls":[{"public":true,"url":"https://report.example.com"}]}],
+        "controls":[{"name":"buttons","action":"replace","urls":[]}],
+        "dashboards":[{"name":"loss","action":"create"}],
+        "missing_secrets":["demo-password"],
+        "max_cost":1,"service_rate":1,"ok":false
+    }));
+    let q = Quark::new(&fake);
+    let file = support::write(
+        q.home.path(),
+        "check.yaml",
+        r#"
+jobs:
+  - name: evaluate
+    image: ada/demo:1
+    resources: {cpu: "1", memory: 1Gi}
+    after: [moons/train]
+controls:
+  - name: buttons
+    jobs: [moons/train, evaluate]
+dashboards:
+  - name: loss
+    target: {job: moons/train}
+    charts: [{title: Loss, query: loss}]
+"#,
+    );
+    let r = q.run(&[
+        "apply",
+        "-f",
+        file.to_str().unwrap(),
+        "--dry-run",
+        "-o",
+        "table",
+    ]);
+    assert_eq!(r.code, exit::USAGE, "{}", r.stderr);
+    for line in [
+        "public https://report.example.com",
+        "Replace control buttons",
+        "no gateway address",
+        "Create dashboard loss",
+        "Missing secrets",
+        "demo-password",
+    ] {
+        assert!(r.stdout.contains(line), "{}", r.stdout);
+    }
+    let body = fake.requests("POST", "/apply")[0].json();
+    assert_eq!(body["jobs"][0]["after"], json!([JOB]));
+    assert_eq!(body["controls"][0]["jobs"], json!([JOB, "evaluate"]));
+    assert_eq!(body["dashboards"][0]["target"]["job"], JOB);
 }

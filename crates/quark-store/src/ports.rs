@@ -49,17 +49,9 @@ async fn assign(
     }
     let held: std::collections::HashSet<u16> =
         all(&mut *c).await?.into_iter().map(|(p, _)| p).collect();
-    let last: Option<i64> = sqlx::query_scalar("SELECT last FROM gateway_port_cursor WHERE id = 1")
-        .fetch_optional(&mut *c)
-        .await?;
-    // Where the turn is: after the port given last, or at the start when none was given yet,
-    // the last one ended the range, or the range changed and left it outside.
-    let start = match last.and_then(|l| u16::try_from(l).ok()) {
-        Some(l) if (low..high).contains(&l) => l + 1,
-        _ => low,
-    };
-    let mut free = (start..=high)
-        .chain(low..start)
+    let mut free = order(c, low, high)
+        .await?
+        .into_iter()
         .filter(|p| !held.contains(p));
     let mut left = Vec::new();
     let mut given = None;
@@ -91,7 +83,22 @@ async fn assign(
     Ok(left)
 }
 
+async fn order(c: &mut SqliteConnection, low: u16, high: u16) -> Result<Vec<u16>> {
+    let last: Option<i64> = sqlx::query_scalar("SELECT last FROM gateway_port_cursor WHERE id = 1")
+        .fetch_optional(&mut *c)
+        .await?;
+    // Where the turn is: after the port given last, or at the start when none was given yet,
+    // the last one ended the range, or the range changed and left it outside.
+    let start = match last.and_then(|l| u16::try_from(l).ok()) {
+        Some(l) if (low..high).contains(&l) => l + 1,
+        _ => low,
+    };
+    Ok((start..=high).chain(low..start).collect())
+}
+
 reads! {
+    /// Port allocation order at the current cursor, including held ports.
+    fn gateway_port_order(low: u16, high: u16) -> Vec<u16> = order;
     /// Every held port with the hostname of the route holding it, by port.
     fn gateway_ports() -> Vec<(u16, String)> = all;
 }

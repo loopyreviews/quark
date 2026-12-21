@@ -408,14 +408,45 @@ impl ManifestPart for Dashboards {
     fn name(&self) -> &'static str {
         "dashboards"
     }
-    async fn check(&self, s: &AppState, cx: &ApplyContext<'_>) -> anyhow::Result<Vec<Violation>> {
-        if let Some(v) = policy(s, cx.owner) {
-            return Ok(vec![v.under("dashboards")]);
+    async fn check(
+        &self,
+        s: &AppState,
+        cx: &ApplyContext<'_>,
+        plan: &mut quark_model::Plan,
+    ) -> anyhow::Result<Vec<Violation>> {
+        let existing = s.store.dashboards(&cx.owner.id, None).await?;
+        let replacing = match cx.pipeline.filter(|_| cx.replace) {
+            Some(p) => s.store.dashboards(&cx.owner.id, Some(p)).await?,
+            None => Vec::new(),
+        };
+        let denied = policy(s, cx.owner);
+        let mut errors = Vec::new();
+        if let Some(v) = &denied {
+            errors.push(v.clone().under("dashboards"));
         }
         let mut seen = HashSet::new();
-        let mut errors = Vec::new();
         for (i, d) in cx.manifest.dashboards.iter().enumerate() {
             let field = format!("dashboards[{i}]");
+            let replace = replacing.iter().any(|old| old.spec.name == d.name);
+            plan.dashboards.push(quark_model::PlannedPage {
+                name: d.name.clone(),
+                action: if replace {
+                    quark_model::PlanAction::Replace
+                } else {
+                    quark_model::PlanAction::Create
+                },
+                urls: None,
+            });
+            if denied.is_some() {
+                continue;
+            }
+            if !replace && existing.iter().any(|old| old.spec.name == d.name) {
+                errors.push(Violation::new(
+                    format!("{field}.name"),
+                    "name_taken",
+                    format!("A dashboard named {} already exists.", d.name),
+                ));
+            }
             if !seen.insert(&d.name) {
                 errors.push(Violation::new(
                     format!("{field}.name"),

@@ -407,12 +407,15 @@ pub struct ApplyContext<'a> {
     pub jobs: &'a BTreeMap<String, String>,
     /// The ids this apply gives its services, by name.
     pub services: &'a BTreeMap<String, String>,
+    /// Private addresses predicted without holding ports.
+    pub ports: &'a std::collections::HashMap<String, u16>,
+    pub replace: bool,
     pub dry_run: bool,
     pub now: DateTime<Utc>,
 }
 
 /// A module that owns one part of a manifest. The apply calls, in order: [`check`](Self::check)
-/// (with every other check, before anything is written), [`plan`](Self::plan), then, unless it
+/// (which fills in the plan before anything is written), then, unless it
 /// is a dry run, [`create`](Self::create) inside the apply's transaction and
 /// [`after_commit`](Self::after_commit) once it has committed. Pipelines call
 /// [`list`](Self::list) and [`remove`](Self::remove).
@@ -431,10 +434,8 @@ pub trait ManifestPart: Send + Sync {
         &self,
         state: &AppState,
         cx: &ApplyContext<'_>,
+        plan: &mut Plan,
     ) -> anyhow::Result<Vec<Violation>>;
-
-    /// Adds warnings about this part to the plan. Most parts cost nothing and add nothing.
-    fn plan(&self, _cx: &ApplyContext<'_>, _plan: &mut Plan) {}
 
     /// Writes this part's entries in the apply's transaction and adds them to `applied`.
     async fn create(

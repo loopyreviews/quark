@@ -100,7 +100,7 @@ const HELP: &[Entry] = &[
     (
         "job retry",
         "",
-        "Submits the job's spec again as a new job, which waits in the queue like any other. The old job stays as it was. --dry-run estimates the new attempt instead; --wait waits for it to finish.",
+        "Submits the job's spec again as a new job, which waits in the queue like any other. A failed or stopped stage also brings back stages that failed waiting for it. After success, retry any later successful stage separately. --dry-run estimates the new attempt instead; --wait waits for it to finish.",
         "quark job retry train\n  quark job retry j-4kz7n2qf8m --wait --timeout 2h\n  quark job retry train --dry-run",
     ),
     (
@@ -179,7 +179,7 @@ const HELP: &[Entry] = &[
     (
         "service url",
         "",
-        "Prints the service's addresses, one per line: the private gateway address and, when it is exposed, the public one. --public or --private picks one.",
+        "Prints the service's addresses, one per line: any private gateway addresses and the public one if published. --public or --private picks one.",
         "quark service url demo\n  open \"$(quark service url demo --public)\"",
     ),
     (
@@ -303,8 +303,8 @@ const HELP: &[Entry] = &[
     (
         "dashboard create",
         "",
-        "From a file (-f) or flags. Targets (--job, --service, --pipeline) scope the dashboard's queries; each --chart is title=...;query=...;kind;unit;legend;width (see quark explain dashboards). Without charts, the default charts for the targets are used.",
-        "quark dashboard create --name train --job train\n  quark dashboard create --name loss --job train --chart 'title=Loss;query=train_loss{quark_id=\"$job\"}'\n  quark dashboard create -f dashboard.yaml",
+        "From a file (-f) or flags. Targets (--job, --service, --pipeline) scope the dashboard's queries; each --chart is title=...;query=...;kind;unit;legend;width (see quark explain dashboards). Include at least one chart.",
+        "quark dashboard create --name loss --job train --chart 'title=Loss;query=train_loss{quark_id=\"$job\"}'\n  quark dashboard create -f dashboard.yaml",
     ),
     (
         "dashboard update",
@@ -346,7 +346,7 @@ const HELP: &[Entry] = &[
         "control create",
         "",
         "A control page lets people who do not use Quark start, stop, restart or watch chosen jobs and services. Name targets with --job and --service; limit what it may do with --action. Access works as for services (quark explain service-spec).",
-        "quark control create --name demo --service demo --action start --action stop --ttl 7d\n  quark control create --name sweep --job train --public --access password --password-secret demo-password",
+        "quark control create --name demo-control --service demo --action start --action stop --ttl 7d\n  quark control create --name sweep --job train --public --access password --password-secret demo-password",
     ),
     (
         "control url",

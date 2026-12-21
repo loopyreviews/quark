@@ -881,3 +881,100 @@ async fn replace_cancel_and_delete() {
         "not_found"
     );
 }
+
+#[tokio::test]
+async fn plan_lists_pages_addresses_and_missing_secrets_without_writing() {
+    let s = Server::start_with(|c| {
+        c.gateway.private_url = Some("https://{label}.example.com".into());
+        c.metrics.prometheus_url = Some("http://localhost:1".parse().unwrap());
+    })
+    .await;
+    let ada = s.setup().await;
+    let mut m = manifest("exp");
+    m["dashboards"] = json!([{"name":"loss", "target":{"job":"train"}, "charts":[{"title":"Loss","query":"up"}]}]);
+    m["controls"] = json!([{"name":"buttons","jobs":["train"],"actions":["start","stop"]}]);
+    let mut bad = m.clone();
+    bad["jobs"][0]["secrets"] = json!([{"name":"data-key"}]);
+    bad["services"][0]["secrets"] = json!([{"name":"data-key"}]);
+    bad["services"][0]["expose"] = json!({"access":{"mode":"password","secret":"board-key"}});
+    bad["controls"][0]["expose"] = json!({"access":{"mode":"password","secret":"control-key"}});
+    let plan = s
+        .post("/api/v1/apply?dry_run=true")
+        .session(&ada)
+        .json(bad)
+        .send()
+        .await
+        .json();
+    assert_eq!(
+        plan["missing_secrets"],
+        json!(["board-key", "control-key", "data-key"]),
+        "{plan}"
+    );
+    assert_eq!(plan["ok"], false);
+    assert_eq!(
+        plan["dashboards"][0],
+        json!({"name":"loss","action":"create"})
+    );
+    assert_eq!(plan["controls"][0]["action"], "create");
+    assert_eq!(
+        plan["controls"][0]["urls"][0]["url"],
+        "https://buttons-ada.example.com"
+    );
+    assert_eq!(
+        plan["services"][0]["urls"][0]["url"],
+        "https://board-ada.example.com"
+    );
+    assert!(s.state.store.routes().await.unwrap().is_empty());
+    let r = s
+        .post("/api/v1/apply")
+        .session(&ada)
+        .json(m.clone())
+        .send()
+        .await;
+    assert_eq!(r.status, 201, "{}", r.text());
+    let plan = s
+        .post("/api/v1/apply?dry_run=true&replace=true")
+        .session(&ada)
+        .json(m)
+        .send()
+        .await
+        .json();
+    assert_eq!(plan["ok"], true, "{plan}");
+    for kind in ["controls", "dashboards"] {
+        assert_eq!(plan[kind][0]["action"], "replace");
+    }
+}
+
+#[tokio::test]
+async fn plan_predicts_port_exhaustion_without_consuming_a_port() {
+    let s = Server::start_with(|c| {
+        c.gateway.private_url = None;
+        c.gateway.ports = Some("31000-31000".parse().unwrap());
+    })
+    .await;
+    let ada = s.setup().await;
+    let info = s.get("/api/v1/info").session(&ada).send().await.json();
+    assert_eq!(info["gateway"]["ports"], "31000-31000");
+    let mut m = manifest("exp");
+    m["controls"] = json!([{"name":"buttons","jobs":["train"],"actions":["start"]}]);
+    let plan = s
+        .post("/api/v1/apply?dry_run=true")
+        .session(&ada)
+        .json(m.clone())
+        .send()
+        .await
+        .json();
+    assert!(
+        plan["services"][0]["urls"][0]["url"]
+            .as_str()
+            .unwrap()
+            .ends_with(":31000")
+    );
+    assert_eq!(plan["controls"][0]["urls"], json!([]));
+    assert!(s.state.store.gateway_ports().await.unwrap().is_empty());
+    let r = s.post("/api/v1/apply").session(&ada).json(m).send().await;
+    assert_eq!(r.status, 201, "{}", r.text());
+    for kind in ["controls", "services"] {
+        assert_eq!(plan[kind][0]["urls"], r.json()[kind][0]["urls"]);
+    }
+}

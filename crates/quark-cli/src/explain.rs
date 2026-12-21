@@ -129,8 +129,9 @@ JSON), or both: flags override the file. Maps (env, labels) merge; lists replace
                                              compute units reserved at start.
   retries                    --retries       Failed attempts retried this many times.
   priority                   --priority      low, normal (default), high, urgent.
-  after                      --after         Jobs that must finish first (ids, or names in a
-                                             manifest).
+  after                      --after         Jobs that must finish first (id, name or
+                                             PIPELINE/STAGE). Inside a manifest use local names
+                                             or qualify an existing stage.
   after_policy               --after-policy  succeeded (default) or finished.
   runtime                    --runtime       container (default) or native.
   node / pool                --node, --pool  Pin to a node or a pool.
@@ -178,16 +179,18 @@ A service is long-running HTTP behind Quark's gateway. Flags, a file (-f), or bo
                                      permission). Otherwise it is temporary:
   ttl                   --ttl        How long a temporary service lives (default 1h). It is
                                      deleted when the time is up; `service extend` adds time.
-  expose.public         --public     Also publish on a public hostname under an
+  expose.public         --public     Publish on a public hostname under an
                                      integration's domain (needs public_services).
   expose.hostname       --hostname   A full hostname under an integration's domain.
   expose.access         --access     Who gets in; see below.
   health.path           --health-path  Ready when it answers 2xx or 3xx.
   metrics, volumes, node, pool, labels: as for jobs.
 
-Addresses: every service has a private URL on Quark's gateway, reachable wherever the gateway
-is. --public also publishes it on <name>-<you>.<domain> under an integration's domain
-(quark integration list); it needs the public_services permission (quark whoami).
+For services and controls, check `quark version --json` under .server.gateway. A private
+address needs a private_url pattern or a free port in ports. Without either, urls is empty
+unless published. Only when asked to share, use --public (expose.public: true) with password
+access. This needs .user.policy.public_services in `quark whoami --json` and a ready domain
+in .server.gateway.public_domains. Check the planned addresses with `quark apply --dry-run`.
 
 Access (expose.access in a file):
   quark      {mode: quark, users: [grace]}   The default. Signed-in Quark users: you, admins and
@@ -249,7 +252,10 @@ mounted by several jobs pins them all to the node where it was created.
 
   --dry-run    Prints the plan and creates nothing. Exit 2 if the plan is not ok. Its JSON:
                  ok            false when anything would be refused
-                 jobs[], services[]   {name, estimate} per item, in manifest order
+                 jobs[], services[]   name and estimate per item, in manifest order
+                 dashboards[], controls[]   name and action (create or replace)
+                 services[].urls, controls[].urls   {url, public} entries, [] if no address
+                 missing_secrets   names to set before applying
                  max_cost      the most the jobs can cost together, in CU, one attempt each
                  service_rate  CU per hour the services hold while they run; each service's
                                own estimate has what it can cost over its ttl
@@ -259,14 +265,19 @@ mounted by several jobs pins them all to the node where it was created.
                --replace cancels that work first.
   --wait       Waits until every job finished (exit 1 if one failed).
 
-`quark pipeline list|get|wait|cancel|delete` work on what was applied.
+On apply without --wait, read .jobs[].spec.name and .jobs[].id, .dashboards[].url,
+.services[].urls and .controls[].urls. The plan is in .plan. A dry run returns the plan
+itself, with .jobs[].name. `quark pipeline list|get|wait|cancel|delete` work on what was applied.
 
 A pipeline is its newest work, one job per stage. Applying its name again with jobs, or
 `quark job retry` on one of its jobs, puts the new job in the old one's place: a pipeline that
 failed, was fixed and applied again succeeds when the new jobs do. Control pages and the
-dashboards a manifest made follow the new job. When the job that is run again had failed or
-was stopped, the stages that failed waiting for it are submitted again after it: one retry is
-enough. The jobs that were replaced stay jobs, with their logs:
+dashboards a manifest made follow the new job. Start on a control page works like retry.
+After a stop or failure, stages that failed waiting for that run or still need its success
+are submitted again after it. Held or cancelled stages stay put. After success, Start reruns
+that stage alone. Later successes stand. To evaluate again, retry the evaluation stage itself
+(`quark job retry moons/evaluate`). A stage still blocked on an older failure can also return.
+The jobs that were replaced stay jobs, with their logs:
 `quark job list --pipeline NAME`. `quark pipeline delete` removes them too.
 ";
 
@@ -295,7 +306,7 @@ reason quota. Weeks start Monday 00:00 UTC; months are calendar months in UTC.
   queue_ahead     jobs that would be ahead of it
   week, month     your windows after reserving it: used, reserved, limit, remaining
   within_limits   false: it would wait with reason quota
-  violations      what policy or the cluster refuses, {field, code, message} (exit 3)
+  violations      problems as {field, code, message} (exit 2 if unschedulable, else 3)
   warnings        why it would wait, and what the start estimate assumes
   suggestions     how to start sooner or pay less: a shorter max_runtime that starts now,
                   memory or CPU that costs nothing extra, a worker count that fits
@@ -397,16 +408,18 @@ const OUTPUT: &str = "\
 OUTPUT, WAITING AND RETRIES
 
 On a terminal commands print tables with relative times. When stdout is not a terminal, or with
---json / -o json, stdout carries exactly the API's JSON and nothing else; -o yaml is the same
-document as YAML and -o name prints ids. Notes and progress go to stderr.
+--json / -o json, commands normally print JSON. -o yaml prints YAML and -o name prints ids.
+Service, control and dashboard url commands print one address per line even through a pipe.
+Ask for JSON explicitly for the dashboard string or the service and control arrays.
+A create or apply with no gateway address adds a warnings array to the result. Notes and
+progress go to stderr.
 
 Lists: off a terminal, list commands page through everything; --limit N caps them and
 --cursor continues from a next_cursor.
 
-Names: jobs may be named by id or name. A name several jobs share is refused (exit 2, code
-invalid_request) with one violation per job, code ambiguous_name, giving its id; use an id.
-The exception is a pipeline's stage: jobs of one name in one pipeline are the same stage run
-again, and the name is the newest of them.
+Name a job by id, by name or as PIPELINE/STAGE (moons/train) for the current stage.
+Earlier runs of one stage share its bare name. Other clashes are refused (exit 2,
+invalid_request, violations with code ambiguous_name). Use a qualified stage or an id.
 
 Writes: every creating command sends an Idempotency-Key and reuses it on its own retries, so a
 retry never creates twice. Pass --idempotency-key to make a whole command safe to repeat.
@@ -515,7 +528,7 @@ A workload's series end with it: its last pushed values are read once more as it
 instant query about a finished job is therefore empty; ask over a range (--since 2h) or for
 last_over_time(train_loss{quark_id=\"$job\"}[2h]). Pushed values are read every 15 seconds.
 
-A dashboard is a name, a title, a target and charts. The target is {job, service, pipeline}
+A dashboard needs a name and at least one chart. Title and target are optional. The target is {job, service, pipeline}
 (ids, or names in a manifest); $job, $service and $pipeline in queries become the target's
 id or pipeline name. A chart is title, query, kind (timeseries, the default, stat, gauge,
 bar or table), unit (a Grafana unit: short, percentunit, bytes, s, reqps), legend (like
@@ -524,9 +537,9 @@ bar or table), unit (a Grafana unit: short, percentunit, bytes, s, reqps), legen
   quark dashboard create --name train --job train \\
       --chart 'title=Loss;query=train_loss{quark_id=\"$job\"}' \\
       --chart 'title=Accuracy;query=train_accuracy{quark_id=\"$job\"};kind=stat;unit=percentunit'
-  quark dashboard create --name train --job train      # without --chart: the default charts
   quark dashboard url train                            # the link to send
-  quark dashboard get train -o yaml > train.yaml       # edit, then dashboard update -f
+  quark dashboard get train --json | jq .spec > train.json
+  quark dashboard update train -f train.json           # after editing the spec
 
 In a manifest, dashboards: [{name, title, target, charts}] (quark explain manifest). One made
 that way follows its stage: when the stage is run again, its job is the new one.
@@ -554,7 +567,7 @@ Choosing a shape:
 A sweep that runs after a shared preparation step: write a manifest (quark explain manifest),
 then quark apply -f sweep.yaml --dry-run, and quark apply -f sweep.yaml --wait.
 
-A temporary demo with a password:
+A temporary demo with a password, when asked to share it publicly:
   printf '%s' \"$PASSWORD\" | quark secret set demo-password
   quark service create --name demo --image ada/demo:1 --port 8080 --cpu 1 --memory 1Gi \\
       --ttl 2h --public --access password --password-secret demo-password --wait

@@ -95,7 +95,7 @@ service as the patch would leave it, counted against what it already holds.
 |---|---|---|---|
 | `GET /healthz` | none | `ok` | Liveness. Not under `/api/v1`. |
 | `GET /readyz` | none | `ok` or 503 | The database opens and the cluster answers. Not under `/api/v1`. |
-| `GET /info` | none | `ServerInfo` | Version, setup state, address and features for anyone. The registry's hosts, the gateway's private address and the public domains are filled in only for a signed-in caller, so `features.public_services` is `false` for anyone else. The private address is empty while the gateway is off. |
+| `GET /info` | none | `ServerInfo` | Version, setup state, address and features for anyone. The registry's hosts, the gateway's private address and the public domains are filled in only for a signed-in caller, so `features.public_services` is `false` for anyone else. The gateway reports `private_url` (pattern or empty string), optional `ports` (inclusive range such as `31000-31099`, signed in only), and `public_domains` (ready domains the caller may use). |
 | `GET /settings` | read | `Settings` | Everyone may read; the weights and limits are not secret |
 | `PUT /settings` | admin | `Settings` | Replaces the whole document |
 | `GET /events` | read | SSE of `Change` | One `data:` line per change; a comment line every 20 s keeps it open. Members only hear about their own things and platform topics. A listener that falls too far behind gets `{"topic":"resync"}`: fetch everything again. The stream ends when the credential stops being valid. `topic` is one of `jobs`, `services`, `pipelines`, `queue`, `nodes`, `users`, `images`, `registry`, `secrets`, `volumes`, `dashboards`, `integrations`, `controls`, `routes`, `settings`. |
@@ -242,7 +242,9 @@ A temporary service (the default) has a `ttl` and is removed when it runs out; `
 `ServicePatch` adds time, up to the policy's `max_temporary_ttl` from now. A persistent service
 (`persistent: true`) needs the `persistent_services` permission and runs until it is stopped.
 
-Every service gets a private URL on the gateway. `expose.public: true` also publishes it on
+A private service or control URL needs a gateway address pattern or a free gateway port.
+With neither, `urls` is empty unless published. `expose.public: true` needs the owner's
+`public_services` permission and publishes on
 `<service>-<owner>.<domain>`, or on `expose.hostname`, under the domain of an integration the
 owner may use. Under the domain of a platform integration, a member's `expose.hostname` must
 be one label below the domain, where the wildcard record already reaches; the domain itself and
@@ -282,6 +284,15 @@ another one that did not succeed is left as it is, with an event that says so. J
 and cancelled jobs stay as they are. What matters is the run named in `after`. Retrying a
 successful run leaves jobs waiting for that run alone, but still brings back jobs that failed
 waiting for an earlier run of the same stage.
+
+A dry run returns a `Plan`. A real apply returns `Applied` with that plan under `plan`.
+The plan's `jobs` and `services` list `name` and `estimate` in manifest order. Its `dashboards`
+and `controls` list `name` and `action` (`create`, or `replace` for an existing page of the
+pipeline being replaced). Each planned service and control includes `urls`, an array of
+`{url, public}`, empty when there is no address. A dry run reserves no port or hostname.
+`missing_secrets` lists missing job, service and password secret names once each, sorted.
+Their field paths appear in `violations`. In the applied objects read `jobs[].spec.name` and
+`services[].spec.name`.
 
 In a `Plan`, `max_cost` is the most the jobs can cost together, one attempt each. Services are
 not in it: `service_rate` is what they hold per hour, and each service's own estimate carries

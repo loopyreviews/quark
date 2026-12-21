@@ -79,6 +79,7 @@ impl Charge {
 /// Every problem with a submission, by kind.
 #[derive(Debug, Default)]
 pub struct Problems {
+    missing_secrets: Vec<String>,
     validation: Vec<Violation>,
     policy: Vec<Violation>,
     refusals: Vec<(String, ApiError)>,
@@ -175,6 +176,7 @@ impl Problems {
     }
 
     fn extend(&mut self, other: Problems) {
+        self.missing_secrets.extend(other.missing_secrets);
         self.validation.extend(other.validation);
         self.policy.extend(other.policy);
         self.refusals.extend(other.refusals);
@@ -301,6 +303,7 @@ async fn check_secrets(
 ) -> anyhow::Result<()> {
     for (field, name) in names {
         if state.store.sealed_secret(&owner.id, &name).await?.is_none() {
+            p.missing_secrets.push(name.clone());
             p.validation.push(Violation::new(
                 field,
                 "not_found",
@@ -1206,6 +1209,7 @@ pub async fn apply(
             url: None,
         });
         planned_jobs.push(PlannedItem {
+            urls: None,
             name: spec.name.clone(),
             estimate: with_violations(d.estimate.clone(), &p),
         });
@@ -1217,9 +1221,17 @@ pub async fn apply(
         - replacing.len().min(old_services.len());
     let mut service_ids = BTreeMap::new();
     let mut service_drafts = Vec::new();
+    let ports = crate::exposure::ports::preview(
+        state,
+        who.owner,
+        &manifest,
+        replacing.values().cloned().collect(),
+        replace,
+    )
+    .await?;
     let mut planned_services = Vec::new();
     for (i, spec) in manifest.services.iter().enumerate() {
-        let (d, p) = draft_service(
+        let (mut d, p) = draft_service(
             state,
             who,
             &policy,
@@ -1230,8 +1242,14 @@ pub async fn apply(
             &snap,
         )
         .await?;
+        // Port allocation breaks creation-time ties by hostname. Use one instant for
+        // the entire manifest so validation latency cannot change the predicted order.
+        for route in &mut d.routes {
+            route.created_at = now;
+        }
         service_ids.insert(spec.name.clone(), d.id.clone());
         planned_services.push(PlannedItem {
+            urls: Some(exposure::route_urls(state, &d.routes, &ports)),
             name: spec.name.clone(),
             estimate: with_violations(d.estimate.clone(), &p),
         });
@@ -1297,6 +1315,8 @@ pub async fn apply(
     }
 
     let cx = ApplyContext {
+        ports: &ports,
+        replace,
         owner: who.owner,
         manifest: &manifest,
         pipeline: manifest.pipeline.as_deref(),
@@ -1311,9 +1331,21 @@ pub async fn apply(
         .into_iter()
         .filter(|p| seams::manifest_uses(&manifest, p.name()))
         .collect();
+    let mut plan = Plan {
+        jobs: planned_jobs,
+        services: planned_services,
+        dashboards: Vec::new(),
+        controls: Vec::new(),
+        missing_secrets: std::mem::take(&mut problems.missing_secrets),
+        max_cost,
+        service_rate,
+        violations: Vec::new(),
+        warnings,
+        ok: true,
+    };
     // A part's violations are policy when their code says so (`policy_...`), validation otherwise.
     for part in &parts {
-        for v in part.check(state, &cx).await? {
+        for v in part.check(state, &cx, &mut plan).await? {
             if v.code.starts_with("policy_") {
                 problems.policy.push(v);
             } else {
@@ -1321,18 +1353,8 @@ pub async fn apply(
             }
         }
     }
-    let mut plan = Plan {
-        jobs: planned_jobs,
-        services: planned_services,
-        max_cost,
-        service_rate,
-        violations: Vec::new(),
-        warnings,
-        ok: true,
-    };
-    for part in &parts {
-        part.plan(&cx, &mut plan);
-    }
+    plan.missing_secrets.sort();
+    plan.missing_secrets.dedup();
     plan.violations = problems.violations();
     plan.ok = plan.violations.is_empty();
     if dry_run {

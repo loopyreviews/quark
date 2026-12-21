@@ -21,6 +21,7 @@ use crate::{render, spec};
 
 pub fn run(ctx: &Ctx, cmd: JobSub) -> Result<i32> {
     match cmd {
+        JobSub::Estimate(a) => estimate(ctx, a),
         JobSub::Submit(a) => submit(ctx, a),
         JobSub::List(a) => list(ctx, a),
         JobSub::Get(a) => {

@@ -1172,3 +1172,9 @@ export function grafanaStandIn(pathname: string, res: ServerResponse, _req: Inco
 export function addDashboards(world: World, ...made: Dashboard[]): void {
   state(world).dashboards.push(...made);
 }
+
+/** Remove the dashboards of a pipeline that is being replaced. */
+export function removeDashboards(world: World, old: Dashboard[]): void {
+  const s = state(world);
+  s.dashboards = s.dashboards.filter((d) => !old.includes(d));
+}

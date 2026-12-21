@@ -67,6 +67,49 @@ pub(crate) fn show(ctx: &Ctx, v: &Value, table: fn(bool, &Value) -> Result<Strin
     Ok(0)
 }
 
+/// URL commands print lines even through a pipe, unless a document format was requested.
+fn url_format(ctx: &Ctx) -> Format {
+    if ctx.global.json {
+        Format::Json
+    } else {
+        ctx.global.output.unwrap_or(Format::Table)
+    }
+}
+
+/// Add CLI guidance to a creation result, keeping all the server's fields in place.
+fn show_created(
+    ctx: &Ctx,
+    mut v: Value,
+    kind: &str,
+    table: fn(bool, &Value) -> Result<String>,
+) -> Result<i32> {
+    let mut warnings = Vec::new();
+    let mut check = |kind: &str, item: &Value| {
+        if item["urls"].as_array().is_some_and(Vec::is_empty) {
+            let name = item["spec"]["name"].as_str().unwrap_or_default();
+            warnings.push(format!("{kind} {name} has no gateway address. Ask an admin for a private gateway URL or a free port. Only if sharing was requested, set expose.public: true (--public) with password access. This needs public_services and a ready domain."));
+        }
+    };
+    if kind == "pipeline" {
+        for (key, noun) in [("services", "Service"), ("controls", "Control")] {
+            for item in v[key].as_array().into_iter().flatten() {
+                check(noun, item);
+            }
+        }
+    } else {
+        check(kind, &v);
+    }
+    if !warnings.is_empty() {
+        if matches!(ctx.out.format, Format::Table | Format::Name) {
+            for warning in &warnings {
+                ctx.out.warn(warning);
+            }
+        }
+        v["warnings"] = serde_json::json!(warnings);
+    }
+    show(ctx, &v, table)
+}
+
 /// Reports a change that answered with no body (a delete). People get a sentence, `-o name`
 /// gets the id, and JSON and YAML get nothing: the API returned nothing and exit 0 says it worked.
 pub(crate) fn done(ctx: &Ctx, sentence: &str, id: &str) -> Result<i32> {
@@ -91,13 +134,7 @@ pub(crate) fn list_limit(ctx: &Ctx, l: &ListArgs) -> Option<usize> {
     }
 }
 
-/// The id of a job named by id or by name. A name that several of the caller's jobs share is
-/// refused with the list of them, because acting on the wrong one cannot be undone.
-///
-/// Within one pipeline a name is a stage, and the newest job of that name holds the stage: the
-/// ones before it were replaced by a retry or by a new apply, which is how the server reads the
-/// pipeline too. Jobs that share a name inside one pipeline are therefore not ambiguous, and a
-/// pipeline that was run again still answers to `quark job logs train`.
+/// The pipeline view alone knows which jobs still hold stages. The jobs list includes history.
 pub(crate) fn resolve_job(client: &Client, reference: &str) -> Result<String> {
     let r = reference.trim();
     if is_id(IdKind::Job, r) {
@@ -106,50 +143,81 @@ pub(crate) fn resolve_job(client: &Client, reference: &str) -> Result<String> {
     if r.is_empty() {
         return Err(CliError::usage("A job id or name is required."));
     }
-    let page = client.list(
-        Call::get("/jobs").query("name", r),
-        Some(quark_model::PAGE_MAX as usize),
-        None,
-    )?;
-    let jobs: Vec<Job> = parse(&page["items"]).unwrap_or_default();
+    if let Some((pipeline, stage)) = r.split_once('/') {
+        if pipeline.is_empty() || stage.is_empty() || stage.contains('/') {
+            return Err(CliError::usage("Name a stage as PIPELINE/STAGE."));
+        }
+        return current_stage(client, pipeline, stage);
+    }
+    let page = client.list(Call::get("/jobs").query("name", r), None, None)?;
+    let jobs: Vec<Job> = parse(&page["items"])?;
+    resolve_name(r, &jobs, |pipeline| current_stage(client, pipeline, r))
+}
+
+fn resolve_name(
+    r: &str,
+    jobs: &[Job],
+    current: impl FnOnce(&str) -> Result<String>,
+) -> Result<String> {
     let matching: Vec<&Job> = jobs.iter().filter(|j| j.spec.name == r).collect();
+    let pipelines = matching
+        .iter()
+        .filter_map(|j| j.spec.pipeline.as_deref())
+        .collect::<std::collections::BTreeSet<_>>();
+    if let Some(pipeline) = pipelines.first()
+        && pipelines.len() == 1
+        && matching.iter().all(|j| j.spec.pipeline.is_some())
+    {
+        return current(pipeline);
+    }
     match matching.as_slice() {
         [] => Err(
             CliError::not_found(format!("You have no job named \"{r}\"."))
                 .hint("List your jobs with quark job list, or name the job by its id (j-...)."),
         ),
         [one] => Ok(one.id.clone()),
-        many if many[0].spec.pipeline.is_some()
-            && many
-                .iter()
-                .all(|j| j.spec.pipeline == many[0].spec.pipeline) =>
-        {
-            let newest = many
-                .iter()
-                .max_by(|a, b| (a.submitted_at, &a.id).cmp(&(b.submitted_at, &b.id)));
-            Ok(newest.map(|j| j.id.clone()).unwrap_or_default())
+        many => {
+            let mut choices: Vec<_> = pipelines.iter().map(|p| format!("{p}/{r}")).collect();
+            choices.extend(many.iter().map(|j| j.id.clone()));
+            Err(
+                CliError::usage(format!("{} of your jobs are named \"{r}\".", many.len()))
+                    .with_violations(
+                        many.iter()
+                            .map(|j| {
+                                Violation::new(
+                                    "job",
+                                    "ambiguous_name",
+                                    format!(
+                                        "{} is {} (submitted {})",
+                                        j.id,
+                                        j.state.as_str(),
+                                        j.submitted_at.format("%Y-%m-%d %H:%M UTC")
+                                    ),
+                                )
+                            })
+                            .collect(),
+                    )
+                    .hint(format!("Choose one of {}.", choices.join(", "))),
+            )
         }
-        many => Err(
-            CliError::usage(format!("{} of your jobs are named \"{r}\".", many.len()))
-                .with_violations(
-                    many.iter()
-                        .map(|j| {
-                            Violation::new(
-                                "job",
-                                "ambiguous_name",
-                                format!(
-                                    "{} is {} (submitted {})",
-                                    j.id,
-                                    j.state.as_str(),
-                                    j.submitted_at.format("%Y-%m-%d %H:%M UTC")
-                                ),
-                            )
-                        })
-                        .collect(),
-                )
-                .hint("Name the job by its id."),
-        ),
     }
+}
+
+fn current_stage(client: &Client, pipeline: &str, stage: &str) -> Result<String> {
+    let view = client.get(&format!("/pipelines/{}", seg(pipeline)))?;
+    stage_id(&view["jobs"], pipeline, stage)
+}
+
+fn stage_id(jobs: &Value, pipeline: &str, stage: &str) -> Result<String> {
+    let job = jobs
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|j| j["spec"]["name"] == stage);
+    job.and_then(|j| j["id"].as_str()).map(str::to_owned).ok_or_else(|| {
+        CliError::not_found(format!("Pipeline {pipeline} has no current stage named {stage}."))
+            .hint(format!("List its stages with quark pipeline get {pipeline}, or use a job id for an earlier run."))
+    })
 }
 
 /// Resolves every entry of an `after` list.
@@ -309,5 +377,48 @@ pub(crate) fn copy_stream(mut resp: reqwest::blocking::Response) -> Result<(Pipe
             }
             Err(_) => return Ok((Piped::Broke, written)),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn history_shares_one_stage_but_distinct_pipelines_and_standalone_jobs_do_not() {
+        let job = |id, pipeline: Option<&str>| -> Job {
+            parse(&serde_json::json!({
+                "id": id, "owner":"ada", "state":"succeeded", "submitted_at":"2026-01-01T00:00:00Z",
+                "max_runtime":60, "attempt":1, "cu":{"rate":1,"used":0,"reserved":0},
+                "spec":{"name":"train","pipeline":pipeline,"image":"ada/train:1","resources":{"cpu":"1","memory":"1Gi"}}
+            })).unwrap()
+        };
+        let mut jobs = vec![job("j-old", Some("moons")), job("j-now", Some("moons"))];
+        assert_eq!(
+            resolve_name("train", &jobs, |p| {
+                assert_eq!(p, "moons");
+                Ok("j-now".into())
+            })
+            .unwrap(),
+            "j-now"
+        );
+        for pipeline in [Some("stars"), None] {
+            jobs.push(job("j-other", pipeline));
+            let error = resolve_name("train", &jobs, |_| panic!("ambiguous")).unwrap_err();
+            let hint = error.hint.unwrap();
+            assert!(hint.contains("moons/train") && hint.contains("j-other"));
+            assert_eq!(hint.contains("stars/train"), pipeline.is_some());
+            jobs.pop();
+        }
+    }
+
+    #[test]
+    fn a_removed_stage_does_not_fall_back_to_history() {
+        let jobs = serde_json::json!([{"id": "j-current", "spec": {"name": "train"}}]);
+        assert_eq!(stage_id(&jobs, "moons", "train").unwrap(), "j-current");
+        assert_eq!(
+            stage_id(&jobs, "moons", "prep").unwrap_err().exit,
+            quark_model::exit::NOT_FOUND
+        );
     }
 }

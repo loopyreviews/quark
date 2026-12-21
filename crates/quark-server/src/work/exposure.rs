@@ -26,6 +26,21 @@ pub fn private_url(state: &AppState, label: &str) -> Option<String> {
         .then(|| pattern.replace("{label}", label))
 }
 
+pub fn private_hostname(state: &AppState, label: &str) -> Option<String> {
+    // In port mode without a private address pattern the hostname only names the route; people
+    // reach it through its port.
+    private_url(state, label)
+        .and_then(|url| host_of(&url))
+        .or_else(|| {
+            let base = state.config.base_url.host_str()?;
+            state
+                .config
+                .gateway
+                .ports
+                .map(|_| format!("{label}.{base}"))
+        })
+}
+
 fn host_of(url: &str) -> Option<String> {
     url::Url::parse(url).ok()?.host_str().map(str::to_string)
 }
@@ -109,18 +124,7 @@ pub async fn plan_routes_for(
     let now = state.now();
     let label = ids::service_host_label(name, &owner.username);
     let mut routes = Vec::new();
-    // In port mode without a private address pattern the hostname only names the route; people
-    // reach it through its port.
-    let private_host = private_url(state, &label)
-        .and_then(|url| host_of(&url))
-        .or_else(|| {
-            let base = state.config.base_url.host_str()?;
-            state
-                .config
-                .gateway
-                .ports
-                .map(|_| format!("{label}.{base}"))
-        });
+    let private_host = private_hostname(state, &label);
     if let Some(hostname) = private_host {
         routes.push(RouteRow {
             hostname,
@@ -144,7 +148,7 @@ pub async fn plan_routes_for(
             return Err(ApiError::not_configured(
                 "A public service needs a ready Cloudflare integration, and there is none this account can use.",
             )
-            .hint("Connect Cloudflare under integrations, or ask an admin to connect one for the platform. Without expose.public the service still gets its private address.")
+            .hint("Connect Cloudflare under integrations, or ask an admin to connect one for the platform. Without expose.public a private address requires a gateway URL pattern or a free gateway port.")
             .into());
         }
         let (hostname, integration) = match &expose.hostname {
@@ -261,9 +265,18 @@ pub async fn urls_of(state: &AppState, service_id: &str) -> anyhow::Result<Vec<S
         .map(|r| r.hostname.clone())
         .collect();
     let ports = crate::exposure::ports::ports_of(state, &private).await?;
+    Ok(route_urls(state, &routes, &ports))
+}
+
+/// Render both the proposed and the stored routes with their respective port assignments.
+pub fn route_urls(
+    state: &AppState,
+    routes: &[RouteRow],
+    ports: &std::collections::HashMap<String, u16>,
+) -> Vec<ServiceUrl> {
     let by_host = state.config.gateway.private_url.is_some();
     let mut urls = Vec::new();
-    for r in &routes {
+    for r in routes {
         if r.public || by_host || state.config.gateway.ports.is_none() {
             urls.push(ServiceUrl {
                 url: url_of(state, r),
@@ -277,7 +290,7 @@ pub async fn urls_of(state: &AppState, service_id: &str) -> anyhow::Result<Vec<S
             });
         }
     }
-    Ok(urls)
+    urls
 }
 
 /// Why a service has no address of its own in port mode, when every port is taken.

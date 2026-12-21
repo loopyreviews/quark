@@ -100,6 +100,69 @@ pub async fn ports_of(
         .collect())
 }
 
+/// Project the allocator without changing routes, the cursor or any held port. Services
+/// are inserted together, then controls one at a time, assigning after each control.
+pub async fn preview(
+    state: &AppState,
+    owner: &quark_store::UserRow,
+    manifest: &quark_model::Manifest,
+    mut removed: std::collections::BTreeSet<String>,
+    replace: bool,
+) -> anyhow::Result<HashMap<String, u16>> {
+    let Some(range) =
+        range(state).filter(|_| !manifest.services.is_empty() || !manifest.controls.is_empty())
+    else {
+        return Ok(HashMap::new());
+    };
+    if let Some(p) = manifest.pipeline.as_deref().filter(|_| replace) {
+        removed.extend(
+            state
+                .store
+                .pipeline_controls(&owner.id, p)
+                .await?
+                .into_iter()
+                .map(|c| c.id),
+        );
+    }
+    let routes = state.store.routes().await?;
+    let kept: std::collections::HashSet<_> = routes
+        .iter()
+        .filter(|r| !r.public && !removed.contains(&r.target_id))
+        .map(|r| &r.hostname)
+        .collect();
+    let held: std::collections::HashSet<_> = state
+        .store
+        .gateway_ports()
+        .await?
+        .into_iter()
+        .filter(|(p, h)| (range.first..=range.last).contains(p) && kept.contains(h))
+        .map(|(p, _)| p)
+        .collect();
+    let waiting = kept.len().saturating_sub(held.len());
+    let free = state
+        .store
+        .gateway_port_order(range.first, range.last)
+        .await?
+        .into_iter()
+        .filter(|p| !held.contains(p))
+        .skip(waiting);
+    let host = |name: &str| {
+        crate::work::exposure::private_hostname(
+            state,
+            &quark_model::ids::service_host_label(name, &owner.username),
+        )
+    };
+    let mut hosts: Vec<_> = manifest
+        .services
+        .iter()
+        .filter_map(|s| host(&s.name))
+        .collect();
+    let mut controls = manifest.controls.iter().filter_map(|c| host(&c.name));
+    hosts.extend(controls.next());
+    hosts.sort();
+    Ok(hosts.into_iter().chain(controls).zip(free).collect())
+}
+
 /// The address of a route through its port: the dashboard's host, over plain HTTP.
 pub fn url(state: &AppState, port: u16) -> String {
     let host = state.config.base_url.host_str().unwrap_or("localhost");

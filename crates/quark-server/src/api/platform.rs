@@ -149,6 +149,11 @@ async fn info(
         registry,
         gateway: GatewayInfo {
             private_url,
+            ports: c
+                .gateway
+                .ports
+                .filter(|_| caller.is_some() && state.has_module("gateway"))
+                .map(|r| r.to_string()),
             public_domains,
         },
         // Configured is not enough: the module that serves the feature must be mounted too.

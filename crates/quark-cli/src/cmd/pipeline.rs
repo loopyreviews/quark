@@ -22,17 +22,18 @@ fn path(name: &str) -> String {
 /// duplicate names and dependency cycles. Fields are prefixed with their place in the manifest.
 pub fn check_manifest(m: &Manifest) -> Vec<Violation> {
     let mut out = m.validate();
-    // In a manifest, `after` names a job of the same manifest or an existing job by id.
+    // External dependencies use an id or an explicit pipeline/stage.
     let names: std::collections::BTreeSet<&str> = m.jobs.iter().map(|j| j.name.as_str()).collect();
     for (i, j) in m.jobs.iter().enumerate() {
         for (k, a) in j.after.iter().enumerate() {
             if !names.contains(a.as_str())
+                && !a.contains('/')
                 && !quark_model::ids::is_id(quark_model::ids::IdKind::Job, a)
             {
                 out.push(Violation::new(
                     format!("jobs[{i}].after[{k}]"),
                     "unknown_job",
-                    format!("\"{a}\" is neither a job in this manifest nor a job id (j-...)."),
+                    format!("\"{a}\" must be a job in this manifest, a pipeline/stage or a job id (j-...)."),
                 ));
             }
         }
@@ -70,13 +71,33 @@ pub fn check_manifest(m: &Manifest) -> Vec<Violation> {
 
 pub fn apply(ctx: &Ctx, a: ApplyArgs) -> Result<i32> {
     let doc = read_document(&a.file)?;
-    let manifest: Manifest = decode(doc, "The manifest")?;
+    let mut manifest: Manifest = decode(doc, "The manifest")?;
     let violations = check_manifest(&manifest);
     if !violations.is_empty() {
         return Err(CliError::validation(violations)
             .hint("Fix the fields named; quark explain manifest lists them."));
     }
     let c = ctx.authed()?;
+    // Leave local references for the server to bind atomically. References to existing
+    // jobs use the same disambiguation as a standalone submit, control or dashboard.
+    let local: std::collections::BTreeSet<_> =
+        manifest.jobs.iter().map(|j| j.name.clone()).collect();
+    for reference in manifest
+        .jobs
+        .iter_mut()
+        .flat_map(|j| &mut j.after)
+        .chain(manifest.controls.iter_mut().flat_map(|c| &mut c.jobs))
+        .chain(
+            manifest
+                .dashboards
+                .iter_mut()
+                .filter_map(|d| d.target.job.as_mut()),
+        )
+    {
+        if !local.contains(reference) {
+            *reference = super::resolve_job(&c, reference)?;
+        }
+    }
     let body = serde_json::to_value(&manifest)
         .map_err(|e| CliError::local(format!("Could not encode the manifest: {e}.")))?;
     if a.dry_run {
@@ -108,7 +129,7 @@ pub fn apply(ctx: &Ctx, a: ApplyArgs) -> Result<i32> {
             .action(what),
     )?;
     if !a.wait {
-        return show(ctx, &v, render::applied);
+        return super::show_created(ctx, v, "pipeline", render::applied);
     }
     let applied: Applied = parse(&v)?;
     let timeout = a.timeout.map(|d| Duration::from_secs(d.secs()));
@@ -120,6 +141,9 @@ pub fn apply(ctx: &Ctx, a: ApplyArgs) -> Result<i32> {
             wait_pipeline(ctx, &c, name, timeout, Duration::from_secs(3))
         }
         None => {
+            if !applied.services.is_empty() || !applied.controls.is_empty() {
+                super::show_created(ctx, v, "pipeline", render::applied)?;
+            }
             // Without a pipeline name, wait for each job; the first failure decides.
             ctx.out.status(&format!(
                 "Applied {} jobs; waiting for them to finish.",
@@ -210,7 +234,7 @@ fn wait_pipeline(
             Ok(Ok((v, p)))
         }
     })?;
-    show(ctx, &v, render::pipeline)?;
+    super::show_created(ctx, v, "pipeline", render::pipeline)?;
     if p.state == "succeeded" {
         return Ok(exit::OK);
     }
