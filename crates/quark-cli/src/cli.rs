@@ -1955,6 +1955,42 @@ pub enum UserSub {
     /// Every active user's name and role (anyone may read it).
     Directory,
     Policy(PolicyCmd),
+    Avatar(AvatarCmd),
+}
+
+/// Set or remove a profile picture: your own, or anyone's for an admin.
+#[derive(Args, Debug)]
+#[command(
+    after_help = "Examples:\n  quark user avatar set ./me.png\n  quark user avatar remove --yes\n  quark user avatar remove --user grace --yes"
+)]
+pub struct AvatarCmd {
+    #[command(subcommand)]
+    pub command: AvatarSub,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum AvatarSub {
+    Set(AvatarSetArgs),
+    #[command(visible_alias = "rm")]
+    Remove(AvatarRemoveArgs),
+}
+
+#[derive(Args, Debug)]
+pub struct AvatarSetArgs {
+    /// A PNG, JPEG or WebP file of at most 512 KiB. A square picture shows best.
+    pub file: PathBuf,
+    /// Whose picture to set. Default: yours. Someone else's needs an admin.
+    #[arg(long, value_name = "USERNAME")]
+    pub user: Option<String>,
+}
+
+#[derive(Args, Debug)]
+pub struct AvatarRemoveArgs {
+    /// Whose picture to remove. Default: yours. Someone else's needs an admin.
+    #[arg(long, value_name = "USERNAME")]
+    pub user: Option<String>,
+    #[command(flatten)]
+    pub yes: YesArgs,
 }
 
 /// Create a user. Without a password the answer carries an invite link valid for 7 days.

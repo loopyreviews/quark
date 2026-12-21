@@ -140,6 +140,12 @@ impl Call {
         self
     }
 
+    /// A body of raw bytes, sent with `content_type`.
+    pub fn raw(mut self, bytes: Vec<u8>, content_type: &str) -> Call {
+        self.body = Body::Raw(bytes, content_type.to_string());
+        self
+    }
+
     pub fn key(mut self, key: Option<String>) -> Call {
         self.idempotency_key = key;
         self
