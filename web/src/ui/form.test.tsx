@@ -1,7 +1,7 @@
 import { act, render, renderHook, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../api/client.ts";
-import { mapViolations, sortViolations, useForm } from "./form.ts";
+import { afterPress, mapViolations, sortViolations, useForm } from "./form.ts";
 import { ErrorLine } from "./page.tsx";
 
 const policyError = () =>
@@ -45,6 +45,62 @@ function setup() {
     }),
   );
 }
+
+// A press as the window hears it: down, then up, then the click's own task is over.
+const pressDown = (button = 0) => window.dispatchEvent(new MouseEvent("mousedown", { button, bubbles: true }));
+const pressUp = async () => {
+  window.dispatchEvent(new MouseEvent("mouseup", { button: 0, bubbles: true }));
+  await new Promise((r) => setTimeout(r, 0));
+};
+
+describe("a field left by pressing something else", () => {
+  it("shows its error only once the press is over, so nothing moves under the pointer", async () => {
+    const { result } = setup();
+    pressDown();
+    act(() => result.current.field("name").onBlur());
+    expect(result.current.field("name").error).toBeNull();
+    await act(pressUp);
+    expect(result.current.field("name").error).toBe("Name the job.");
+  });
+
+  it("stays quiet when that press reset the form", async () => {
+    const { result } = setup();
+    pressDown();
+    act(() => result.current.field("name").onBlur());
+    act(() => result.current.reset());
+    await act(pressUp);
+    expect(result.current.field("name").error).toBeNull();
+  });
+
+  it("does not wait for a press that opens the context menu, or for one that has ended", async () => {
+    const { result } = setup();
+    pressDown(2);
+    act(() => result.current.field("name").onBlur());
+    expect(result.current.field("name").error).toBe("Name the job.");
+
+    const second = setup();
+    pressDown();
+    await act(pressUp);
+    act(() => second.result.current.field("name").onBlur());
+    expect(second.result.current.field("name").error).toBe("Name the job.");
+  });
+
+  it("calls off what waits when the form goes away", async () => {
+    const { result, unmount } = setup();
+    pressDown();
+    act(() => result.current.field("name").onBlur());
+    unmount();
+    await act(pressUp);
+    // The press is over and nothing is left waiting: the next piece of work runs at once.
+    let ran = false;
+    expect(
+      afterPress(() => {
+        ran = true;
+      }),
+    ).toBeNull();
+    expect(ran).toBe(true);
+  });
+});
 
 describe("useForm", () => {
   it("keeps a required field quiet until it is left", () => {

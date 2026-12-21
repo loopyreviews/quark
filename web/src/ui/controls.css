@@ -341,8 +341,27 @@
   font-size: 12px;
   line-height: 16px;
 }
-/* A link that belongs to a field, like "Forgot password?" under the password. */
+/* Something to press that belongs to a field, like "Forgot password?": at the end of the label's
+   line, where no error of the field can take its place or push it. */
+.field.has-action {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 12px;
+}
+.field.has-action > * {
+  grid-column: 1 / -1;
+}
+.field.has-action > .field-label {
+  grid-area: 1 / 1;
+}
+.field.has-action > .field-action {
+  grid-area: 1 / 2;
+  padding: 0 2px;
+  font-size: 12.5px;
+  line-height: 16px;
+}
 .field-link {
+  border-radius: 4px;
   color: var(--ink-soft);
   text-decoration: underline;
   text-decoration-color: var(--line-strong);

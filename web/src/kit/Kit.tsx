@@ -225,7 +225,16 @@ function Fields() {
         <TextField label="Display name" value={b} onChange={setB} error="Use lowercase letters, numbers and hyphens." />
         <TextField label="Image" value={c} onChange={setC} mono placeholder="registry.example.com/ada/trainer:1.4" hint="From Quark's registry or any you can pull." />
         <TextField label="Memory" value={d} onChange={setD} mono suffix="per worker" mark="saving" />
-        <PasswordField label="Password" value="correct-horse-battery" onChange={() => undefined} />
+        <PasswordField
+          label="Password"
+          value="correct-horse-battery"
+          onChange={() => undefined}
+          action={
+            <a className="field-link" href="#kit">
+              Forgot password?
+            </a>
+          }
+        />
         <TextField label="Disabled" value="Your role can't use GPUs." onChange={() => undefined} disabled />
       </div>
       <TextArea label="Environment" value={"EPOCHS=20\nDATA_DIR=/data"} onChange={() => undefined} mono rows={2} />

@@ -1,7 +1,7 @@
 // The signed-out pages: sign in, first-run setup, accept an invite or a reset link, ask for a reset
 // link, confirm a new email address, and approve a device sign-in (the CLI's `quark login` opens
 // `/device?code=`). Each is one card on the ground under the lockup.
-import { useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "../api/client.ts";
 import { acceptInvite, confirmEmail, decideDevice, forgotPassword, getDeviceRequest, getInvite, login, setup } from "../api/endpoints.ts";
 import { PASSWORD_MIN, type Scope } from "../api/types.ts";
@@ -19,6 +19,21 @@ import { RelativeTime } from "../ui/RelativeTime.tsx";
 
 function nextFromUrl(): string {
   return safeNext(new URLSearchParams(location.search).get("next")) ?? paths.overview();
+}
+
+/**
+ * The heading of a result that takes a form's place. The control that had focus is gone with the
+ * form, so the heading takes it: a screen reader reads what happened, and Tab goes on to the
+ * button under it rather than starting over at the top of the page.
+ */
+function ResultTitle({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLHeadingElement>(null);
+  useEffect(() => ref.current?.focus(), []);
+  return (
+    <h1 className="result-title" tabIndex={-1} ref={ref}>
+      {children}
+    </h1>
+  );
 }
 
 export function SignIn() {
@@ -49,7 +64,7 @@ export function SignIn() {
           <PasswordField
             label="Password"
             autoComplete="current-password"
-            hint={
+            action={
               email ? (
                 <a className="field-link" href={paths.forgot()} onClick={(e) => linkClick(e, paths.forgot())}>
                   Forgot password?
@@ -138,7 +153,7 @@ export function ForgotPassword() {
               <Icon name="mail" size={20} />
             </span>
             <div>
-              <h1 className="result-title">Check your email</h1>
+              <ResultTitle>Check your email</ResultTitle>
               <p className="result-line">If {form.values.login.trim()} has an account with a confirmed address, a link to choose a new password is on its way. It works for an hour.</p>
             </div>
           </div>
@@ -201,7 +216,7 @@ export function ConfirmEmail({ token, signedIn }: { token: string; signedIn: boo
               </span>
             </span>
             <div>
-              <h1 className="result-title">Email confirmed</h1>
+              <ResultTitle>Email confirmed</ResultTitle>
               <p className="result-line">Quark now writes to {done}.</p>
             </div>
           </div>
@@ -422,7 +437,7 @@ export function Device() {
               ) : null}
             </span>
             <div>
-              <h1 className="result-title">{decided === "approved" ? "Sign-in approved" : "Sign-in denied"}</h1>
+              <ResultTitle>{decided === "approved" ? "Sign-in approved" : "Sign-in denied"}</ResultTitle>
               <p className="result-line">{decided === "approved" ? "Go back to your terminal; it is signed in now." : "Your terminal will say the sign-in was refused."}</p>
             </div>
           </div>

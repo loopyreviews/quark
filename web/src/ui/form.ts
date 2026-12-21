@@ -5,7 +5,7 @@
 // - submit is disabled while anything is wrong, so a wrong value is never sent;
 // - the server's `violations` land under the fields they name, and anything left over (or an error
 //   with no violations) goes in the red line under the form.
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, errorMessage, isAbort } from "../api/client.ts";
 import type { Violation } from "../api/types.ts";
 
@@ -53,6 +53,65 @@ export function mapViolations<K extends string>(error: unknown, keys: readonly K
   return { fields, line: rest.length ? rest.join(" ") : null };
 }
 
+// ------------------------------------------------------------------------------------- Presses
+
+// A field left by pressing something else must not put its error on the page while the button is
+// still down. The line it adds moves everything under the field, the release lands on something
+// else, and the click is lost: "Forgot password?" under an empty field could not be clicked.
+// So what a blur shows waits until the press is over and its click has been delivered.
+let pressed = false;
+const waiting = new Set<() => void>();
+
+function flush() {
+  if (pressed) {
+    return;
+  }
+  const run = [...waiting];
+  waiting.clear();
+  for (const fn of run) {
+    fn();
+  }
+}
+
+function release() {
+  pressed = false;
+  if (waiting.size) {
+    // The click comes in the same task as the release, so a timer runs after it.
+    setTimeout(flush, 0);
+  }
+}
+
+if (typeof window !== "undefined") {
+  const press = (e: Event) => {
+    // Only the main button makes a click. A press that opens the context menu may never be released.
+    if ((e as MouseEvent).button === 0) {
+      pressed = true;
+    }
+  };
+  window.addEventListener("pointerdown", press, true);
+  window.addEventListener("mousedown", press, true);
+  for (const type of ["pointerup", "mouseup", "pointercancel", "dragend", "contextmenu", "keydown"]) {
+    window.addEventListener(type, release, true);
+  }
+  // Not captured: a field's own blur passes the window on its way down, and is not the window's.
+  window.addEventListener("blur", release);
+}
+
+/**
+ * Runs `fn` now, or once the press in progress is over and its click delivered. Use it for what a
+ * blur puts on the page. When it waits, it returns a way to call it off; null when it ran at once.
+ */
+export function afterPress(fn: () => void): (() => void) | null {
+  if (!pressed) {
+    fn();
+    return null;
+  }
+  waiting.add(fn);
+  return () => {
+    waiting.delete(fn);
+  };
+}
+
 function isEmpty(v: unknown): boolean {
   return v === "" || v === null || v === undefined || (Array.isArray(v) && v.length === 0);
 }
@@ -82,6 +141,15 @@ export function useForm<V extends Record<string, unknown>>({ initial, rules = {}
   const [busy, setBusy] = useState(false);
   const initialRef = useRef(initial);
   const keys = useMemo(() => Object.keys(initial) as K[], [initial]);
+  // Blurs still waiting for a press to end. A reset, or the form going away, calls them off.
+  const pending = useRef(new Set<() => void>());
+  const callOff = useCallback(() => {
+    for (const cancel of pending.current) {
+      cancel();
+    }
+    pending.current.clear();
+  }, []);
+  useEffect(() => callOff, [callOff]);
 
   /** Every field's current problem, shown or not. */
   const problems = useMemo(() => {
@@ -128,7 +196,18 @@ export function useForm<V extends Record<string, unknown>>({ initial, rules = {}
   const field = <F extends K>(k: F): FieldBinding<V[F]> => ({
     value: values[k],
     onChange: (v) => set(k, v),
-    onBlur: () => setTouched((t) => (t[k] ? t : { ...t, [k]: true })),
+    onBlur: () => {
+      let cancel: (() => void) | null = null;
+      cancel = afterPress(() => {
+        if (cancel) {
+          pending.current.delete(cancel);
+        }
+        setTouched((t) => (t[k] ? t : { ...t, [k]: true }));
+      });
+      if (cancel) {
+        pending.current.add(cancel);
+      }
+    },
     error: errorOf(k),
   });
 
@@ -159,6 +238,7 @@ export function useForm<V extends Record<string, unknown>>({ initial, rules = {}
   };
 
   const reset = (next: V = initialRef.current) => {
+    callOff();
     initialRef.current = next;
     setValues(next);
     setTouched({});

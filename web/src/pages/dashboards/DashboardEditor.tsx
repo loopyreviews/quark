@@ -11,7 +11,7 @@ import { useInfo } from "../../session.tsx";
 import { useTitle } from "../../shell/frame.tsx";
 import { Button, IconButton } from "../../ui/controls.tsx";
 import { Picker, Segmented, TextArea, TextField } from "../../ui/fields.tsx";
-import { sortViolations } from "../../ui/form.ts";
+import { afterPress, sortViolations } from "../../ui/form.ts";
 import { Bone, Card, EmptyState, ErrorLine, ErrorState, Page, PageHeader, Section, SettingRow, Settings } from "../../ui/page.tsx";
 import { isOff } from "../../ui/PartOff.tsx";
 import { ChartView } from "./ChartView.tsx";
@@ -133,7 +133,7 @@ function Editor({ id, initial }: { id?: string; initial: Draft }) {
     }
     return p ? null : (server.fields[field] ?? null);
   };
-  const blur = (field: string) => setTouched((t) => (t.has(field) ? t : new Set(t).add(field)));
+  const blur = (field: string) => void afterPress(() => setTouched((t) => (t.has(field) ? t : new Set(t).add(field))));
   const update = (next: Partial<Draft>) => {
     setDraft((d) => ({ ...d, ...next }));
     setServer((s) => ({ ...s, fields: {} }));

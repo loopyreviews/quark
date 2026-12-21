@@ -22,6 +22,8 @@ import { Menu, MenuOption } from "./overlay.tsx";
 export interface FieldSlotProps {
   label?: string;
   hint?: ReactNode;
+  /** Something to press that belongs to the field, like "Forgot password?". It stays when the field has an error. */
+  action?: ReactNode;
   error?: string | null;
   /** The control's id, so the label points at it. */
   htmlFor?: string;
@@ -31,10 +33,13 @@ export interface FieldSlotProps {
   children: ReactNode;
 }
 
-/** A label, the control, the hint, then the error. Always a column. */
-export function Field({ label, hint, error, htmlFor, errorId, hintId, className, children }: FieldSlotProps) {
+/**
+ * A label, the control, the hint, then the error. Always a column. An action sits at the end of the
+ * label's line, and comes after the control in the markup so Tab reaches the control first.
+ */
+export function Field({ label, hint, action, error, htmlFor, errorId, hintId, className, children }: FieldSlotProps) {
   return (
-    <div className={`field ${className ?? ""}`}>
+    <div className={`field ${action ? "has-action" : ""} ${className ?? ""}`}>
       {label ? (
         <label className="field-label" htmlFor={htmlFor}>
           {label}
@@ -51,6 +56,7 @@ export function Field({ label, hint, error, htmlFor, errorId, hintId, className,
           {error}
         </span>
       ) : null}
+      {action ? <span className="field-action">{action}</span> : null}
     </div>
   );
 }
@@ -81,6 +87,8 @@ function Mark({ mark }: { mark?: SaveMark }) {
 export interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, "onChange" | "value" | "size"> {
   label?: string;
   hint?: ReactNode;
+  /** Something to press that belongs to the field. It stays when the field has an error. */
+  action?: ReactNode;
   error?: string | null;
   value: string;
   onChange: (value: string) => void;
@@ -94,7 +102,7 @@ export interface TextFieldProps extends Omit<InputHTMLAttributes<HTMLInputElemen
 }
 
 export const TextField = forwardRef(function TextField(
-  { label, hint, error, value, onChange, mono, icon, suffix, trailing, mark, className, id, disabled, ...rest }: TextFieldProps,
+  { label, hint, action, error, value, onChange, mono, icon, suffix, trailing, mark, className, id, disabled, ...rest }: TextFieldProps,
   ref: Ref<HTMLInputElement>,
 ) {
   const auto = useId();
@@ -102,7 +110,7 @@ export const TextField = forwardRef(function TextField(
   const errorId = `${inputId}-error`;
   const hintId = `${inputId}-hint`;
   return (
-    <Field label={label} hint={hint} error={error} htmlFor={inputId} errorId={errorId} hintId={hintId} className={className}>
+    <Field label={label} hint={hint} action={action} error={error} htmlFor={inputId} errorId={errorId} hintId={hintId} className={className}>
       <div className={`field-box ${error ? "is-invalid" : ""} ${disabled ? "is-disabled" : ""}`}>
         {icon ? <Icon name={icon} size={14} className="field-icon" /> : null}
         <input

@@ -85,8 +85,14 @@ export function AutoTextField({ value, validate, save, label, showLabel, mono, p
   const problem = draft !== value ? (validate?.(draft) ?? null) : null;
 
   const commit = async () => {
+    // A wrong value is neither saved nor thrown away: it stays with its reason until it is put
+    // right, or Escape brings the saved value back. So nothing under the field moves as it is
+    // left, and a press on the control below still counts.
+    if (problem) {
+      return;
+    }
     setEditing(false);
-    if (draft === value || problem) {
+    if (draft === value) {
       return;
     }
     setMark("saving");

@@ -17,6 +17,7 @@ import { PasswordField, Picker, TextField, type PickerOption } from "../../ui/fi
 import { Icon } from "../../ui/icons/Icon.tsx";
 import { Modal } from "../../ui/overlay.tsx";
 import { Bone, Card, ErrorLine, ErrorState, Section, SettingRow, Settings } from "../../ui/page.tsx";
+import { afterPress } from "../../ui/form.ts";
 
 type Choice = "off" | "ses" | "smtp";
 
@@ -302,7 +303,7 @@ function EmailCard({ initial }: { initial: MailSettings }) {
       setDraft((d) => ({ ...d, [k]: v }));
       setServerErrors((e) => ({ ...e, [k]: undefined }));
     },
-    onBlur: () => setShown((s) => ({ ...s, [k]: true })),
+    onBlur: () => void afterPress(() => setShown((s) => ({ ...s, [k]: true }))),
     error: errorOf(k),
   });
   const valid = isDraft && Object.values(errors).every((x) => !x);

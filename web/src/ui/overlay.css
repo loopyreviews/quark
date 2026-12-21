@@ -332,6 +332,10 @@ body.has-modal {
   line-height: 24px;
   letter-spacing: -0.01em;
 }
+/* A result's heading may take focus so it is read out; it is not a control and shows no ring. */
+.result-title:focus {
+  outline: 0;
+}
 .result-line {
   margin-top: 2px;
   color: var(--ink-soft);
