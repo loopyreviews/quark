@@ -33,7 +33,8 @@ enum Key {
 #[derive(Clone, Copy, Debug)]
 struct Entry {
     failures: u32,
-    last: DateTime<Utc>,
+    // Fixed for a bucket, extended by each failed login for backoff entries.
+    expires_at: DateTime<Utc>,
     locked_until: Option<DateTime<Utc>>,
 }
 
@@ -102,16 +103,16 @@ impl Limiter {
             let key = Key::Bucket(bucket, who.to_string());
             let e = m.entry(key).or_insert(Entry {
                 failures: 0,
-                last: now,
+                expires_at: now + per,
                 locked_until: None,
             });
             // A fixed window that starts at the first hit.
-            if now - e.last >= per {
+            if now >= e.expires_at {
                 e.failures = 0;
-                e.last = now;
+                e.expires_at = now + per;
             }
             if e.failures >= max {
-                return Some(ceil_secs(e.last + per - now));
+                return Some(ceil_secs(e.expires_at - now));
             }
             e.failures += 1;
             if m.len() > PRUNE_ABOVE {
@@ -146,27 +147,22 @@ fn account_key(login: &str) -> String {
 }
 
 fn bump(m: &mut HashMap<Key, Entry>, key: Key, free: u32, now: DateTime<Utc>) {
+    let expires_at = now + Duration::seconds(FORGET_AFTER_SECS);
     let e = m.entry(key).or_insert(Entry {
         failures: 0,
-        last: now,
+        expires_at,
         locked_until: None,
     });
-    if now - e.last >= Duration::seconds(FORGET_AFTER_SECS) {
+    if now >= e.expires_at {
         e.failures = 0;
     }
     e.failures = e.failures.saturating_add(1);
-    e.last = now;
+    e.expires_at = expires_at;
     e.locked_until = lock_secs(e.failures, free).map(|s| now + Duration::seconds(s));
 }
 
 fn prune(m: &mut HashMap<Key, Entry>, now: DateTime<Utc>) {
-    m.retain(|k, e| {
-        let window = match k {
-            Key::Bucket(..) => Duration::seconds(MAX_LOCK_SECS),
-            _ => Duration::seconds(FORGET_AFTER_SECS),
-        };
-        now - e.last < window || e.locked_until.is_some_and(|u| u > now)
-    });
+    m.retain(|_, e| e.expires_at > now || e.locked_until.is_some_and(|u| u > now));
 }
 
 #[cfg(test)]
@@ -242,6 +238,24 @@ mod tests {
             None,
             "a new window"
         );
+    }
+
+    #[test]
+    fn pruning_respects_individual_bucket_windows() {
+        let l = Limiter::default();
+        let hour = Duration::hours(1);
+        l.hit("forgot-account", "grace", 3, hour, t(0));
+        l.hit("mail-test", "ada", 10, Duration::minutes(10), t(0));
+        l.prune(t(1800));
+        assert_eq!(l.len(), 1);
+        assert_eq!(l.hit("forgot-account", "grace", 3, hour, t(1800)), None);
+        assert_eq!(l.hit("forgot-account", "grace", 3, hour, t(1800)), None);
+        assert_eq!(
+            l.hit("forgot-account", "grace", 3, hour, t(1800)),
+            Some(1800)
+        );
+        l.prune(t(3600));
+        assert!(l.is_empty());
     }
 
     #[test]

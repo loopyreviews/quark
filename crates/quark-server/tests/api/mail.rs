@@ -698,6 +698,28 @@ async fn asking_for_addresses_is_limited_before_it_says_who_has_them() {
     assert!(!r.text().contains("already has"), "{}", r.text());
 }
 
+#[tokio::test]
+async fn all_address_change_requests_share_one_hourly_allowance() {
+    let (s, ada, outbox) = server_with_mail().await;
+    let grace = s.user(&ada, "grace", "member").await;
+    let change = |email: &str, password: &str| {
+        s.post("/api/v1/auth/email")
+            .session(&grace)
+            .json(json!({"email": email, "password": password}))
+            .send()
+    };
+    assert_eq!(change("", PASSWORD).await.status, 422);
+    assert_eq!(change("grace@example.com", "typo").await.status, 422);
+    for _ in 0..3 {
+        assert_eq!(change("ada@example.com", PASSWORD).await.status, 409);
+    }
+    assert_eq!(change("grace@example.com", PASSWORD).await.status, 429);
+    assert!(outbox.sent().is_empty());
+    s.advance(3600);
+    assert_eq!(change("grace@example.com", PASSWORD).await.status, 202);
+    assert_eq!(outbox.sent().len(), 1);
+}
+
 // --------------------------------------------------------------------------------------------
 // Settings
 

@@ -923,6 +923,16 @@ async fn change_email(
     Body(req): Body<ChangeEmail>,
 ) -> ApiResult<Response> {
     let now = state.now();
+    // Count every request, including invalid addresses and wrong passwords.
+    if let Some(wait) = state
+        .limiter
+        .hit("email-change", &auth.user.id, 5, Duration::hours(1), now)
+    {
+        return Err(AppError::rate_limited(
+            "Too many changes of address in the last hour.",
+            wait,
+        ));
+    }
     let ip = auth.caller.ip.clone();
     if let Some(wait) = state
         .limiter
@@ -968,17 +978,6 @@ async fn change_email(
         ));
     }
     state.limiter.login_succeeded(auth.username());
-    // Before the answer can say whether someone else has the address, so that asking again and
-    // again does not list who is here.
-    if let Some(wait) = state
-        .limiter
-        .hit("email-change", &auth.user.id, 5, Duration::hours(1), now)
-    {
-        return Err(AppError::rate_limited(
-            "Too many changes of address in the last hour.",
-            wait,
-        ));
-    }
     let current = auth.user.email.as_deref();
     let same = current.is_some_and(|c| c.eq_ignore_ascii_case(&new));
     if same && (auth.user.email_confirmed || !state.mail.is_on()) {
