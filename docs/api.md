@@ -50,7 +50,7 @@ Every failure answers `{"error": ApiError}` with the HTTP status of its code.
 | `conflict` | 409 | 7 | Clashes with the current state |
 | `quota_exceeded` | 429 | 8 | It would pass a compute-unit limit or quota |
 | `rate_limited` | 429 | 8 | Too many requests; see `Retry-After` |
-| `not_configured` | 501 | 4 | A part this needs is switched off |
+| `not_configured` | 501 | 10 | This server runs without the part that serves it |
 | `unavailable` | 503 | 4 | The cluster or a dependency did not answer |
 | `internal` | 500 | 4 | A bug |
 
@@ -60,6 +60,10 @@ with every response, and taken from the request when it sets one).
 
 Two failures keep the code `invalid_request` but use a more precise status, so proxies and HTTP
 libraries understand them: a body over 1 MiB is 413, and a method a route does not take is 405.
+
+The registry, metrics, dashboards, integrations and control pages are parts a server can run
+without. Every route of a part that is off answers `not_configured`, where a path nothing would
+ever serve answers `not_found`.
 
 ### Safe retries
 
@@ -83,7 +87,7 @@ service as the patch would leave it, counted against what it already holds.
 |---|---|---|---|
 | `GET /healthz` | none | `ok` | Liveness. Not under `/api/v1`. |
 | `GET /readyz` | none | `ok` or 503 | The database opens and the cluster answers. Not under `/api/v1`. |
-| `GET /info` | none | `ServerInfo` | Version, setup state, registry and gateway addresses, features |
+| `GET /info` | none | `ServerInfo` | Version, setup state, address and features for anyone. The registry's hosts, the gateway's private address and the public domains are filled in only for a signed-in caller. |
 | `GET /settings` | read | `Settings` | Everyone may read; the weights and limits are not secret |
 | `PUT /settings` | admin | `Settings` | Replaces the whole document |
 | `GET /events` | read | SSE of `Change` | One `data:` line per change; a comment line every 20 s keeps it open. Members only hear about their own things and platform topics. A listener that falls too far behind gets `{"topic":"resync"}`: fetch everything again. The stream ends when the credential stops being valid. |

@@ -128,6 +128,7 @@ async fn info_reports_only_what_works() {
     .await;
     let ada = s.setup().await;
     let r = s.get("/api/v1/info").session(&ada).send().await;
+    assert_eq!(r.json()["registry"]["push_host"], "localhost:8080");
     let f = &r.json()["features"];
     // Prometheus is configured, but no module serves metrics yet; no node offers a native runtime
     // and no integration offers a domain.

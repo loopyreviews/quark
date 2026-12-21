@@ -9,11 +9,13 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use axum::body::Body;
+use axum::extract::State;
 use axum::http::{HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use quark_model::ApiError;
 
 use crate::error::AppError;
+use crate::state::AppState;
 
 mod dashboard {
     include!(concat!(env!("OUT_DIR"), "/dashboard.rs"));
@@ -103,12 +105,10 @@ fn index(head: bool) -> Response {
 }
 
 /// The router's fallback: the app, or the error envelope under the server's own prefixes.
-pub async fn fallback(method: Method, uri: Uri) -> Response {
+pub async fn fallback(State(state): State<AppState>, method: Method, uri: Uri) -> Response {
     let path = uri.path();
     if reserved(path) {
-        return crate::middleware::no_route(method, axum::extract::OriginalUri(uri.clone()))
-            .await
-            .into_response();
+        return crate::middleware::nothing_serves(&state, &method, path).into_response();
     }
     let head = method == Method::HEAD;
     if method != Method::GET && !head {
@@ -131,9 +131,7 @@ pub async fn fallback(method: Method, uri: Uri) -> Response {
     // A missing hashed asset is an old page asking for a file of an earlier build: answering with
     // the app would hand it HTML where it expects script.
     if rel.starts_with("assets/") {
-        return crate::middleware::no_route(method, axum::extract::OriginalUri(uri.clone()))
-            .await
-            .into_response();
+        return crate::middleware::nothing_serves(&state, &method, path).into_response();
     }
     index(head)
 }
