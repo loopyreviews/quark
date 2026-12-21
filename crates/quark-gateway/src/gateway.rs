@@ -36,7 +36,10 @@ use crate::limiter::{Limiter, LoginLimit};
 use crate::metrics::{Metrics, RouteLabels};
 use crate::pages::{self, redirect};
 use crate::sign::{Keys, Purpose, nonce, secrets_equal};
-use crate::traits::{Controls, Identity, LookupError, Route, RouteTarget, Routes, Secrets, Via};
+use crate::traits::{
+    Controls, Identity, LookupError, OwnSite, Route, RouteTarget, Routes, Secrets, TrustedPeers,
+    Via,
+};
 
 /// The cookie on HTTPS, where the `__Host-` prefix makes browsers insist it is host-only,
 /// `Secure` and for the whole site.
@@ -47,12 +50,18 @@ pub const COOKIE_PLAIN: &str = "quark_gateway";
 pub const AUTHORIZE_PATH: &str = "/gateway/authorize";
 /// The request header carrying the signed-in username to a service.
 pub const USER_HEADER: &str = "x-quark-user";
+/// Where every gateway hostname answers the reachability probe; see [`Gateway::probe_answer`].
+pub const PROBE_PATH: &str = "/_quark/probe";
+/// Cookies with these prefixes are Quark's own (the dashboard's session and CSRF cookies, the
+/// gateway's sign-ins): the gateway never forwards them to a service and never lets a service
+/// set them.
+pub const QUARK_COOKIE_PREFIXES: [&str; 3] = ["quark_", "__Host-quark_", "__Secure-quark_"];
 
 const GRANT_TTL_SECS: i64 = 60;
 const FORM_LIMIT: usize = 8 * 1024;
 
 /// How the gateway is set up.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct GatewayConfig {
     /// How people reach the dashboard (`QUARK_BASE_URL`). Single sign-on redirects there.
     pub base_url: String,
@@ -72,6 +81,26 @@ pub struct GatewayConfig {
     pub login_limit: LoginLimit,
     /// The most routes with metrics at once.
     pub metrics_max_routes: usize,
+    /// Whose forwarding headers to believe on a listener that takes them. `None` believes
+    /// every peer of such a listener.
+    pub trusted_peers: Option<Arc<dyn TrustedPeers>>,
+    /// Quark's own address, answered by Quark itself. `None` answers only routes.
+    pub own_site: Option<Arc<dyn OwnSite>>,
+}
+
+impl std::fmt::Debug for GatewayConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GatewayConfig")
+            .field("base_url", &self.base_url)
+            .field("sign_in_path", &self.sign_in_path)
+            .field("private_url", &self.private_url)
+            .field("session_ttl", &self.session_ttl)
+            .field("access_cache_ttl", &self.access_cache_ttl)
+            .field("forward", &self.forward)
+            .field("trusted_peers", &self.trusted_peers.is_some())
+            .field("own_site", &self.own_site.is_some())
+            .finish_non_exhaustive()
+    }
 }
 
 impl GatewayConfig {
@@ -87,6 +116,8 @@ impl GatewayConfig {
             forward: ForwarderConfig::default(),
             login_limit: LoginLimit::default(),
             metrics_max_routes: 5000,
+            trusted_peers: None,
+            own_site: None,
         }
     }
 }
@@ -154,6 +185,8 @@ pub(crate) struct Ctx {
     pub wants_json: bool,
     /// A browser loading a page, which can be redirected to sign in.
     pub navigation: bool,
+    /// A trusted proxy says the visitor reached the edge over plain HTTP.
+    pub edge_plain: bool,
 }
 
 impl Ctx {
@@ -411,12 +444,21 @@ impl Gateway {
             .or_else(|| req.uri().authority().map(|a| a.to_string()))
             .unwrap_or_default();
         let host = normalize_host(&authority);
-        let trusted = conn.listener.trust_forwarded;
+        let peer_ip = conn.peer.ip().to_canonical();
+        // Any pod in the cluster can reach the listener and write these headers, so they are
+        // believed only from the peers the server vouches for.
+        let trusted = conn.listener.trust_forwarded
+            && self
+                .inner
+                .cfg
+                .trusted_peers
+                .as_ref()
+                .is_none_or(|p| p.trusted(peer_ip));
+        let proto = header_str(headers, "x-forwarded-proto")
+            .and_then(|v| v.split(',').next())
+            .map(|v| v.trim().to_ascii_lowercase());
         let scheme = if trusted {
-            match header_str(headers, "x-forwarded-proto")
-                .and_then(|v| v.split(',').next())
-                .map(|v| v.trim().to_ascii_lowercase())
-            {
+            match &proto {
                 Some(p) if p == "https" => "https",
                 Some(_) => "http",
                 None if conn.listener.public => "https",
@@ -425,7 +467,7 @@ impl Gateway {
         } else {
             "http"
         };
-        let peer_ip = conn.peer.ip().to_canonical();
+        let edge_plain = trusted && proto.as_deref() == Some("http");
         let (client_ip, forwarded_for) = if trusted {
             let chain = header_str(headers, "x-forwarded-for")
                 .map(str::trim)
@@ -464,7 +506,52 @@ impl Gateway {
             query: req.uri().query().map(str::to_string),
             wants_json,
             navigation,
+            edge_plain,
         }
+    }
+
+    /// The answer to the reachability probe for `nonce`: a digest only this gateway (and
+    /// anything holding its secret) can compute. The server asks a name under a domain for
+    /// [`PROBE_PATH`] and compares, to learn whether the domain really leads here.
+    pub fn probe_answer(&self, nonce: &str) -> String {
+        self.inner.keys.digest(Purpose::Probe, &[nonce.as_bytes()])
+    }
+
+    fn probe(&self, ctx: &Ctx) -> Response<GatewayBody> {
+        let nonce = query_fields(ctx.query.as_deref())
+            .remove("nonce")
+            .filter(|n| {
+                !n.is_empty()
+                    && n.len() <= 128
+                    && n.bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            });
+        let Some(nonce) = nonce else {
+            let mut r = Response::new(crate::body::full("Give a nonce of letters and digits.\n"));
+            *r.status_mut() = StatusCode::BAD_REQUEST;
+            return r;
+        };
+        let mut r = Response::new(crate::body::full(self.probe_answer(&nonce)));
+        r.headers_mut().insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("text/plain; charset=utf-8"),
+        );
+        r.headers_mut()
+            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        r
+    }
+
+    /// A request that reached the edge over plain HTTP: reads go to the same address over
+    /// HTTPS, anything else is refused, since its body has already crossed the network in the
+    /// clear.
+    fn upgrade_to_https(&self, ctx: &Ctx) -> Response<GatewayBody> {
+        if ctx.method == Method::GET || ctx.method == Method::HEAD {
+            return redirect(
+                StatusCode::PERMANENT_REDIRECT,
+                &format!("https://{}{}", ctx.host, ctx.path_and_query()),
+            );
+        }
+        pages::https_only().into_response(ctx.wants_json)
     }
 
     /// Answers one request. The server's own listeners call this through [`Gateway::serve`];
@@ -479,6 +566,19 @@ impl Gateway {
         let ctx = self.ctx(&req, conn);
         if ctx.host.is_empty() {
             return pages::unknown_host("this address").into_response(ctx.wants_json);
+        }
+        if ctx.edge_plain {
+            return self.upgrade_to_https(&ctx);
+        }
+        if ctx.path == PROBE_PATH {
+            return self.probe(&ctx);
+        }
+        if let Some(site) = &self.inner.cfg.own_site
+            && site.answers(&ctx.host, conn.listener)
+        {
+            let (parts, body) = req.into_parts();
+            let req = Request::from_parts(parts, crate::body::boxed(body));
+            return site.handle(req, ctx.client.clone()).await;
         }
         let route = match self.inner.routes.resolve(&ctx.host).await {
             Ok(r) => r,
@@ -572,10 +672,17 @@ impl Gateway {
                         return pages::failed(&route.name).into_response(ctx.wants_json);
                     }
                 }
+                // Every cookie of Quark's own stays behind: the gateway's sign-in and, where
+                // the dashboard shares a parent domain or a host with services, its session and
+                // CSRF cookies, which the browser sends along.
                 let mut options = ForwardOptions {
                     remove_header_prefixes: vec!["x-quark-".into()],
                     remove_cookies: vec![COOKIE_SECURE.into(), COOKIE_PLAIN.into()],
                     protect_cookies: vec![COOKIE_SECURE.into(), COOKIE_PLAIN.into()],
+                    cookie_prefixes: QUARK_COOKIE_PREFIXES
+                        .iter()
+                        .map(|p| p.to_string())
+                        .collect(),
                     ..ForwardOptions::default()
                 };
                 if principal.consumed_authorization

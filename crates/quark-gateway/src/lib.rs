@@ -42,10 +42,10 @@ pub use forward::{
 };
 pub use gateway::{
     AUTHORIZE_PATH, COOKIE_PLAIN, COOKIE_SECURE, ConfigError, ConnInfo, Gateway, GatewayConfig,
-    Listener, USER_HEADER, normalize_host,
+    Listener, PROBE_PATH, QUARK_COOKIE_PREFIXES, USER_HEADER, normalize_host,
 };
 pub use limiter::LoginLimit;
 pub use traits::{
-    Actor, ControlTarget, Controls, Identity, LookupError, Route, RouteTarget, Routes, SecretValue,
-    Secrets, TargetState, UpstreamAddr, Via,
+    Actor, ControlTarget, Controls, Identity, LookupError, OwnSite, Route, RouteTarget, Routes,
+    SecretValue, Secrets, TargetState, TrustedPeers, UpstreamAddr, Via,
 };

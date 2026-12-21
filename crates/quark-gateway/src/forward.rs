@@ -141,6 +141,10 @@ pub struct ForwardOptions {
     /// `Set-Cookie` headers from the upstream for these cookie names are dropped, so a backend
     /// can never overwrite the caller's own cookies.
     pub protect_cookies: Vec<String>,
+    /// Cookies whose names start with one of these are removed from the request, and the
+    /// upstream's `Set-Cookie` headers for such names are dropped, like `quark_` for every
+    /// cookie of Quark's own.
+    pub cookie_prefixes: Vec<String>,
 }
 
 /// Why forwarding failed before a response could be returned.
@@ -227,6 +231,16 @@ pub fn strip_hop_by_hop(headers: &mut HeaderMap) {
 
 /// The `Cookie` headers without the named cookies; `None` when nothing is left.
 pub fn without_cookies(headers: &HeaderMap, names: &[String]) -> Option<HeaderValue> {
+    without_cookies_matching(headers, names, &[])
+}
+
+/// The `Cookie` headers without the named cookies and those whose names start with one of
+/// `prefixes`; `None` when nothing is left.
+pub fn without_cookies_matching(
+    headers: &HeaderMap,
+    names: &[String],
+    prefixes: &[String],
+) -> Option<HeaderValue> {
     let mut kept: Vec<&str> = Vec::new();
     for v in headers.get_all(header::COOKIE) {
         let Ok(v) = v.to_str() else { continue };
@@ -236,7 +250,9 @@ pub fn without_cookies(headers: &HeaderMap, names: &[String]) -> Option<HeaderVa
                 continue;
             }
             let name = pair.split('=').next().unwrap_or("").trim();
-            if !names.iter().any(|n| n == name) {
+            if !names.iter().any(|n| n == name)
+                && !prefixes.iter().any(|p| name.starts_with(p.as_str()))
+            {
                 kept.push(pair);
             }
         }
@@ -354,8 +370,12 @@ impl Forwarder {
                 headers.remove(k);
             }
         }
-        if !options.remove_cookies.is_empty() {
-            let kept = without_cookies(&headers, &options.remove_cookies);
+        if !options.remove_cookies.is_empty() || !options.cookie_prefixes.is_empty() {
+            let kept = without_cookies_matching(
+                &headers,
+                &options.remove_cookies,
+                &options.cookie_prefixes,
+            );
             headers.remove(header::COOKIE);
             if let Some(v) = kept {
                 headers.insert(header::COOKIE, v);
@@ -421,13 +441,19 @@ impl Forwarder {
             None
         };
         strip_hop_by_hop(resp.headers_mut());
-        if !options.protect_cookies.is_empty() {
+        if !options.protect_cookies.is_empty() || !options.cookie_prefixes.is_empty() {
             let kept: Vec<HeaderValue> = resp
                 .headers()
                 .get_all(header::SET_COOKIE)
                 .iter()
                 .filter(|v| {
-                    set_cookie_name(v).is_none_or(|n| !options.protect_cookies.contains(&n))
+                    set_cookie_name(v).is_none_or(|n| {
+                        !options.protect_cookies.contains(&n)
+                            && !options
+                                .cookie_prefixes
+                                .iter()
+                                .any(|p| n.starts_with(p.as_str()))
+                    })
                 })
                 .cloned()
                 .collect();

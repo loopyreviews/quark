@@ -242,6 +242,16 @@ pub(crate) fn unknown_host(host: &str) -> Reply {
     )
 }
 
+pub(crate) fn https_only() -> Reply {
+    Reply::new(
+        StatusCode::FORBIDDEN,
+        ErrorCode::Forbidden,
+        "This address only takes HTTPS.",
+        "The request reached the edge over plain HTTP, where anyone on the way could read or change it, so it was not passed on.",
+    )
+    .hint("Send it again to the same address with https://.")
+}
+
 pub(crate) fn not_found_path() -> Reply {
     Reply::new(
         StatusCode::NOT_FOUND,
