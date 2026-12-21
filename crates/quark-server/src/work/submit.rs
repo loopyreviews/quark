@@ -331,6 +331,14 @@ async fn check_volumes(
             continue;
         }
         match m.size {
+            Some(size) if size.is_zero() => p.validation.push(Violation::new(
+                format!("volumes[{i}].size"),
+                "invalid_size",
+                format!(
+                    "The volume {} does not exist yet. Give a size above zero to create it.",
+                    m.name
+                ),
+            )),
             Some(size) => {
                 let v = NewVolume {
                     name: m.name.clone(),

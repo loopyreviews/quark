@@ -447,7 +447,9 @@ pub(crate) fn validate_workload_basics(
                 e.to_string(),
             ));
         }
-        if !v.path.starts_with('/') || v.path == "/" || v.path.split('/').any(|part| part == "..") {
+        // Nothing but slashes is the root however many there are.
+        let root = v.path.trim_matches('/').is_empty();
+        if !v.path.starts_with('/') || root || v.path.split('/').any(|part| part == "..") {
             out.push(Violation::new(
                 format!("volumes[{i}].path"),
                 "invalid_path",
@@ -830,6 +832,53 @@ mod tests {
                 "missing {code} in {codes:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_volume_mounts_at_an_absolute_path_below_the_root() {
+        let mount = |path: &str| VolumeMount {
+            name: "data".into(),
+            path: path.into(),
+            size: None,
+            read_only: false,
+        };
+        let problems = |path: &str| -> Vec<(String, String)> {
+            let mut s = spec();
+            s.volumes = vec![mount(path)];
+            s.validate()
+                .into_iter()
+                .map(|v| (v.field, v.code))
+                .collect()
+        };
+        for good in ["/data", "/data/", "/mnt/data-2", "/a/b/c"] {
+            assert!(problems(good).is_empty(), "{good}: {:?}", problems(good));
+        }
+        for bad in [
+            "",
+            "data",
+            "./data",
+            "/",
+            "//",
+            "///",
+            "/data/../etc",
+            "/..",
+        ] {
+            assert_eq!(
+                problems(bad),
+                [("volumes[0].path".to_string(), "invalid_path".to_string())],
+                "{bad:?}"
+            );
+        }
+
+        // One path is one mount, with or without a slash at its end, and so is one volume.
+        let mut s = spec();
+        s.volumes = vec![mount("/data"), mount("/data/")];
+        s.volumes[1].name = "other".into();
+        let codes: Vec<String> = s.validate().into_iter().map(|v| v.code).collect();
+        assert_eq!(codes, ["duplicate_path"]);
+        s.volumes[1] = mount("/elsewhere");
+        let codes: Vec<String> = s.validate().into_iter().map(|v| v.code).collect();
+        assert_eq!(codes, ["duplicate_volume"]);
     }
 
     #[test]

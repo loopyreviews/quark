@@ -99,7 +99,7 @@ export function volumeViolations(world: World, owner: string, mounts: MountSpec 
       out.push({ field: `volumes[${i}].name`, code: "invalid_name", message: `invalid volume name "${m.name}": may only contain lowercase letters, digits and hyphens` });
     }
     const path = m.path ?? "";
-    if (!path.startsWith("/") || path === "/" || path.split("/").includes("..")) {
+    if (!path.startsWith("/") || /^\/+$/.test(path) || path.split("/").includes("..")) {
       out.push({ field: `volumes[${i}].path`, code: "invalid_path", message: 'A volume path must be absolute, not the root, and without "..".' });
     }
     if (paths.has(path.replace(/\/+$/, ""))) {
@@ -110,8 +110,12 @@ export function volumeViolations(world: World, owner: string, mounts: MountSpec 
       out.push({ field: `volumes[${i}].name`, code: "duplicate_volume", message: `The volume "${m.name}" is mounted more than once.` });
     }
     names.add(m.name);
-    if (!m.size && !st.volumes.some((v) => v.owner === owner && v.name === m.name)) {
-      out.push({ field: `volumes[${i}].size`, code: "required", message: `The volume ${m.name} does not exist yet. Give a size to create it.` });
+    if (!st.volumes.some((v) => v.owner === owner && v.name === m.name)) {
+      if (!m.size) {
+        out.push({ field: `volumes[${i}].size`, code: "required", message: `The volume ${m.name} does not exist yet. Give a size to create it.` });
+      } else if (/^(0+(\.0*)?|\.0+)[A-Za-z]*$/.test(m.size)) {
+        out.push({ field: `volumes[${i}].size`, code: "invalid_size", message: `The volume ${m.name} does not exist yet. Give a size above zero to create it.` });
+      }
     }
   });
   return out;
