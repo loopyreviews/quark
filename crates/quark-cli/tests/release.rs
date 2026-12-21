@@ -2,10 +2,10 @@
 //!
 //! The release workflow builds a tarball for each target, `deploy/release/assemble.sh` writes
 //! the checksums and the feed that name them, and `deploy/homebrew/formula.sh` writes the
-//! formula. `quark update` on someone's machine then asks that feed for the tarball of its own
-//! target, or asks Homebrew for that formula. These tests run the release's own scripts on
-//! stand-in tarballs and read the result with the command's own code, so the two cannot drift
-//! apart without a test saying so.
+//! formula, which the Homebrew tap fetches from the release. `quark update` on someone's machine
+//! then asks that feed for the tarball of its own target, or asks Homebrew for that formula.
+//! These tests run the release's own scripts on stand-in tarballs and read the result with the
+//! command's own code, so the two cannot drift apart without a test saying so.
 
 #![cfg(unix)]
 
@@ -119,22 +119,49 @@ fn the_release_workflow_builds_the_targets_the_command_asks_for() {
         .map(|leg| leg["target"].as_str().expect("each leg names its target"))
         .collect();
     assert_eq!(sorted(built), sorted(TARGETS));
+}
 
-    // The tap the workflow pushes the formula to is the one `quark update` upgrades from:
-    // Homebrew reads the tap OWNER/NAME from the repository OWNER/homebrew-NAME.
+/// A release publishes its formula as `quark.rb`, and the tap's own workflow fetches that file
+/// from the newest release of this repository. The tap is the one `quark update` upgrades from:
+/// Homebrew reads the tap OWNER/NAME from the repository OWNER/homebrew-NAME.
+#[test]
+fn the_tap_fetches_the_formula_a_release_publishes() {
+    let release = std::fs::read_to_string(root().join(".github/workflows/release.yml")).unwrap();
+    assert!(
+        release.contains("deploy/homebrew/formula.sh \"$VERSION\" dist/SHA256SUMS > dist/quark.rb"),
+        "the release workflow writes the formula beside the release's other files"
+    );
+    assert!(
+        release.contains("gh release create \"$tag\" dist/*"),
+        "the release workflow publishes every file it assembled"
+    );
+
+    let text = std::fs::read_to_string(root().join("deploy/homebrew/tap/update.yml")).unwrap();
+    let tap: serde_yaml::Value = serde_yaml::from_str(&text).unwrap();
+    assert_eq!(tap["env"]["SOURCE"].as_str(), Some(REPOSITORY));
+    assert!(
+        text.contains("address=\"$SOURCE/releases/latest/download/quark.rb\""),
+        "the tap fetches quark.rb from the newest release"
+    );
+
     let formula = update::formula();
     let mut parts = formula.split('/');
-    let (owner, tap, name) = (
+    let (owner, name, formula_name) = (
         parts.next().unwrap(),
         parts.next().unwrap(),
         parts.next().unwrap(),
     );
     assert_eq!(parts.next(), None, "{formula}");
-    assert_eq!(
-        workflow["env"]["TAP"].as_str(),
-        Some(format!("{owner}/homebrew-{tap}").as_str())
+    assert_eq!(formula_name, "quark");
+    assert!(
+        text.contains(&format!("--repo {owner}/homebrew-{name}\n")),
+        "the tap's workflow names the repository Homebrew reads {owner}/{name} from"
     );
-    assert_eq!(name, "quark");
+    let readme = std::fs::read_to_string(root().join("deploy/homebrew/tap/README.md")).unwrap();
+    assert!(
+        readme.contains(&format!("\nbrew install {formula}\n")),
+        "the tap's README installs the formula quark update upgrades"
+    );
 }
 
 #[test]

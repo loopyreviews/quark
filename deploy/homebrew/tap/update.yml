@@ -1,0 +1,94 @@
+# Keeps Formula/quark.rb at the formula of quark's newest release.
+#
+# Each release of quark publishes its Homebrew formula, quark.rb, beside its tarballs. This
+# workflow fetches the formula of the release GitHub calls the latest and commits it here when it
+# is for a higher version than the formula this tap has. It runs every hour, and at once when it
+# is started by hand:
+#
+#   gh workflow run update.yml --repo loopyreviews/homebrew-quark
+#
+# So the tap takes what a release says, and nothing outside this repository can write to it.
+#
+# This file is a copy of deploy/homebrew/tap/update.yml in quark's repository. Change it there,
+# where docs/releasing.md says how the tap is set up, and copy it here.
+name: Update
+on:
+  schedule:
+    # Every hour, away from the full hour, when GitHub starts scheduled runs late.
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: update
+  cancel-in-progress: false
+
+env:
+  # The repository whose releases this tap installs.
+  SOURCE: https://github.com/loopyreviews/quark
+
+jobs:
+  update:
+    name: Update the formula
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # commits Formula/quark.rb to this repository
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      - name: Take the formula of the newest release
+        run: |
+          set -euo pipefail
+          say() { echo "$*" | tee -a "$GITHUB_STEP_SUMMARY"; }
+          fail() {
+            echo "::error::$*"
+            exit 1
+          }
+          # The version a formula names, from its line `  version "1.2.3"`.
+          version_of() { sed -n 's/^  version "\([^"]*\)"$/\1/p' "$1" | head -n 1; }
+
+          new="$RUNNER_TEMP/quark.rb"
+          address="$SOURCE/releases/latest/download/quark.rb"
+          status=$(curl --silent --show-error --location --proto '=https' --proto-redir '=https' \
+            --retry 3 --max-time 60 --output "$new" --write-out '%{http_code}' "$address") ||
+            fail "Could not reach $address."
+          if [ "$status" = 404 ]; then
+            say "The newest release of $SOURCE has no quark.rb. Nothing was changed."
+            exit 0
+          fi
+          if [ "$status" != 200 ]; then
+            fail "$address answered $status."
+          fi
+
+          # It has to be the formula of a release, installing that release's files and no others.
+          ruby -c "$new" > /dev/null || fail "The release's quark.rb is not Ruby."
+          grep -q '^class Quark < Formula$' "$new" || fail "The release's quark.rb is not the formula Quark."
+          version=$(version_of "$new")
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            fail "The release's quark.rb names the version \"$version\", which is not a release's."
+          fi
+          urls=$(grep -c '^ *url "' "$new" || true)
+          ours=$(grep -cF "url \"$SOURCE/releases/download/v$version/quark-$version-" "$new" || true)
+          if [ "$urls" -eq 0 ] || [ "$urls" != "$ours" ]; then
+            fail "The release's quark.rb downloads something other than the files of quark $version."
+          fi
+
+          # Only ever forward: a formula changed by hand here stays until a higher version is out.
+          have=""
+          if [ -f Formula/quark.rb ]; then
+            have=$(version_of Formula/quark.rb)
+          fi
+          newest=$(printf '%s\n' "$have" "$version" | sort --version-sort | tail -n 1)
+          if [ "$have" = "$version" ] || [ "$newest" != "$version" ]; then
+            say "The tap has the formula of quark $have and the newest release is $version. Nothing was changed."
+            exit 0
+          fi
+
+          mkdir -p Formula
+          cp "$new" Formula/quark.rb
+          git add Formula/quark.rb
+          # The commit is the workflow's own, under the name of GitHub's Actions bot.
+          bot="github-actions[bot]"
+          git -c user.name="$bot" -c user.email="$bot@users.noreply.github.com" commit --quiet -m "quark $version"
+          git push --quiet origin HEAD
+          say "The tap now has the formula of quark $version${have:+, after $have}."

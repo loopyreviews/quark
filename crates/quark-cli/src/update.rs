@@ -972,7 +972,7 @@ fn brew(prefix: &Path, args: &[&str], quiet: bool) -> Command {
 /// Homebrew's own must be trusted before its formulae load, and a full name is what trusts that
 /// one formula and nothing else of the tap.
 ///
-/// A release is published a little before its formula reaches the tap, so the upgrade can find
+/// The tap fetches a release's formula by itself, within the hour, so the upgrade can find
 /// nothing newer than what is installed. That is not a failure of the command; the caller sees
 /// it in the version returned.
 fn brew_upgrade(prefix: &Path, quiet: bool) -> Result<Version> {
@@ -1038,10 +1038,10 @@ pub fn install(running: &Running, feed: &Feed, feed_url: &str, quiet: bool) -> R
             let to = brew_upgrade(prefix, quiet)?;
             if to <= from {
                 return Err(CliError::unavailable(format!(
-                    "quark {} is out, but Homebrew still has {to}: its tap is updated a few minutes after each release.",
+                    "quark {} is out, but Homebrew still has {to}: its tap follows a release within the hour.",
                     feed.version
                 ))
-                .hint("Try again shortly."));
+                .hint("Try again later."));
             }
             Ok(Done::Updated { from, to })
         }

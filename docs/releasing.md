@@ -2,9 +2,9 @@
 
 A release of the `quark` command is a tag. Pushing `vX.Y.Z` starts the
 [release workflow](../.github/workflows/release.yml), which builds the command for macOS and
-Linux, publishes the builds as a GitHub Release, and points the Homebrew formula at them.
+Linux and publishes the builds as a GitHub Release, with the Homebrew formula that installs them.
 Installed copies find the release through its feed and
-[update themselves](guide/cli.md#updating).
+[update themselves](guide/cli.md#updating), and the Homebrew tap fetches the formula.
 
 ## What a release publishes
 
@@ -16,6 +16,7 @@ Installed copies find the release through its feed and
 | `quark-X.Y.Z-x86_64-unknown-linux-musl.tar.gz` | Linux on x86-64, statically linked |
 | `SHA256SUMS` | the SHA-256 of each tarball, in the form `sha256sum --check` reads |
 | `latest.json` | the feed `quark update` reads |
+| `quark.rb` | the Homebrew formula of this release, which the tap fetches |
 
 Each tarball holds one file, the `quark` executable. The feed names the version and, for each
 system, where its tarball is, its SHA-256 and its size:
@@ -69,10 +70,11 @@ every installed copy moves to, and a copy only ever moves to a higher version th
    before it builds anything, and says which of the two to change.
 
 4. **Check what came out.** The run's summary lists the checksums and links the release. An
-   installed copy sees the release at once, and a Homebrew installation can take it a minute
-   later, when the tap has the formula:
+   installed copy sees the release at once. A Homebrew installation sees it when the tap has
+   fetched the formula, which it does every hour, and at once when its workflow is started:
 
    ```sh
+   gh workflow run update.yml --repo loopyreviews/homebrew-quark
    quark update --check
    quark update
    ```
@@ -87,15 +89,14 @@ name, `ghcr.io/loopyreviews/quark:v0.2.1`.
 | Version | Reads the version from `Cargo.toml` and holds the tag to it. |
 | Build | Builds `quark` for the four systems, checks that each build runs, says its version and, on Linux, is static, and packs it. |
 | Checksums, feed and formula | Writes `SHA256SUMS` and `latest.json` with `deploy/release/assemble.sh`, and the formula with `deploy/homebrew/formula.sh`. |
-| Publish the release | Creates the GitHub Release with its six files. The only job that may write to the repository. |
-| Update the Homebrew tap | Pushes the formula to the tap. |
+| Publish the release | Creates the GitHub Release with its seven files. The only job that may write to the repository. |
 
 - **Nothing is replaced.** The workflow refuses a tag that already has a published release:
   installed copies and the formula hold its checksums. A release that turns out bad is followed
   by a new version, which is also the only thing that moves the copies that took it.
 - **A run that failed** can have its failed jobs run again from its page. A run that stopped
   half way through publishing leaves a draft release behind, which the next attempt removes and
-  makes again. Once the release is published, run only the jobs after it again.
+  makes again.
 - **Pre-releases.** A version with a suffix, such as `0.3.0-rc.1` tagged `v0.3.0-rc.1`, is
   published as a pre-release. GitHub does not call it the latest, so no copy updates to it, and
   the tap stays as it is.
@@ -112,38 +113,57 @@ the command's own code.
 `brew install loopyreviews/quark/quark` reads the formula `Formula/quark.rb` in the repository
 `loopyreviews/homebrew-quark`: Homebrew finds the tap `loopyreviews/quark` in the repository of
 that owner named `homebrew-quark`. The formula is written for each release from
-[`deploy/homebrew/quark.rb.in`](../deploy/homebrew/quark.rb.in) and pushed by the workflow's last
-job. A change made to it in the tap is lost with the next release: change the template.
+[`deploy/homebrew/quark.rb.in`](../deploy/homebrew/quark.rb.in) and published with it as
+`quark.rb`. A change made to it in the tap is lost with the next release: change the template.
 
-The job pushes over SSH with a deploy key, which can write to the tap and to nothing else. The
-private half is this repository's Actions secret `HOMEBREW_TAP_DEPLOY_KEY`. Without the secret
-the release is still published; the job says in a notice on the run that the tap was left alone.
+The tap fetches the formula itself. Its workflow,
+[`update.yml`](../deploy/homebrew/tap/update.yml), runs every hour and whenever it is started by
+hand. It downloads `quark.rb` from the release GitHub calls the latest, checks that it is the
+formula of a release and installs only that release's files, and commits it when it is for a
+higher version than the tap has. So this repository holds no key to the tap, and a pre-release or
+a fix for an older line never reaches it.
 
 ### Set the tap up
 
-Once, before the first release:
+Once, before the first release, from a checkout of this repository:
 
 ```sh
-gh repo create loopyreviews/homebrew-quark --public --add-readme \
+gh repo create loopyreviews/homebrew-quark --public --clone \
     --description "Homebrew tap for the quark command"
-ssh-keygen -t ed25519 -N "" -C "quark release workflow" -f tap-key
-gh repo deploy-key add tap-key.pub --repo loopyreviews/homebrew-quark --allow-write \
-    --title "quark release workflow"
-gh secret set HOMEBREW_TAP_DEPLOY_KEY --repo loopyreviews/quark < tap-key
-rm tap-key tap-key.pub
+mkdir -p homebrew-quark/.github/workflows
+cp deploy/homebrew/tap/README.md homebrew-quark/
+cp deploy/homebrew/tap/update.yml homebrew-quark/.github/workflows/
+git -C homebrew-quark add .
+git -C homebrew-quark commit -m "Set the tap up"
+git -C homebrew-quark push -u origin HEAD
 ```
 
-The tap needs a first commit, which `--add-readme` makes, and the key needs write access. The
-key has no passphrase, so keep it nowhere but in the secret.
+[`README.md`](../deploy/homebrew/tap/README.md) and
+[`update.yml`](../deploy/homebrew/tap/update.yml) are the tap's own files. After a change to
+either, copy it to the tap again.
 
 ### When the tap is behind
 
 Until the tap has the new formula, `quark update` on a Homebrew installation says that Homebrew
-still has the old version. If the job did not run, run it again from the release's run within
-seven days, while the run still has the formula. After that, write the formula from the release's
-checksums and push it to the tap yourself:
+still has the old version. Start the tap's workflow and read what its run says:
 
 ```sh
-curl -fsSLO https://github.com/loopyreviews/quark/releases/download/v0.2.1/SHA256SUMS
-deploy/homebrew/formula.sh 0.2.1 SHA256SUMS > ../homebrew-quark/Formula/quark.rb
+gh workflow run update.yml --repo loopyreviews/homebrew-quark
+gh run list --repo loopyreviews/homebrew-quark --limit 1
+```
+
+GitHub turns a repository's scheduled workflows off after 60 days without activity in it, which
+a tap sees when releases are further apart than that. Turn the workflow on again before starting
+it:
+
+```sh
+gh workflow enable update.yml --repo loopyreviews/homebrew-quark
+```
+
+The formula can also be put there by hand, from a clone of the tap:
+
+```sh
+curl -fsSLo Formula/quark.rb https://github.com/loopyreviews/quark/releases/download/v0.2.1/quark.rb
+git commit -m "quark 0.2.1" Formula/quark.rb
+git push
 ```

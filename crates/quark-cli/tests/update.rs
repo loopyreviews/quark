@@ -1322,10 +1322,10 @@ fn a_homebrew_upgrade_that_does_not_get_there_says_why() {
     assert_eq!(
         e["message"],
         format!(
-            "quark {NEW} is out, but Homebrew still has {THIS}: its tap is updated a few minutes after each release."
+            "quark {NEW} is out, but Homebrew still has {THIS}: its tap follows a release within the hour."
         )
     );
-    assert_eq!(e["hint"], "Try again shortly.");
+    assert_eq!(e["hint"], "Try again later.");
     assert_eq!(brew_log(&q).len(), 2);
     let s = state(&q);
     assert_eq!(

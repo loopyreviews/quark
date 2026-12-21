@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Checks what a release would publish, from made-up tarballs: the checksums, the feed
-# `quark update` reads, and the Homebrew formula. Also that the chart names the version being
-# released. Run from anywhere. Needs Ruby, which also reads the formula (any Ruby from 2.6 on);
-# uses shellcheck on the scripts when it is installed.
+# `quark update` reads, and the Homebrew formula. Also that the tap's workflow takes that formula
+# and no other, and that the chart names the version being released. Run from anywhere. Needs
+# Ruby, which also reads the formula (any Ruby from 2.6 on), and git; uses shellcheck on the
+# scripts when it is installed.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 temp=$(mktemp -d)
@@ -130,4 +131,80 @@ grep -v "${targets[3]}" "$temp/dist/SHA256SUMS" > "$temp/short/SHA256SUMS"
 refused deploy/homebrew/formula.sh "$version" "$temp/short/SHA256SUMS"
 refused deploy/homebrew/formula.sh "not-a-version" "$temp/dist/SHA256SUMS"
 
-echo "The release of $version would publish a feed and a formula that hold together."
+# The tap takes the formula a release publishes. This is its workflow's own script
+# (deploy/homebrew/tap/update.yml), run in a scratch tap with a stand-in for the download: a
+# curl that hands over the file named in RELEASED, or answers 404 when there is none.
+ruby -ryaml -e 'workflow = YAML.load_file(ARGV[0])
+puts workflow.dig("jobs", "update", "steps").find { |step| step["run"] }["run"]' \
+  deploy/homebrew/tap/update.yml > "$temp/tap.sh"
+source=$(ruby -ryaml -e 'puts YAML.load_file(ARGV[0]).dig("env", "SOURCE")' deploy/homebrew/tap/update.yml)
+mkdir "$temp/bin" "$temp/runner"
+cat > "$temp/bin/curl" << 'CURL'
+#!/usr/bin/env bash
+while [ $# -gt 0 ]; do
+  if [ "$1" = --output ]; then
+    out=$2
+  fi
+  shift
+done
+if [ -f "$RELEASED" ]; then
+  cp "$RELEASED" "$out"
+  printf 200
+else
+  printf 404
+fi
+CURL
+chmod +x "$temp/bin/curl"
+git init --quiet --bare "$temp/tap.git"
+git clone --quiet "$temp/tap.git" "$temp/tap" 2> /dev/null
+
+# One run of the tap's workflow, with RELEASED as the newest release's quark.rb.
+tap() {
+  (cd "$temp/tap" && PATH="$temp/bin:$PATH" SOURCE="$source" RELEASED="$1" RUNNER_TEMP="$temp/runner" \
+    GITHUB_STEP_SUMMARY="$temp/summary" bash "$temp/tap.sh" > "$temp/tap.log" 2>&1)
+}
+# What the tap has: how many commits, and what the last one is called.
+tap_has() {
+  [ "$(git -C "$temp/tap.git" rev-list --count --all)" = "$1" ] &&
+    { [ "$1" = 0 ] || [ "$(git -C "$temp/tap.git" log -1 --format=%s)" = "$2" ]; }
+}
+expect() {
+  local what=$1
+  shift
+  if ! "$@"; then
+    echo "check.sh: $what" >&2
+    cat "$temp/tap.log" >&2
+    exit 1
+  fi
+}
+# The formula of another version, as its release would publish it.
+formula_of() {
+  sed "s/quark-$version-/quark-$1-/" "$temp/dist/SHA256SUMS" > "$temp/sums-$1"
+  deploy/homebrew/formula.sh "$1" "$temp/sums-$1" > "$temp/quark-$1.rb"
+}
+formula_of 0.0.1
+formula_of 999.0.0
+formula_of 1000.0.0
+formula_of 1001.0.0-rc.1
+sed 's|url "https://[^/]*/|url "https://example.com/|' "$temp/quark-1000.0.0.rb" > "$temp/elsewhere.rb"
+# The same formula without its last line, the `end` of the class: no longer Ruby.
+sed '$d' "$temp/quark-1000.0.0.rb" > "$temp/cut-short.rb"
+
+expect "the tap's workflow fails when there is no release yet" tap "$temp/none.rb"
+expect "the tap changed with no release to take" tap_has 0
+expect "the tap's workflow fails on a release's formula" tap "$temp/quark.rb"
+expect "the tap did not take the release's formula" tap_has 1 "quark $version"
+expect "the tap's formula is not the release's" cmp -s "$temp/quark.rb" "$temp/tap/Formula/quark.rb"
+expect "the tap's workflow fails on the release it already has" tap "$temp/quark.rb"
+expect "the tap took the same release twice" tap_has 1 "quark $version"
+expect "the tap's workflow fails on an older release" tap "$temp/quark-0.0.1.rb"
+expect "the tap went back to an older release" tap_has 1 "quark $version"
+expect "the tap's workflow fails on a newer release" tap "$temp/quark-999.0.0.rb"
+expect "the tap did not move to the newer release" tap_has 2 "quark 999.0.0"
+refused tap "$temp/elsewhere.rb"
+refused tap "$temp/quark-1001.0.0-rc.1.rb"
+refused tap "$temp/cut-short.rb"
+refused tap "$temp/dist/SHA256SUMS"
+expect "the tap took a formula it should have refused" tap_has 2 "quark 999.0.0"
+
+echo "The release of $version would publish a feed and a formula that hold together, and the tap would take it."
