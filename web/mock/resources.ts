@@ -331,7 +331,7 @@ function seed(world: World): Store {
   // moons: prepare done, train running, evaluate waiting on it; a service, a dashboard, a control.
   const job = (owner: string, pipeline: string, name: string, state: Job["state"], o: Omit<Partial<Job>, "spec"> & { spec?: Partial<JobSpec>; sub: number; start?: number; end?: number }): Job => {
     const spec: JobSpec = { name, image: `${owner}/moons:1`, resources: { cpu: "1", memory: "512Mi", gpu: 0 }, max_runtime: 600, priority: "high", pipeline, ...o.spec };
-    const rate = rateOf(spec.resources, spec.workers ?? 1);
+    const rate = rateOf({ ...spec.resources, gpu: spec.resources.gpu ?? 0 }, spec.workers ?? 1);
     const ran = o.start !== undefined ? o.start - (o.end ?? 0) : 0;
     const j: Job = {
       id: `j-${randomBytes(4).toString("hex").slice(0, 6)}${name.length}`,
@@ -744,7 +744,7 @@ function serviceViolations(world: World, st: Store, spec: ServiceSpec, owner: Us
 }
 
 function serviceEstimate(world: World, spec: ServiceSpec, owner: User, violations: Violation[]): Estimate {
-  const rate = round(rateOf(spec.resources, spec.replicas ?? 1), 2);
+  const rate = round(rateOf({ ...spec.resources, gpu: spec.resources.gpu ?? 0 }, spec.replicas ?? 1), 2);
   const now = Date.now();
   const monthEnd = Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth() + 1, 1);
   const runtime = spec.persistent ? Math.ceil((monthEnd - now) / 1000) : (ttlSeconds(spec.ttl) ?? 86_400);
@@ -900,8 +900,10 @@ function plan(world: World, st: Store, m: Manifest, owner: User): Plan {
   if (m.pipeline && world.jobs.some((j) => j.owner === owner.username && j.spec.pipeline === m.pipeline && !["succeeded", "failed", "cancelled", "timed_out"].includes(j.state))) {
     warnings.push(`The pipeline ${m.pipeline} still has unfinished work from an earlier apply. Applying again is refused unless you replace it.`);
   }
-  const plannedJobs = jobs.filter((j) => j?.resources).map((j) => ({ name: j.name, estimate: world.estimate(j as JobSpec, owner.username) }));
-  const plannedSvcs = (m.services ?? []).filter((s) => s?.resources).map((s) => ({ name: s.name, estimate: serviceEstimate(world, { ...s, replicas: s.replicas ?? 1 }, owner, []) }));
+  // The server fills in gpu: 0 when a spec leaves it out; the estimate needs it.
+  const gpu0 = <T extends { resources: ServiceSpec["resources"] }>(x: T): T => ({ ...x, resources: { ...x.resources, gpu: x.resources.gpu ?? 0 } });
+  const plannedJobs = jobs.filter((j) => j?.resources).map((j) => ({ name: j.name, estimate: world.estimate(gpu0(j as JobSpec), owner.username) }));
+  const plannedSvcs = (m.services ?? []).filter((s) => s?.resources).map((s) => ({ name: s.name, estimate: serviceEstimate(world, gpu0({ ...s, replicas: s.replicas ?? 1 }), owner, []) }));
   return {
     jobs: plannedJobs,
     services: plannedSvcs,
@@ -1042,7 +1044,7 @@ export async function resourceRoutes(ctx: ResourceCtx): Promise<boolean> {
     }
     const created = idem(() => {
       const ttl = spec.persistent ? null : (ttlSeconds(spec.ttl) ?? 86_400);
-      const rate = round(rateOf(spec.resources, spec.replicas ?? 1));
+      const rate = round(rateOf({ ...spec.resources, gpu: spec.resources.gpu ?? 0 }, spec.replicas ?? 1));
       const svc: Service = {
         id: `s-${randomBytes(5).toString("hex")}`,
         owner: u.username,
@@ -1140,7 +1142,7 @@ export async function resourceRoutes(ctx: ResourceCtx): Promise<boolean> {
       s.spec = next;
       s.image = next.image;
       s.urls = urlsOf(next, s.owner);
-      s.cu.rate = round(rateOf(next.resources, next.replicas ?? 1));
+      s.cu.rate = round(rateOf({ ...next.resources, gpu: next.resources.gpu ?? 0 }, next.replicas ?? 1));
       if (extend) {
         s.expires_at = iso(Math.max(Date.now(), Date.parse(s.expires_at ?? iso(Date.now()))) + extend * 1000);
         addEvent(st, s.id, "extended", `${u.username} added ${Math.round(extend / 60)} minutes; it now runs until ${new Date(s.expires_at).toUTCString().slice(17, 22)} UTC.`);
@@ -1250,7 +1252,7 @@ export async function resourceRoutes(ctx: ResourceCtx): Promise<boolean> {
         }
       }
       const jobs = (manifest.jobs ?? []).map((spec) => {
-        const j = world.submit({ ...spec, pipeline: name, after: spec.after?.map((a) => ids.get(a) ?? a) }, u.username, null);
+        const j = world.submit({ ...spec, resources: { ...spec.resources, gpu: spec.resources.gpu ?? 0 }, pipeline: name, after: spec.after?.map((a) => ids.get(a) ?? a) }, u.username, null);
         ids.set(spec.name, j.id);
         if (j.spec.after?.length) {
           j.reason = "dependency";
@@ -1259,7 +1261,7 @@ export async function resourceRoutes(ctx: ResourceCtx): Promise<boolean> {
         return j;
       });
       const services = (manifest.services ?? []).map((spec) => {
-        const rate = round(rateOf(spec.resources, spec.replicas ?? 1));
+        const rate = round(rateOf({ ...spec.resources, gpu: spec.resources.gpu ?? 0 }, spec.replicas ?? 1));
         const ttl = spec.persistent ? null : (ttlSeconds(spec.ttl) ?? 86_400);
         const svc: Service = {
           id: `s-${randomBytes(5).toString("hex")}`,
