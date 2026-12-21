@@ -1,15 +1,16 @@
 # Quark brand
 
 Quark's name is set in a joined script, and its mark is a four-pointed star with rounded
-points. The star is white: it stands on the product's night colour, `#10120f`, and where the
-ground is light it stands on a night tile. Nothing in the brand is coloured.
+points. Both take the colour of the text around them: white on the product's night colour,
+`#10120f`, and the product's ink, `#181d16`, on a light ground. Nothing in the brand is
+coloured.
 
 | File | What it is |
 |---|---|
 | `quark-wordmark.svg` | The word `quark` in Macintosh Skeletal Filled, as one merged outline. |
 | `quark-mark.svg` | The star on a 24 × 24 box, its points touching the edges. Use it from 24 px up. |
 | `quark-mark-small.svg` | The star cut for small sizes, on a 16 × 16 box: a fuller body and rounder points. Use it below 24 px. |
-| `quark-icon.svg` | The white star on a rounded night tile: the app icon, and the mark's form on a light ground. |
+| `quark-icon.svg` | The white star on a rounded night tile: the app icon, for a place that needs a square of its own. |
 | `quark-lockup.svg` | The star and the wordmark side by side: the main logo. |
 | `favicon.svg` | The icon with the small cut of the star, for 16 to 32 px. |
 | `apple-touch-icon.png` | 180 px: the white star on the night colour. The system rounds the corners. |
@@ -18,11 +19,12 @@ ground is light it stands on a night tile. Nothing in the brand is coloured.
 | `tools/mark.py` | Generates the star, the icon and the favicon from two numbers. |
 | `tools/lockup.py` | Composes the lockup, touch icon and preview image from the wordmark and the star. |
 
-The star, the small cut, the lockup and the wordmark fill with `currentColor`, so on a night
-surface they take the text colour set there. Set it to white:
+The star, the small cut, the lockup and the wordmark fill with `currentColor`, so they take
+the text colour of the surface they sit on: white on night, ink on a light ground.
 
 ```html
 <span style="color: #fff; background: #10120f"><!-- quark-lockup.svg, inlined --></span>
+<span style="color: #181d16; background: #fff"><!-- quark-lockup.svg, inlined --></span>
 <img src="/brand/quark-icon.svg" alt="Quark" style="height: 32px">
 <link rel="icon" href="/brand/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/brand/apple-touch-icon.png">
@@ -58,9 +60,10 @@ just under a quarter of its side.
 
 ## Colour
 
-The star and the word are white (`#ffffff`) on night (`#10120f`). On a light ground, use the
-icon for the star, and set the word in the product's ink (`#181d16`). Do not put the star in
-ink on its own, tint it, or set it on a colour or a photograph without the tile.
+The star and the word are white (`#ffffff`) on night (`#10120f`) and ink (`#181d16`) on a
+light ground: one colour for both, with nothing around them. The tile belongs to the app icon.
+Do not put it around the star to make a logo for a light ground. Do not tint the star or the
+word, and do not set them on a colour or a photograph they are hard to read against.
 
 ## Clear space and minimum size
 

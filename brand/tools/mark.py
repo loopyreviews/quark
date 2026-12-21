@@ -41,8 +41,8 @@ MARK_BOX = 24
 SMALL_BOX = 16
 
 # The icon: the star in white on a rounded tile of the product's night
-# colour (see taste/rex). The star is always white; on a light ground it
-# stands on this tile.
+# colour (see taste/rex). It is the app icon. The star on its own takes the
+# colour of the text around it and needs no tile on any ground.
 ICON_BOX = 32
 ICON_CORNER = 7.5
 ICON_STAR = 10.5  # the star's radius on the tile, centre to point
