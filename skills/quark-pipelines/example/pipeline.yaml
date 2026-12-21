@@ -23,7 +23,7 @@ jobs:
       - {name: moons, path: /data, size: 1Gi}
 
   # Trains on 4 cores: the gradient of each batch is split across 4 processes. Rate 4 CU/h, held
-  # to 30 minutes: at most 2 CU reserved, about 0.2 CU used. Checkpoints go to the volume, so a
+  # to 30 minutes: at most 2 CU reserved, about 0.1 CU used. Checkpoints go to the volume, so a
   # retry (or start on the control page) resumes from the last one.
   - name: train
     image: ada/moons:1

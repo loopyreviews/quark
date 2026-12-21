@@ -63,10 +63,18 @@ The worst case is `max_cost` plus every service's `estimate.max_cost`. Compare i
 usually far lower: say both numbers.
 
 When the person asks for "the best compute units" or "the distribution", answer with numbers:
-compare shapes for the heaviest stage (`quark estimate -f stage.yaml --compare cpu=2,memory=2Gi
---compare cpu=8,memory=4Gi --json`; extract one job of the manifest into `stage.yaml`), choose
-the shape that finishes soonest without costing more in total, and report the per-stage table
-from the plan: stage, shape, rate, worst case.
+
+1. **Measure how the program scales**: time a short run locally with 1, 2, 4 and 8 processes
+   (the example's `PROCS` and `STEPS`). Cost per run is time × cores; the best shape is the knee,
+   where one more core stops buying proportionally less time. The example measured 1 → 4
+   processes at 3.5× the speed for 13% more core-seconds, and 8 at 5.4× for 50% more: 4 cores.
+2. **Price the candidates**: `quark estimate -f stage.yaml --compare cpu=2,memory=2Gi
+   --compare cpu=8,memory=4Gi --json` (extract one job of the manifest into `stage.yaml`). It
+   gives each shape's rate, worst case, and whether and when it would start; a bigger shape that
+   waits in the queue may finish later.
+3. **Report the distribution**: the per-stage table from the dry-run plan (stage, shape, rate,
+   worst case), the total worst case, the expected real spend from your timing, and what remains
+   in the person's week and month.
 
 ## Apply, watch, change
 
