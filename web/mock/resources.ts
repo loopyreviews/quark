@@ -123,7 +123,7 @@ function seed(world: World): Store {
   if (world.scenario === "setup" || world.scenario === "empty") {
     world.services = [];
     if (world.scenario === "empty") {
-      s.integrations = [integration("platform", undefined, "cloudflare", "Example zone", "example.com", "ready", 0, t - 60 * DAY)];
+      s.integrations = [integration("platform", undefined, "cloudflare", "example-zone", "example.com", "ready", 0, t - 60 * DAY)];
     }
     return s;
   }
@@ -583,17 +583,17 @@ function seed(world: World): Store {
 
   // ------------------------------------------------------------------------------- Integrations
   s.integrations = [
-    integration("platform", undefined, "cloudflare", "Example zone", "example.com", "ready", 4, t - 60 * DAY, {
+    integration("platform", undefined, "cloudflare", "example-zone", "example.com", "ready", 4, t - 60 * DAY, {
       account_id: "4f1c0e9a7b2d4c6e8a0b1c2d3e4f5a6b",
       zone: "example.com",
       tunnel_id: "8d2f-4b1a-tunnel",
       connector: true,
     }),
-    integration("platform", undefined, "domain", "Lab proxy", "lab.example.org", "error", 0, t - 20 * DAY, {
+    integration("platform", undefined, "domain", "lab-proxy", "lab.example.org", "error", 0, t - 20 * DAY, {
       connector: true,
       message: "No name under lab.example.org reached this Quark: check-7f2a.lab.example.org answered from somewhere else. Point a wildcard record for the domain at the tunnel, then check again.",
     }),
-    integration("user", "ada", "cloudflare", "Ada's side projects", "ada.example.net", "error", 0, t - 2 * DAY, {
+    integration("user", "ada", "cloudflare", "side-projects", "ada.example.net", "error", 0, t - 2 * DAY, {
       account_id: "9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d",
       zone: "example.net",
       message: "The API token cannot edit DNS records in example.net. Give it the Zone, DNS, Edit permission for the zone, then check again.",

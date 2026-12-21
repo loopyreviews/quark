@@ -132,7 +132,7 @@ export function NewIntegration() {
       value: "cloudflare",
       icon: "cloud",
       title: "Quark manages Cloudflare",
-      desc: "Give it a Cloudflare zone and an API token. Quark makes the tunnel and a DNS record for each service it publishes.",
+      desc: "Give it a Cloudflare zone and an API token. Quark makes the tunnel and its DNS records.",
     },
     {
       value: "domain",
@@ -190,7 +190,7 @@ export function NewIntegration() {
             <ChoiceList label="How the domain reaches Quark" value={v.kind} options={kinds} onChange={(k) => form.set("kind", k)}>
               {v.kind === "cloudflare" ? (
                 <div className="stack gap-12">
-                  <TextField label="Name" placeholder="Main zone" {...form.field("name")} />
+                  <TextField label="Name" placeholder="main-zone" {...form.field("name")} />
                   <div className="grid-2 is-top">
                     <TextField label="Zone" mono placeholder="example.com" {...form.field("zone")} hint="The domain as Cloudflare lists it." />
                     <TextField label="Domain" mono placeholder={v.zone.trim() || "Default: the zone"} {...form.field("domain")} hint="Optional: a name under the zone, like apps.example.com." />
@@ -216,7 +216,7 @@ export function NewIntegration() {
                 </div>
               ) : (
                 <div className="stack gap-12">
-                  <TextField label="Name" placeholder="Lab domain" {...form.field("name")} />
+                  <TextField label="Name" placeholder="lab-domain" {...form.field("name")} />
                   <TextField label="Domain" mono placeholder="apps.example.com" {...form.field("domain")} hint="Every name under it must already reach this server's public gateway." />
                   <PasswordField
                     label="Tunnel token"
@@ -229,9 +229,6 @@ export function NewIntegration() {
             </ChoiceList>
           </div>
         </Card>
-        <p className="soft text-small">
-          After connecting, Quark checks it: the token, the zone and the tunnel, then that a name under the domain reaches this server. If something is wrong it says what.
-        </p>
         <ErrorLine error={form.serverLine} />
         <div className="end-actions">
           <Button onClick={() => navigate(paths.integrations())}>Cancel</Button>

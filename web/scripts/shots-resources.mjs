@@ -415,7 +415,7 @@ try {
       await visit(page, "/integrations/new", `newintegration-domain-${tag}`, { act: async (p) => clickText(p, ".choice-head", "The domain already reaches Quark") });
       await visit(page, "/integrations/new", `newintegration-errors-${tag}`, {
         act: async (p) => {
-          await p.type("input[placeholder='Main zone']", "main");
+          await p.type("input[placeholder='main-zone']", "main");
           await p.type("input[placeholder='example.com']", "example");
           await p.type("input[placeholder='32 characters, 0-9 and a-f']", "abc");
           await clickText(p, "button[type=submit]", "Connect");

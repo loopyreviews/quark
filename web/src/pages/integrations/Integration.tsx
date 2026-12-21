@@ -154,8 +154,9 @@ export function IntegrationPage({ id }: { id: string }) {
       <Card pad>
         <div className="stack">
           <div className="icon-line is-roomy">
-            <span className={`icon-line-icon${bad ? " tone-err" : i.status === "ready" ? " tone-ok" : ""}`}>
-              <Icon name={bad ? "alert-triangle" : i.status === "ready" ? "circle-check" : "hourglass"} size={16} />
+            <span className={`icon-line-icon${bad ? " tone-err" : i.status === "ready" && !i.message ? " tone-ok" : ""}`}>
+              {/* A working integration can still carry a note (the probe could not tell, one name did not publish): that is not a green check. */}
+              <Icon name={bad ? "alert-triangle" : i.status !== "ready" ? "hourglass" : i.message ? "info-circle" : "circle-check"} size={16} />
             </span>
             <span className={bad ? "tone-err" : undefined}>{statusLine(i)}</span>
           </div>

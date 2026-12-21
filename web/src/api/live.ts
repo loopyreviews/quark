@@ -137,8 +137,8 @@ export interface LiveMatch {
 }
 
 /**
- * The server names its topics in the plural (`services`), where docs/api.md and `Change` say
- * `service`. Read both, so pages keep the documented names either way.
+ * The server names its topics in the plural (`services`, docs/api.md `GET /events`); pages here
+ * name what they listen for in the singular (`service`). A change matches under either name.
  */
 const PLURAL_TOPIC: Record<string, string> = {
   jobs: "job",
