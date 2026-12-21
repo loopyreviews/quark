@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """Compose Quark's lockup, touch icon and link-preview image.
 
-Reads brand/quark-wordmark.svg (from wordmark.py) and the mark's grid (from
-mark.py), and writes:
+Reads brand/quark-wordmark.svg (from wordmark.py) and the star's geometry
+(from mark.py), and writes:
 
-- brand/quark-lockup.svg: the mark and the wordmark side by side;
-- brand/apple-touch-icon.png: the mark on the ground colour, 180 px;
-- brand/og.png: the lockup on the ground colour, 1200 by 630 px.
+- brand/quark-lockup.svg: the star and the wordmark side by side;
+- brand/apple-touch-icon.png: the white star on the night colour, 180 px;
+- brand/og.png: the white lockup on the night colour, 1200 by 630 px.
 
     python brand/tools/lockup.py
 
-Requirements: fonttools, skia-pathops and resvg-py (see brand/README.md).
+Requirements: fonttools and resvg-py (see brand/README.md).
 """
 
 from __future__ import annotations
@@ -30,26 +30,30 @@ try:
     import mark
 except ImportError as error:  # pragma: no cover - environment problem, not logic
     sys.exit(
-        f"This script needs fonttools, skia-pathops and resvg-py ({error.name} is missing). "
-        "Create a virtual environment and run: pip install fonttools skia-pathops resvg-py"
+        f"This script needs fonttools and resvg-py ({error.name} is missing). "
+        "Create a virtual environment and run: pip install fonttools resvg-py"
     )
 
 BRAND = mark.BRAND
 
-# The star stands exactly as tall as the word's ink, from the top of the k
-# to the foot of the q, so its horizontal points land in the middle of the
-# lower-case letters. The gap between them is four of the star's cells.
-GAP_CELLS = 4
+# The word's ink runs from the top of the k to the foot of the q, and its
+# lower-case letters sit in the middle of that: the ascender above them and
+# the descender below are the same height. The star is centred on that
+# middle, so its side points land half way up the lower-case letters, and it
+# stands 240/337 of the ink's height: taller than the lower-case letters,
+# shorter than the k.
+STAR_SHARE = 240 / 337.2
+# The gap between the star and the word, as a share of the star's height.
+GAP_SHARE = 52 / 240
 
-# The product's ground and ink (see taste/rex).
-GROUND = "#ffffff"
-INK = "#181d16"
+# The star is always white, on the product's night colour (see taste/rex).
+NIGHT = mark.NIGHT
+WHITE = mark.WHITE
 
 TOUCH_SIZE = 180
-# Five pixels a cell puts every edge of the 17 by 23 star on a whole pixel
-# and leaves a little over 30 px of ground above and below the needles and
-# about 47 px at the sides.
-TOUCH_CELL = 5
+# The star's radius on the touch icon: two thirds of the way to the edge,
+# so the points clear the rounded corners the system crops to.
+TOUCH_STAR = 60
 
 OG_WIDTH, OG_HEIGHT = 1200, 630
 # The lockup spans a little over half the card, so it survives the square
@@ -87,20 +91,20 @@ def read_wordmark(path: Path) -> tuple[str, float, float, float, float]:
 
 def moved(d: str, scale: float, dx: float, dy: float) -> str:
     """Path data re-drawn through a scale and a move, rounded like the sources."""
-    pen = SVGPathPen(None, ntos=mark.number)
+    pen = SVGPathPen(None, ntos=lambda value: mark.number(value, 1))
     parse_path(d, TransformPen(pen, (scale, 0, 0, scale, dx, dy)))
     return pen.getCommands()
 
 
-def lockup_paths() -> tuple[list[str], float, float]:
-    """Path data for the mark and the wordmark in lockup units, and its size."""
+def lockup_paths(digits: int = 1) -> tuple[list[str], float, float]:
+    """Path data for the star and the wordmark in lockup units, and its size."""
     d, x, y, w, h = read_wordmark(BRAND / "quark-wordmark.svg")
-    cell = h / len(mark.MARK)
-    mark_width = cell * len(mark.MARK[0])
-    gap = cell * GAP_CELLS
-    star = mark.path_data(mark.MARK, scale=cell)
-    word = moved(d, 1.0, mark_width + gap - x, -y)
-    return [star, word], mark_width + gap + w, h
+    star_height = h * STAR_SHARE
+    radius = star_height / 2
+    gap = star_height * GAP_SHARE
+    star = mark.path_data(radius, radius, h / 2, digits=digits)
+    word = moved(d, 1.0, star_height + gap - x, -y)
+    return [star, word], star_height + gap + w, h
 
 
 def lockup_svg() -> str:
@@ -108,53 +112,48 @@ def lockup_svg() -> str:
     paths, width, height = lockup_paths()
     body = "".join(f'<path d="{d}"/>' for d in paths)
     return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {mark.number(width)} '
-        f'{mark.number(height)}" fill="currentColor" role="img" aria-label="Quark">{body}</svg>\n'
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {mark.number(width, 1)} '
+        f'{mark.number(height, 1)}" fill="currentColor" role="img" aria-label="Quark">{body}</svg>\n'
     )
 
 
 def touch_icon_png() -> bytes:
-    """The mark centred on the ground colour, every edge on a whole pixel."""
-    width = len(mark.MARK[0]) * TOUCH_CELL
-    height = len(mark.MARK) * TOUCH_CELL
-    # Whole-pixel offsets: an odd remainder leaves the star half a pixel left
-    # of or above centre rather than blurring every edge.
-    left = (TOUCH_SIZE - width) // 2
-    top = (TOUCH_SIZE - height) // 2
-    star = mark.path_data(mark.MARK, scale=TOUCH_CELL, dx=left, dy=top)
+    """The white star centred on the night colour. The system rounds the corners."""
+    half = TOUCH_SIZE / 2
     svg = (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{TOUCH_SIZE}" height="{TOUCH_SIZE}" '
         f'viewBox="0 0 {TOUCH_SIZE} {TOUCH_SIZE}">'
-        f'<rect width="{TOUCH_SIZE}" height="{TOUCH_SIZE}" fill="{GROUND}"/>'
-        f'<path fill="{INK}" d="{star}"/></svg>'
+        f'<rect width="{TOUCH_SIZE}" height="{TOUCH_SIZE}" fill="{NIGHT}"/>'
+        f'<path fill="{WHITE}" d="{mark.path_data(TOUCH_STAR, half, half)}"/></svg>'
     )
     return bytes(resvg_py.svg_to_bytes(svg_string=svg, width=TOUCH_SIZE, height=TOUCH_SIZE))
 
 
 def og_png() -> bytes:
-    """The lockup centred on a 1200 by 630 card in the product's ground and ink."""
-    paths, width, height = lockup_paths()
+    """The white lockup centred on a 1200 by 630 card in the night colour."""
+    paths, width, height = lockup_paths(digits=3)
     scale = OG_LOCKUP_WIDTH / width
     dx = (OG_WIDTH - width * scale) / 2
     dy = (OG_HEIGHT - height * scale) / 2
-    body = "".join(f'<path d="{moved(d, scale, dx, dy)}"/>' for d in paths)
     svg = (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{OG_WIDTH}" height="{OG_HEIGHT}" '
         f'viewBox="0 0 {OG_WIDTH} {OG_HEIGHT}"><rect width="{OG_WIDTH}" height="{OG_HEIGHT}" '
-        f'fill="{GROUND}"/><g fill="{INK}">{body}</g></svg>'
+        f'fill="{NIGHT}"/><g fill="{WHITE}" transform="translate({mark.number(dx)} {mark.number(dy)}) '
+        f'scale({mark.number(scale, 5)})">'
+        + "".join(f'<path d="{d}"/>' for d in paths)
+        + "</g></svg>"
     )
     return bytes(resvg_py.svg_to_bytes(svg_string=svg, width=OG_WIDTH, height=OG_HEIGHT))
 
 
 def main() -> int:
     try:
-        mark.check(mark.MARK, "mark")
         outputs = (
             ("quark-lockup.svg", lockup_svg().encode()),
             ("apple-touch-icon.png", touch_icon_png()),
             ("og.png", og_png()),
         )
-    except (LockupError, mark.GridError) as error:
+    except (LockupError, mark.GeometryError) as error:
         print(error, file=sys.stderr)
         return 1
     except ValueError as error:  # resvg-py reports a render failure this way.
