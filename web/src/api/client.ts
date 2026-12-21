@@ -101,8 +101,10 @@ export function readCookie(name: string): string | null {
 function headersFor(method: string, opts: RequestOptions): Record<string, string> {
   const headers: Record<string, string> = { Accept: "application/json", ...opts.headers };
   if (method !== "GET") {
-    // The server checks this against the readable quark_csrf cookie on every unsafe method.
-    const csrf = readCookie("quark_csrf");
+    // The server checks this against the session's token on every unsafe method. Over HTTPS the
+    // cookie that carries it is bound to this host (`__Host-`), so that one is read first: a
+    // page on a neighbouring hostname can plant the plain name, never the bound one.
+    const csrf = readCookie("__Host-quark_csrf") ?? readCookie("quark_csrf");
     if (csrf) {
       headers["X-Quark-CSRF"] = csrf;
     }

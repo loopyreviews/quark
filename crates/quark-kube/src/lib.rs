@@ -120,8 +120,9 @@ pub enum PodRole {
     /// controllers, listed by [`Cluster::list_pods`] and watched.
     #[default]
     Workload,
-    /// A tunnel connector Quark runs for an integration (`int-...`) in its own namespace. It is
-    /// named `<integration id>-<generation>-0`, runs as an unprivileged user with a read-only
+    /// A tunnel connector Quark runs for an integration (`int-...`): in Quark's namespace for a
+    /// platform integration, in the owner's for an account's own. It is named
+    /// `<integration id>-<generation>-0`, runs as an unprivileged user with a read-only
     /// root filesystem and no capabilities, and is placed by Kubernetes. Connectors are not
     /// workloads: [`Cluster::list_pods`] and [`Cluster::watch`] leave them out, and their
     /// requests count on their node like another tenant's pod (`NodeObservation::other`), so

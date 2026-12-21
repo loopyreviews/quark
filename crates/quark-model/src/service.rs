@@ -58,6 +58,54 @@ pub struct Expose {
     pub access: Access,
 }
 
+impl Expose {
+    /// What is wrong with it, for a service or a control alike. Fields are named from the spec
+    /// that holds it, like `expose.hostname`.
+    pub fn validate(&self) -> Vec<Violation> {
+        let mut out = Vec::new();
+        if let Some(host) = &self.hostname {
+            if !self.public {
+                out.push(Violation::new(
+                    "expose.hostname",
+                    "hostname_needs_public",
+                    "A custom hostname is only used when expose.public is true.",
+                ));
+            }
+            if !is_hostname(host) {
+                out.push(Violation::new(
+                    "expose.hostname",
+                    "invalid_hostname",
+                    format!("\"{host}\" is not a hostname like demo.example.com."),
+                ));
+            }
+        }
+        match &self.access {
+            Access::Password { secret } => {
+                if let Err(e) = validate_name("secret name", secret) {
+                    out.push(Violation::new(
+                        "expose.access.secret",
+                        "invalid_name",
+                        e.to_string(),
+                    ));
+                }
+            }
+            Access::Quark { users } => {
+                for (i, u) in users.iter().enumerate() {
+                    if crate::ids::validate_username(u).is_err() {
+                        out.push(Violation::new(
+                            format!("expose.access.users[{i}]"),
+                            "invalid_name",
+                            format!("\"{u}\" is not a username."),
+                        ));
+                    }
+                }
+            }
+            Access::Open => {}
+        }
+        out
+    }
+}
+
 /// How the gateway decides a replica is ready for traffic.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -217,45 +265,7 @@ impl ServiceSpec {
                 "health.path must start with a slash.",
             ));
         }
-        if let Some(host) = &self.expose.hostname {
-            if !self.expose.public {
-                out.push(Violation::new(
-                    "expose.hostname",
-                    "hostname_needs_public",
-                    "A custom hostname is only used when expose.public is true.",
-                ));
-            }
-            if !is_hostname(host) {
-                out.push(Violation::new(
-                    "expose.hostname",
-                    "invalid_hostname",
-                    format!("\"{host}\" is not a hostname like demo.example.com."),
-                ));
-            }
-        }
-        match &self.expose.access {
-            Access::Password { secret } => {
-                if let Err(e) = validate_name("secret name", secret) {
-                    out.push(Violation::new(
-                        "expose.access.secret",
-                        "invalid_name",
-                        e.to_string(),
-                    ));
-                }
-            }
-            Access::Quark { users } => {
-                for (i, u) in users.iter().enumerate() {
-                    if crate::ids::validate_username(u).is_err() {
-                        out.push(Violation::new(
-                            format!("expose.access.users[{i}]"),
-                            "invalid_name",
-                            format!("\"{u}\" is not a username."),
-                        ));
-                    }
-                }
-            }
-            Access::Open => {}
-        }
+        out.extend(self.expose.validate());
         if let Some(p) = &self.pipeline
             && let Err(e) = validate_name("pipeline name", p)
         {
@@ -449,15 +459,8 @@ impl ControlSpec {
                 "A control cannot be open to everyone. Protect it with a password or Quark sign-in.",
             ));
         }
-        if let Access::Password { secret } = &self.expose.access
-            && let Err(e) = validate_name("secret name", secret)
-        {
-            out.push(Violation::new(
-                "expose.access.secret",
-                "invalid_name",
-                e.to_string(),
-            ));
-        }
+        // A control's hostname and access list are held to what a service's are.
+        out.extend(self.expose.validate());
         out
     }
 }
@@ -588,6 +591,43 @@ mod tests {
             secret: "control-password".into(),
         };
         assert!(c.validate().is_empty());
+    }
+
+    #[test]
+    fn a_control_is_exposed_by_the_rules_of_a_service() {
+        let mut c = ControlSpec {
+            name: "panel".into(),
+            title: None,
+            jobs: vec!["train".into()],
+            services: vec![],
+            actions: vec![],
+            expose: Expose::default(),
+            ttl: None,
+        };
+        assert!(c.validate().is_empty());
+        let codes =
+            |c: &ControlSpec| -> Vec<String> { c.validate().into_iter().map(|v| v.code).collect() };
+        // A hostname without `public` is never used, and one that is not a name is refused.
+        c.expose.hostname = Some("panel.example.com".into());
+        assert_eq!(codes(&c), ["hostname_needs_public"]);
+        c.expose.public = true;
+        assert!(c.validate().is_empty());
+        for bad in [
+            "*.x.example.com",
+            ".example.com",
+            "a b/c?.example.com",
+            "Panel.example.com",
+        ] {
+            c.expose.hostname = Some(bad.into());
+            assert_eq!(codes(&c), ["invalid_hostname"], "{bad}");
+        }
+        c.expose.hostname = None;
+        c.expose.access = Access::Quark {
+            users: vec!["grace".into(), "Not A User".into()],
+        };
+        let v = c.validate();
+        assert_eq!(v.len(), 1, "{v:?}");
+        assert_eq!(v[0].field, "expose.access.users[1]");
     }
 
     #[test]

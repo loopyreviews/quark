@@ -17,7 +17,7 @@ const HOST: &str = "demo-ada.example.com";
 struct Only(IpAddr);
 
 impl TrustedPeers for Only {
-    fn trusted(&self, peer: IpAddr) -> bool {
+    fn trusted(&self, peer: IpAddr, _host: &str) -> bool {
         peer == self.0
     }
 }

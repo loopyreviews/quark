@@ -35,6 +35,10 @@ pub struct Facts {
     pub reconcile: Option<String>,
     /// Warnings of the last reconcile, like a certificate that will not cover the domain.
     pub warnings: Vec<String>,
+    /// Hostnames the last reconcile could not publish, each with why: a record someone else
+    /// made is in the way, or the name is outside the zone. That is the name's trouble, not the
+    /// integration's, which goes on working for every other name.
+    pub names: std::collections::BTreeMap<String, String>,
     pub connector: ConnectorState,
     pub probe: Option<ProbeOutcome>,
     /// The live connections Cloudflare reported at the last check.
@@ -53,16 +57,19 @@ impl Facts {
         if let ConnectorState::Trouble(m) = &self.connector {
             return (IntegrationStatus::Error, Some(m.clone()));
         }
-        if let Some(ProbeOutcome::Wrong { message, .. }) = &self.probe {
-            return (IntegrationStatus::Error, Some(message.clone()));
-        }
+        // Before the probe: nothing can answer through a tunnel whose connector is not up yet,
+        // so what a probe found in the meantime says nothing about the route.
         if self.connector == ConnectorState::Starting {
             return (
                 IntegrationStatus::Pending,
                 Some("The tunnel's connector is starting.".into()),
             );
         }
+        if let Some(ProbeOutcome::Wrong { message, .. }) = &self.probe {
+            return (IntegrationStatus::Error, Some(message.clone()));
+        }
         let mut notes = self.warnings.clone();
+        notes.extend(self.names.values().cloned());
         if let Some(ProbeOutcome::Unknown { message, .. }) = &self.probe {
             notes.push(message.clone());
         }
@@ -99,6 +106,16 @@ impl Health {
             .get(id)
             .cloned()
             .unwrap_or_default()
+    }
+
+    /// Why `hostname` could not be published at the last reconcile of the integration it goes
+    /// through, if it could not.
+    pub fn name_problem(&self, integration: &str, hostname: &str) -> Option<String> {
+        self.facts
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(integration)
+            .and_then(|f| f.names.get(hostname).cloned())
     }
 
     /// Forgets `id`.
@@ -160,7 +177,23 @@ mod tests {
             message: "Something else answered.".into(),
         });
         assert_eq!(f.verdict().0, IntegrationStatus::Error);
+        // While the connector is still starting, a probe that met an unready edge is no verdict.
+        f.connector = ConnectorState::Starting;
+        assert_eq!(f.verdict().0, IntegrationStatus::Pending);
+        f.connector = ConnectorState::Running;
         f.setup = Some("The token was refused.".into());
         assert_eq!(f.verdict().1.as_deref(), Some("The token was refused."));
+    }
+
+    #[test]
+    fn a_name_that_cannot_be_published_is_a_note_not_an_error() {
+        let mut f = Facts::default();
+        f.names.insert(
+            "example.com".into(),
+            "example.com already has a DNS record (A) that Quark did not create.".into(),
+        );
+        let (status, message) = f.verdict();
+        assert_eq!(status, IntegrationStatus::Ready);
+        assert!(message.unwrap().contains("already has a DNS record"));
     }
 }

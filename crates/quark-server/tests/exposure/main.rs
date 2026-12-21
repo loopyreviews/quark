@@ -398,6 +398,16 @@ impl<'a> Req<'a> {
         self.header("cookie", &c).header("x-quark-csrf", &s.csrf)
     }
 
+    /// The same session as a browser sends it at the dashboard's own address over HTTPS, where
+    /// its cookies carry the `__Host-` prefix.
+    pub fn host_session(self, s: &Session) -> Self {
+        let c = format!(
+            "__Host-quark_session={}; __Host-quark_csrf={}",
+            s.cookie, s.csrf
+        );
+        self.header("cookie", &c).header("x-quark-csrf", &s.csrf)
+    }
+
     /// Asks for a page, as a browser navigating does.
     pub fn html(self) -> Self {
         self.header("accept", "text/html")
@@ -477,7 +487,8 @@ impl Resp {
         self.header("location").unwrap_or_default().to_string()
     }
 
-    fn cookie(&self, name: &str) -> Option<String> {
+    /// The value of the cookie `name` the response sets.
+    pub fn cookie(&self, name: &str) -> Option<String> {
         self.headers.get_all("set-cookie").iter().find_map(|c| {
             let c = c.to_str().ok()?;
             let (kv, _) = c.split_once(';').unwrap_or((c, ""));

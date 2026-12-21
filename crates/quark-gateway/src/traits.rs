@@ -122,8 +122,8 @@ pub trait Identity: Send + Sync {
     /// revoked or its user disabled.
     async fn user_for_token(&self, token: &str) -> Result<Option<String>, LookupError>;
 
-    /// Whether this user may open the route: the owner, an admin, someone on its access list,
-    /// or any active user when the list is empty.
+    /// Whether this user may open the route: the owner, an admin, or someone on its access
+    /// list. An empty list shares with nobody else.
     async fn may_use(&self, username: &str, route: &Route) -> Result<bool, LookupError>;
 }
 
@@ -205,8 +205,10 @@ pub trait Controls: Send + Sync {
 /// `CF-Connecting-IP`) to believe on a listener that takes them. Anyone else's are ignored and
 /// the visitor is the peer itself.
 pub trait TrustedPeers: Send + Sync {
-    /// Whether a connection from `peer` comes from a proxy whose headers are true.
-    fn trusted(&self, peer: IpAddr) -> bool;
+    /// Whether a connection from `peer` comes from a proxy whose headers are true for a request
+    /// to `host` (lowercase, without a port). A proxy may be believed for some hostnames only:
+    /// one that a tenant controls says who visits that tenant's own names and nobody else's.
+    fn trusted(&self, peer: IpAddr, host: &str) -> bool;
 }
 
 /// Routing by port, for installations without wildcard DNS: each route also holds one port of a

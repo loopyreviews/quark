@@ -48,7 +48,11 @@ pub fn url_of(state: &AppState, route: &RouteRow) -> String {
 /// The hostnames Quark itself answers on: the dashboard's and the registry's. No service or
 /// control may take one of them, whatever its owner may publish on.
 pub fn own_hostnames(state: &AppState) -> Vec<String> {
-    let c = &state.config;
+    own_hostnames_of(&state.config)
+}
+
+/// [`own_hostnames`] from the settings alone.
+pub fn own_hostnames_of(c: &crate::config::Config) -> Vec<String> {
     let mut out = Vec::new();
     for url in [&c.base_url, &c.api_internal_url] {
         if let Some(h) = url.host_str() {
@@ -159,6 +163,24 @@ pub async fn plan_routes_for(
                     )])
                     .into());
                 };
+                // The platform's domain is everyone's. A member takes a name one label under
+                // it, which the domain's wildcard already covers, so publishing it touches
+                // nothing in the zone. The domain itself and deeper names need records of
+                // their own, beside whatever else the zone holds: those are an admin's.
+                if d.platform
+                    && owner.role != quark_model::Role::Admin
+                    && !one_label_under(&h, &d.domain)
+                {
+                    return Err(ApiError::validation(vec![Violation::new(
+                        "expose.hostname",
+                        "hostname_for_admins",
+                        format!(
+                            "Under the platform's domain, choose a name one label deep, like demo.{}. Only an admin can publish {h}.",
+                            d.domain
+                        ),
+                    )])
+                    .into());
+                }
                 (h, d.integration_id.clone())
             }
             None => {
@@ -198,6 +220,13 @@ pub async fn plan_routes_for(
         }
     }
     Ok(routes)
+}
+
+/// Whether `host` is exactly one label below `domain`, where the domain's wildcard covers it.
+fn one_label_under(host: &str, domain: &str) -> bool {
+    host.strip_suffix(domain)
+        .and_then(|rest| rest.strip_suffix('.'))
+        .is_some_and(|label| !label.is_empty() && !label.contains('.'))
 }
 
 fn taken(hostname: &str) -> AppError {
@@ -266,6 +295,26 @@ pub async fn no_port_message(state: &AppState, service_id: &str) -> anyhow::Resu
         .iter()
         .any(|h| !ports.contains_key(h))
         .then(|| crate::exposure::ports::no_port_message(range)))
+}
+
+/// Why a public hostname of a service or control is not reachable, when the last reconcile of
+/// its integration could not publish it.
+pub async fn publish_problem(state: &AppState, target_id: &str) -> anyhow::Result<Option<String>> {
+    let Some(ex) = crate::exposure::Exposure::of(state) else {
+        return Ok(None);
+    };
+    let problems: Vec<String> = state
+        .store
+        .routes_of(target_id)
+        .await?
+        .into_iter()
+        .filter(|r| r.public)
+        .filter_map(|r| {
+            ex.health
+                .name_problem(r.integration_id.as_deref()?, &r.hostname)
+        })
+        .collect();
+    Ok((!problems.is_empty()).then(|| problems.join(" ")))
 }
 
 /// Every route with its owner's username, for seam (f).

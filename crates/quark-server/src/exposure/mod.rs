@@ -114,10 +114,14 @@ pub struct Exposure {
     timings: RwLock<Timings>,
     /// One lock per integration, so its reconciles, checks and teardown never overlap.
     locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// Held while a new integration is checked against the others and stored.
+    pub(crate) creating: tokio::sync::Mutex<()>,
     /// Wakes the reconciler early.
     pub reconcile_now: Notify,
     /// Wakes the connector loop early.
     pub connectors_now: Notify,
+    /// Makes the probe loop ask again soon: a connector came up.
+    pub probe_now: Notify,
     /// The application, for answering Quark's own address in process.
     pub(crate) router: OnceLock<Router>,
     /// Which route holds which port of `QUARK_GATEWAY_PORTS`.
@@ -130,7 +134,10 @@ impl Exposure {
     fn new(config: &Config) -> Exposure {
         Exposure {
             table: Arc::new(RouteTable::default()),
-            peers: Arc::new(serve::Peers::new(config.gateway.trusted_proxies.clone())),
+            peers: Arc::new(serve::Peers::new(
+                config.gateway.trusted_proxies.clone(),
+                crate::work::exposure::own_hostnames_of(config),
+            )),
             own_site: Arc::new(serve::OwnSiteState::new(config)),
             health: health::Health::default(),
             gateway: OnceLock::new(),
@@ -141,8 +148,10 @@ impl Exposure {
             outside: RwLock::new(Outside::default()),
             timings: RwLock::new(Timings::default()),
             locks: Mutex::new(HashMap::new()),
+            creating: tokio::sync::Mutex::new(()),
             reconcile_now: Notify::new(),
             connectors_now: Notify::new(),
+            probe_now: Notify::new(),
             router: OnceLock::new(),
             ports: Arc::new(ports::PortMap::new(config)),
             port_listeners: Mutex::new(Vec::new()),
@@ -368,6 +377,7 @@ impl Module for IntegrationsModule {
         vec![
             tokio::spawn(cloudflare::run(state.clone())),
             tokio::spawn(connector::run(state.clone())),
+            tokio::spawn(probe::run_again(state.clone())),
         ]
     }
 }

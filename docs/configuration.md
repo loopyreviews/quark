@@ -24,7 +24,7 @@ Any variable that holds a secret also accepts a `_FILE` variant naming a file to
 | `QUARK_CLUSTER` | `in-cluster` | `in-cluster` (the pod's service account), `kubeconfig`, or `fake` (an in-memory cluster that pretends to run pods: for development and tests) |
 | `QUARK_KUBECONFIG` | | With `kubeconfig`: the file. Required; the machine's default is never used. |
 | `QUARK_KUBE_CONTEXT` | | With `kubeconfig`: the context. Required. |
-| `QUARK_NAMESPACE` | `quark` | Quark's own namespace, where it runs and where it puts tunnel connectors |
+| `QUARK_NAMESPACE` | `quark` | Quark's own namespace, where it runs and where it puts the tunnel connectors of platform integrations |
 | `QUARK_API_INTERNAL_URL` | `http://quark.quark.svc.cluster.local:8080` | How workloads reach the API from inside the cluster: `QUARK_API_URL` and the metrics push address |
 | `QUARK_STORAGE_CLASS` | cluster default | Storage class of volumes |
 | `QUARK_NATIVE_RUNTIME_CLASS` | off | The runtime class behind `runtime: native`. Unset, native jobs are refused. |
@@ -48,19 +48,28 @@ User workloads run in one namespace per user, `quark-<username>`, which Quark cr
 | `QUARK_GATEWAY_TUNNEL_TARGET` | `http://quark.quark.svc.cluster.local:8082` | Where tunnel connectors send traffic: the public gateway, as seen from inside the cluster |
 | `QUARK_CLOUDFLARED_IMAGE` | `cloudflare/cloudflared:2026.12.2` | The connector image. Quark runs it as user 65532 with a read-only root filesystem and no capabilities, so another image must work that way too. |
 | `QUARK_CLOUDFLARED_PROTOCOL` | `auto` | How connectors reach Cloudflare: `auto`, `http2` or `quic`. Choose `http2` where outbound UDP is blocked. |
-| `QUARK_GATEWAY_PORTS` | off | Port mode, for installations without wildcard DNS: a range like `31000-31099`, at most 1000 ports, none of them one of Quark's own listeners. Each service and control also holds a port of it, kept for its life, and is reached at `http://<host of QUARK_BASE_URL>:<port>` whatever the `Host` header says. The private gateway listens on every port of the range on `QUARK_GATEWAY_LISTEN`'s address; a port it cannot take stops start-up with an error naming this variable. Without `QUARK_GATEWAY_PRIVATE_URL`, the port address is a service's only private address. |
-| `QUARK_TRUSTED_PROXIES` | none | Comma-separated addresses or CIDRs, like `10.0.0.0/8, 192.0.2.7`, whose `X-Forwarded-For`, `X-Forwarded-Proto` and `CF-Connecting-IP` the public gateway believes, besides Quark's own connector pods. Set it when a proxy of your own, not a Quark connector, sends traffic to the public gateway. |
+| `QUARK_GATEWAY_PORTS` | off | Port mode, for installations without wildcard DNS: a range like `31000-31099`, at most 1000 ports, none of them one of Quark's own listeners. Each service and control also holds a port of it, kept for its life, and is reached at `http://<host of QUARK_BASE_URL>:<port>` whatever the `Host` header says. Ports are given in turn through the range, so a port that was given up is the last to be given again. The private gateway listens on every port of the range on `QUARK_GATEWAY_LISTEN`'s address; a port it cannot take stops start-up with an error naming this variable. Without `QUARK_GATEWAY_PRIVATE_URL`, the port address is a service's only private address. |
+| `QUARK_TRUSTED_PROXIES` | none | Comma-separated addresses or CIDRs, like `10.0.0.0/8, 192.0.2.7`, whose `X-Forwarded-For`, `X-Forwarded-Proto` and `CF-Connecting-IP` the public gateway believes for every hostname, besides Quark's own connector pods. Set it when a proxy of your own, not a Quark connector, sends traffic to the public gateway. |
 
 A port the gateway cannot bind stops the server at start-up with an error naming
 `QUARK_GATEWAY_LISTEN` or `QUARK_PUBLIC_GATEWAY_LISTEN`.
 
-Each tunnel connector is one pod in Quark's namespace, named after its integration and labelled
-`quark.dev/kind=connector`, with the tunnel token in a Kubernetes secret,
-`quark-tunnel-<integration>`. It runs
+Each tunnel connector is one pod, named after its integration and labelled
+`quark.dev/kind=connector`, with the tunnel token in a Kubernetes secret beside it,
+`quark-tunnel-<integration>`. The connector of a platform integration runs in Quark's namespace.
+The connector of an account's own integration runs in that account's namespace,
+`quark-<username>`, and is stopped while the account is disabled. A connector runs
 `cloudflared tunnel --no-autoupdate --metrics 0.0.0.0:2000 run`, is ready when `/ready` on port
 2000 answers, and sends traffic to `QUARK_GATEWAY_TUNNEL_TARGET`. Quark recreates it when it
 disappears and replaces it when its token, image, protocol or target changes. Its CPU and memory
 count against the node like any other pod, once.
+
+The public gateway knows a connector by its pod's address, which it reads from the cluster as
+the pods come and go. A platform integration's connector is believed about who the visitor is
+for every hostname; the connector of an account's own integration only for hostnames under that
+integration's domain, never for Quark's own. If the cluster has not listed the connectors for
+ten minutes, none is believed until it does, and visitors then appear to come from the
+connector's own address over plain HTTP.
 
 Most service hostnames are published by the domain's wildcard DNS record. An explicit record is
 made only for a name the wildcard does not cover, such as a domain's own apex or Quark's own host.

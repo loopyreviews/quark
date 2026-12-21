@@ -586,11 +586,6 @@ impl Config {
         }
     }
 
-    /// Whether cookies must be marked `Secure`: the dashboard is reached over HTTPS.
-    pub fn secure_cookies(&self) -> bool {
-        self.base_url.scheme() == "https"
-    }
-
     /// `base_url` with `path` appended, for links people open.
     pub fn link(&self, path: &str) -> String {
         format!("{}{}", self.base_url.as_str().trim_end_matches('/'), path)
@@ -784,7 +779,6 @@ mod tests {
         assert_eq!(c.public_gateway_listen.port(), 8082);
         assert_eq!(c.base_url.as_str(), "http://localhost:8080/");
         assert_eq!(c.link("/invite/x"), "http://localhost:8080/invite/x");
-        assert!(!c.secure_cookies());
         assert_eq!(c.master_key.0, [42u8; 32]);
         assert_eq!(c.setup_token, None);
         assert_eq!(c.log_format, LogFormat::Text);
@@ -826,7 +820,6 @@ mod tests {
             "json",
         ])
         .unwrap();
-        assert!(c.secure_cookies());
         assert_eq!(c.link("/device"), "https://quark.example.com/device");
         assert_eq!(c.registry.push_host, "quark.example.com");
         assert_eq!(c.registry.pull_host, "localhost:30500");

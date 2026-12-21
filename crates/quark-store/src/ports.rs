@@ -1,5 +1,6 @@
 //! Port mode: the port of the range each private route holds. A route keeps its port for its
-//! whole life and the port is free again when the route goes (the row cascades with it).
+//! whole life and the port is free again when the route goes (the row cascades with it). Ports
+//! are given in turn, so a freed one is the last to be given again.
 
 use chrono::{DateTime, Utc};
 use sqlx::sqlite::SqliteConnection;
@@ -20,9 +21,11 @@ async fn all(c: &mut SqliteConnection) -> Result<Vec<(u16, String)>> {
         .collect())
 }
 
-/// Gives every private route without a port the lowest free port of `low..=high`, oldest route
+/// Gives every private route without a port the next free port of `low..=high`, oldest route
 /// first, after freeing ports outside the range (it may have changed since they were given).
-/// Returns the hostnames left without a port because the range is full.
+/// Ports are given in turn, starting after the one given last and going round, so a port that
+/// was just freed is reused only once every other free port has been. Returns the hostnames left
+/// without a port because the range is full.
 async fn assign(
     c: &mut SqliteConnection,
     low: u16,
@@ -46,8 +49,20 @@ async fn assign(
     }
     let held: std::collections::HashSet<u16> =
         all(&mut *c).await?.into_iter().map(|(p, _)| p).collect();
-    let mut free = (low..=high).filter(|p| !held.contains(p));
+    let last: Option<i64> = sqlx::query_scalar("SELECT last FROM gateway_port_cursor WHERE id = 1")
+        .fetch_optional(&mut *c)
+        .await?;
+    // Where the turn is: after the port given last, or at the start when none was given yet,
+    // the last one ended the range, or the range changed and left it outside.
+    let start = match last.and_then(|l| u16::try_from(l).ok()) {
+        Some(l) if (low..high).contains(&l) => l + 1,
+        _ => low,
+    };
+    let mut free = (start..=high)
+        .chain(low..start)
+        .filter(|p| !held.contains(p));
     let mut left = Vec::new();
+    let mut given = None;
     for (hostname,) in waiting {
         match free.next() {
             Some(port) => {
@@ -59,9 +74,19 @@ async fn assign(
                 .bind(ms(now))
                 .execute(&mut *c)
                 .await?;
+                given = Some(port);
             }
             None => left.push(hostname),
         }
+    }
+    if let Some(port) = given {
+        sqlx::query(
+            "INSERT INTO gateway_port_cursor (id, last) VALUES (1, ?1) \
+             ON CONFLICT (id) DO UPDATE SET last = excluded.last",
+        )
+        .bind(i64::from(port))
+        .execute(&mut *c)
+        .await?;
     }
     Ok(left)
 }
@@ -146,5 +171,46 @@ mod tests {
             s.gateway_ports().await.unwrap(),
             [(31001, "b".to_string()), (31002, "c".to_string())]
         );
+    }
+
+    #[tokio::test]
+    async fn a_freed_port_is_the_last_to_be_given_again() {
+        let s = store().await;
+        let ada = user(&s, "ada", Role::Member).await;
+        let add = |host: &'static str, minute: i64| {
+            let (s, id) = (&s, ada.id.clone());
+            async move {
+                s.insert_route(&route(host, &id, false, minute))
+                    .await
+                    .unwrap();
+                assert!(
+                    s.assign_gateway_ports(31000, 31003, t0())
+                        .await
+                        .unwrap()
+                        .is_empty()
+                );
+                s.gateway_ports()
+                    .await
+                    .unwrap()
+                    .into_iter()
+                    .find(|(_, h)| h == host)
+                    .unwrap()
+                    .0
+            }
+        };
+        assert_eq!(add("a", 0).await, 31000);
+        assert_eq!(add("b", 1).await, 31001);
+        // a goes. Its port is free, and the next route does not get it: someone may still have
+        // a's address open.
+        s.delete_routes("s-a").await.unwrap();
+        assert_eq!(add("c", 2).await, 31002);
+        assert_eq!(add("d", 3).await, 31003);
+        // Only when the range has gone round is it given again.
+        assert_eq!(add("e", 4).await, 31000);
+        // Round again, past the ports that are held.
+        s.delete_routes("s-c").await.unwrap();
+        s.delete_routes("s-b").await.unwrap();
+        assert_eq!(add("f", 5).await, 31001);
+        assert_eq!(add("g", 6).await, 31002);
     }
 }

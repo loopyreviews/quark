@@ -155,8 +155,11 @@ async fn resolve(parts: &Parts, state: &AppState) -> Result<Auth, AppError> {
             )),
         };
     }
-    match session::read_cookie(&parts.headers, session::SESSION_COOKIE) {
-        Some(cookie) => by_session(parts, state, &cookie, caller).await,
+    // Only the cookie this door's sign-in sets is a session. Over HTTPS that is the one bound
+    // to the dashboard's host, which no page on a neighbouring hostname can plant.
+    let door = session::Door::of(parts, state);
+    match session::read_cookie(&parts.headers, door.session_cookie()) {
+        Some(cookie) => by_session(parts, state, door, &cookie, caller).await,
         None => Err(ApiError::unauthenticated().into()),
     }
 }
@@ -204,6 +207,7 @@ async fn by_token(state: &AppState, secret: &str, caller: Caller) -> Result<Auth
 async fn by_session(
     parts: &Parts,
     state: &AppState,
+    door: session::Door,
     cookie: &str,
     caller: Caller,
 ) -> Result<Auth, AppError> {
@@ -212,7 +216,7 @@ async fn by_session(
     let ended = |message: &str| {
         // Tell the browser to drop cookies that no longer work.
         if let Some(c) = ctx(parts) {
-            for v in session::clear_cookies(state) {
+            for v in session::clear_cookies(door) {
                 c.add_cookie(v);
             }
         }
@@ -247,15 +251,18 @@ async fn by_session(
             .unwrap_or("");
         if header.is_empty() || !secrets::same(header, &sess.csrf) {
             let message = if header.is_empty() {
-                "This request needs the X-Quark-CSRF header, set to the value of the quark_csrf cookie."
+                format!(
+                    "This request needs the X-Quark-CSRF header, set to the value of the {} cookie.",
+                    door.csrf_cookie()
+                )
             } else {
-                "The X-Quark-CSRF header does not match this session."
+                "The X-Quark-CSRF header does not match this session.".to_string()
             };
             return Err(deny(
                 state,
                 parts,
                 &auth,
-                message,
+                &message,
                 "Reload the page and try again.",
             )
             .await);
@@ -268,7 +275,7 @@ async fn by_session(
             state.store.touch_user_seen(&auth.user.id, now).await?;
             // The cookie carries the same value; only its lifetime is renewed.
             if let Some(c) = ctx(parts) {
-                for v in session::session_cookies(state, cookie, &sess.csrf, expires_at) {
+                for v in session::session_cookies(state, door, cookie, &sess.csrf, expires_at) {
                     c.add_cookie(v);
                 }
             }

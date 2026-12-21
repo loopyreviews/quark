@@ -29,6 +29,7 @@ fn disabled() -> ApiError {
 pub(super) async fn proxy(State(s): State<AppState>, req: Request) -> ApiResult<Response> {
     let (mut parts, body) = req.into_parts();
     let base = &s.config.base_url;
+    let door = session::Door::of(&parts, &s);
     // Grafana's own JS cannot add Quark's CSRF header. Only an exact match
     // against the configured public origin may bridge the readable cookie.
     if let Some(origin) = parts.headers.get(header::ORIGIN) {
@@ -38,7 +39,7 @@ pub(super) async fn proxy(State(s): State<AppState>, req: Request) -> ApiResult<
             return Err(ApiError::forbidden("Open Grafana from the Quark dashboard.").into());
         }
         if !parts.headers.contains_key(session::CSRF_HEADER)
-            && let Some(csrf) = session::read_cookie(&parts.headers, session::CSRF_COOKIE)
+            && let Some(csrf) = session::read_cookie(&parts.headers, door.csrf_cookie())
             && let Ok(value) = HeaderValue::from_str(&csrf)
         {
             parts.headers.insert(session::CSRF_HEADER, value);
@@ -93,11 +94,7 @@ pub(super) async fn proxy(State(s): State<AppState>, req: Request) -> ApiResult<
         .map_or(Ipv4Addr::LOCALHOST.into(), |c| c.0.ip());
     let client = ClientInfo::direct(
         ip,
-        if s.config.secure_cookies() {
-            "https"
-        } else {
-            "http"
-        },
+        door.scheme(),
         &base[url::Position::BeforeHost..url::Position::AfterPort],
     );
     let mut options = ForwardOptions {

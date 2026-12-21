@@ -60,7 +60,13 @@ pub async fn service_view(state: &AppState, row: &ServiceRow) -> anyhow::Result<
     let now = state.now();
     let mut s = service_bare(row);
     s.urls = super::exposure::urls_of(state, &row.id).await?;
-    if let Some(note) = super::exposure::no_port_message(state, &row.id).await? {
+    for note in [
+        super::exposure::no_port_message(state, &row.id).await?,
+        super::exposure::publish_problem(state, &row.id).await?,
+    ]
+    .into_iter()
+    .flatten()
+    {
         s.message = Some(match s.message.take() {
             Some(m) => format!("{m} {note}"),
             None => note,

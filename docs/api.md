@@ -24,8 +24,14 @@ Two kinds of credential:
 
 | Credential | How it is sent | Used by |
 |---|---|---|
-| Session | Cookie `quark_session` (HttpOnly, SameSite=Lax). Unsafe methods also need `X-Quark-CSRF`, the value of the readable cookie `quark_csrf`. | Dashboard |
+| Session | Cookie `__Host-quark_session` over HTTPS, `quark_session` over plain HTTP (HttpOnly, SameSite=Lax). Unsafe methods also need `X-Quark-CSRF`, the value of the readable cookie `__Host-quark_csrf` or `quark_csrf`. | Dashboard |
 | API token | `Authorization: Bearer qk_...` | CLI, agents, scripts, `docker login` |
+
+Over HTTPS the session's two cookies carry the `__Host-` prefix and `Secure`, and only those
+names are read: a cookie that another site under the same domain planted as `quark_session`
+signs nobody in. A request is HTTPS when it came through the public gateway from a visitor on
+HTTPS, or when `QUARK_BASE_URL` is `https` and the request's `Host` is that address. A request to
+any other address of the server, such as a node port, is plain HTTP and uses the plain names.
 
 A token carries scopes: `read`, `write`, `admin` (only useful to an admin), `registry` (push and
 pull images, nothing else). A token never grants more than its user's role and policy allow.
@@ -200,9 +206,12 @@ A temporary service (the default) has a `ttl` and is removed when it runs out; `
 
 Every service gets a private URL on the gateway. `expose.public: true` also publishes it on
 `<service>-<owner>.<domain>`, or on `expose.hostname`, under the domain of an integration the
-owner may use. `expose.access` decides who gets in: `quark` (signed-in Quark users,
-optionally a list), `password` (a password kept in one of the owner's secrets) or `open`. `open`
-needs the `public_services` permission.
+owner may use. Under the domain of a platform integration, a member's `expose.hostname` must
+be one label below the domain, where the wildcard record already reaches; the domain itself and
+deeper names need records of their own and are an admin's, refused with `hostname_for_admins`
+for anyone else. `expose.access` decides who gets in: `quark` (the owner, admins and the
+usernames in `users`; with no list, the owner and admins only), `password` (a password kept in
+one of the owner's secrets) or `open`. `open` needs the `public_services` permission.
 
 ## Pipelines
 
@@ -380,6 +389,13 @@ Quark only hands out hostnames under it. Given that tunnel's token (`tunnel_toke
 runs the tunnel's connector. API and tunnel tokens are stored encrypted and never returned,
 logged or put in an error.
 
+An integration is the platform's, for everyone to publish under, or one account's own. An
+account may have three of its own; another is refused with `quota_exceeded`. The domain of an
+account's own integration may not contain one of Quark's own addresses, which only a platform
+integration may carry: that is refused with `domain_reserved` on `domain`. The connector of an
+account's own integration runs in that account's namespace, and is stopped, with `status`
+`error`, while the account is disabled.
+
 Making a `cloudflare` integration first asks Cloudflare what the token may do. A token that is
 missing a permission is refused with `validation_failed`, one violation for each thing it lacks,
 saying where in the Cloudflare dashboard to add it. Quark then finds the zone, makes the tunnel
@@ -388,19 +404,29 @@ connector and publishes the hostnames. If something fails once the tunnel exists
 is kept with `status` `error` and a `message`, and `check` tries again.
 
 Hostnames are published with one wildcard record for the domain, explicit records only where the
-wildcard does not reach, and a catch-all rule that answers 404 for names Quark does not know. The
-publishing runs again whenever a route changes and every few minutes, and backs off when
-Cloudflare limits the rate. `hostnames` counts what is published through the integration; Quark's
-own address is not counted.
+wildcard does not reach, and a catch-all rule that answers 404 for names Quark does not know. On
+a tunnel Quark adopted, the rules somebody else made stay and go on deciding for their own
+hostnames, as does the tunnel's own catch-all; only a rule for a hostname Quark now publishes is
+replaced. The publishing runs again whenever a route changes and every few minutes, and backs
+off when Cloudflare limits the rate. `hostnames` counts what is published through the
+integration; Quark's own address is not counted.
+
+A hostname that cannot be published, because a DNS record Quark did not make is in the way or
+the name lies outside the zone, is that name's trouble alone. The integration stays `ready`,
+with a note in its `message`, and the service says why in its own `message`.
 
 `check` tests the token, the zone, the tunnel and its live connections of a `cloudflare`
 integration. For both kinds it then sends a probe: a request for a random name under the domain,
 to `/_quark/probe` with a nonce, which only this Quark's public gateway can answer correctly. Any
 other answer, or an error status, sets `error` with what answered. A probe that could not be sent
 at all (no DNS answer yet, no route out) leaves `ready` and says so in `message`. The probe
-follows no redirects, gives up after a few seconds, and never sends to private, loopback or
-link-local addresses. A `cloudflare` integration is also probed after each publishing pass that
-changed something.
+follows no redirects, gives up after a few seconds, reads no more than a few kilobytes of the
+answer, and never sends to private, loopback, link-local or other addresses that are not on the
+public internet. A `cloudflare` integration is also probed after each publishing pass that
+changed something. An integration whose last probe did not reach this Quark is probed again on
+its own: every few seconds for a minute after the server starts or a connector comes up, then
+every two minutes. One that was checked too early turns `ready` without anyone asking. While its
+connector is starting an integration is `pending`, whatever a probe found.
 
 A domain may not overlap the domain of another integration: the same domain, one under another,
 or one containing another is refused with `validation_failed` on `domain`. Deleting a
@@ -408,9 +434,10 @@ or one containing another is refused with `validation_failed` on `domain`. Delet
 records; for an adopted tunnel only the records Quark made and the rules pointing at the gateway
 go. Deleting a `domain` integration removes its connector if Quark runs one.
 
-When `QUARK_BASE_URL`'s host falls under the domain of a ready platform integration, the public
-gateway also answers that host and hands the request to the API untouched: streams, uploads and
-WebSockets work as on the main listener. No service or control can take Quark's own host.
+When `QUARK_BASE_URL`'s host falls under the domain of a platform integration, whatever its
+status, the public gateway also answers that host and hands the request to the API untouched:
+streams, uploads and WebSockets work as on the main listener. No service or control can take
+Quark's own host.
 
 A control is a small page, served by the gateway on its own hostname (`<name>-<owner>`, as a
 service's), with buttons that start, stop or restart chosen jobs and services and show their
@@ -440,10 +467,18 @@ to the service.
 
 There are two gateway listeners. The private one (`QUARK_GATEWAY_LISTEN`) answers every hostname
 it knows; the public one (`QUARK_PUBLIC_GATEWAY_LISTEN`) is what tunnel connectors talk to, and
-answers only published hostnames and, when an integration covers it, Quark's own. The public
-gateway believes `CF-Connecting-IP`, `X-Forwarded-For` and `X-Forwarded-Proto` only from Quark's
-connector pods and from `QUARK_TRUSTED_PROXIES`; from anyone else they are dropped. A request a
+answers only published hostnames and, when a platform integration covers it, Quark's own. The
+public gateway believes `CF-Connecting-IP`, `X-Forwarded-For` and `X-Forwarded-Proto` only from
+`QUARK_TRUSTED_PROXIES` and from Quark's connector pods: the connector of a platform integration
+for every hostname, the connector of an account's own integration only for hostnames under that
+integration's domain, and never for Quark's own. From anyone else they are dropped. A request a
 trusted peer says arrived over plain HTTP is sent to `https` with 308 for `GET` and `HEAD`, and
 refused for anything else. A service receives the visitor first in `X-Forwarded-For`, never
-Quark's cookies (`quark_*`, `__Host-quark_*`) or the `Authorization` the gateway consumed, and
-cannot set Quark's cookies in its answers.
+Quark's cookies (`quark_*`, `__Host-quark_*`, `__Secure-quark_*`) or the `Authorization` the
+gateway consumed, and cannot set Quark's cookies in its answers.
+
+A `password` route takes the password from Quark's sign-in page or from `Authorization: Basic`
+with any user name. A request that is not a page being opened is answered 401 with a Basic
+challenge, except on a port of `QUARK_GATEWAY_PORTS`: a browser goes on sending what it answered
+a challenge with to the same host and port, and would hand the password to whatever holds the
+port next.

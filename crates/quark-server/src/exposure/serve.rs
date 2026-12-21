@@ -1,10 +1,11 @@
 //! Running the gateway: building it over the server's state, its two listeners, single sign-on
 //! at `GET /gateway/authorize`, whose forwarding headers to believe, and Quark's own address.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
+use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use axum::Router;
@@ -28,35 +29,82 @@ use crate::state::AppState;
 /// The purpose of the gateway's signing secret, derived from the master key.
 const GATEWAY_PURPOSE: &str = "gateway signing";
 
-/// Whose forwarding headers the public gateway believes: the connectors Quark runs, and the
-/// ranges in `QUARK_TRUSTED_PROXIES`.
+/// What a tunnel connector's forwarding headers are believed for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Vouches {
+    /// The connector of a platform integration, which an admin set up: every hostname.
+    Everything,
+    /// The connector of a user's own integration: the names under that integration's domain,
+    /// and never one of Quark's own. Whoever owns the tunnel decides what it sends to the
+    /// gateway, so it says who visits its owner's names and nobody else's.
+    Under(String),
+}
+
+/// How long the connectors' addresses are believed after the cluster last listed them. Past
+/// this, an address may belong to some other pod by now, so only the ranges are left.
+const CONNECTORS_STALE_AFTER: Duration = Duration::from_secs(600);
+
+struct Connectors {
+    by_ip: HashMap<IpAddr, Vouches>,
+    /// When the cluster last listed them.
+    listed: Instant,
+}
+
+/// Whose forwarding headers the public gateway believes: the connectors Quark runs, each for
+/// the hostnames it may speak for, and the ranges in `QUARK_TRUSTED_PROXIES` for every hostname.
 pub struct Peers {
     cidrs: Vec<Cidr>,
-    connectors: RwLock<HashSet<IpAddr>>,
+    /// The hostnames Quark itself answers on, which no user's connector speaks for.
+    own_hosts: Vec<String>,
+    connectors: RwLock<Connectors>,
+    stale_after: Duration,
 }
 
 impl Peers {
-    pub fn new(cidrs: Vec<Cidr>) -> Peers {
+    pub fn new(cidrs: Vec<Cidr>, own_hosts: Vec<String>) -> Peers {
         Peers {
             cidrs,
-            connectors: RwLock::new(HashSet::new()),
+            own_hosts,
+            connectors: RwLock::new(Connectors {
+                by_ip: HashMap::new(),
+                listed: Instant::now(),
+            }),
+            stale_after: CONNECTORS_STALE_AFTER,
         }
     }
 
-    /// Replaces the addresses of the running connectors.
-    pub fn set_connectors(&self, ips: HashSet<IpAddr>) {
-        *self.connectors.write().unwrap_or_else(|e| e.into_inner()) = ips;
+    /// Replaces the addresses of the running connectors with what the cluster lists now.
+    pub fn set_connectors(&self, by_ip: HashMap<IpAddr, Vouches>) {
+        *self.connectors.write().unwrap_or_else(|e| e.into_inner()) = Connectors {
+            by_ip,
+            listed: Instant::now(),
+        };
+    }
+
+    /// What the connector at `peer` is believed for, if one runs there.
+    pub fn connector(&self, peer: IpAddr) -> Option<Vouches> {
+        let c = self.connectors.read().unwrap_or_else(|e| e.into_inner());
+        if c.listed.elapsed() > self.stale_after {
+            return None;
+        }
+        c.by_ip.get(&peer.to_canonical()).cloned()
     }
 }
 
 impl TrustedPeers for Peers {
-    fn trusted(&self, peer: IpAddr) -> bool {
+    fn trusted(&self, peer: IpAddr, host: &str) -> bool {
         let peer = peer.to_canonical();
-        self.connectors
-            .read()
-            .unwrap_or_else(|e| e.into_inner())
-            .contains(&peer)
-            || self.cidrs.iter().any(|c| c.contains(peer))
+        if self.cidrs.iter().any(|c| c.contains(peer)) {
+            return true;
+        }
+        match self.connector(peer) {
+            Some(Vouches::Everything) => true,
+            Some(Vouches::Under(domain)) => {
+                super::integrations::under(host, &domain)
+                    && !self.own_hosts.iter().any(|h| h == host)
+            }
+            None => false,
+        }
     }
 }
 
@@ -96,14 +144,6 @@ impl OwnSiteState {
     }
 }
 
-/// Marks a request Quark's API received from its own public gateway, in process. The client
-/// address in the request is the visitor the gateway decided on.
-#[derive(Clone, Copy, Debug)]
-pub struct ViaGateway {
-    /// How the visitor reached the edge: `http` or `https`.
-    pub proto: &'static str,
-}
-
 /// Answers Quark's own address by handing the request to Quark's own router, in process.
 struct Site {
     state: AppState,
@@ -129,9 +169,15 @@ impl OwnSite for Site {
         // decided, so the audit log and rate limits see the visitor.
         req.extensions_mut()
             .insert(ConnectInfo(SocketAddr::new(client.ip, 0)));
-        req.extensions_mut().insert(ViaGateway {
-            proto: client.proto,
-        });
+        // The gateway also knows how the visitor reached the edge, which decides the names and
+        // flags of the session's cookies. From a peer it does not believe it cannot tell, and
+        // the request is then judged like one that came straight to the API: by whether it
+        // asks for the address `QUARK_BASE_URL` names. So when nothing is known about the
+        // connectors for a while, a visitor over HTTPS keeps the names bound to this host.
+        if client.proto == "https" {
+            req.extensions_mut()
+                .insert(crate::auth::session::Door { https: true });
+        }
         match router.oneshot(req).await {
             Ok(resp) => resp.map(|b| b.map_err(Into::into).boxed_unsync()),
             Err(never) => match never {},
@@ -280,15 +326,58 @@ pub fn serve_ports(
 mod tests {
     use super::*;
 
+    fn ip(s: &str) -> IpAddr {
+        s.parse().unwrap()
+    }
+
     #[test]
     fn peers_are_connectors_and_ranges() {
-        let p = Peers::new(vec!["10.0.0.0/8".parse().unwrap()]);
-        assert!(p.trusted("10.1.2.3".parse().unwrap()));
-        assert!(p.trusted("::ffff:10.1.2.3".parse().unwrap()));
-        assert!(!p.trusted("192.0.2.7".parse().unwrap()));
-        p.set_connectors(HashSet::from(["192.0.2.7".parse().unwrap()]));
-        assert!(p.trusted("192.0.2.7".parse().unwrap()));
-        p.set_connectors(HashSet::new());
-        assert!(!p.trusted("192.0.2.7".parse().unwrap()));
+        let p = Peers::new(vec!["10.0.0.0/8".parse().unwrap()], Vec::new());
+        assert!(p.trusted(ip("10.1.2.3"), "demo.example.com"));
+        assert!(p.trusted(ip("::ffff:10.1.2.3"), "demo.example.com"));
+        assert!(!p.trusted(ip("192.0.2.7"), "demo.example.com"));
+        p.set_connectors(HashMap::from([(ip("192.0.2.7"), Vouches::Everything)]));
+        assert!(p.trusted(ip("192.0.2.7"), "demo.example.com"));
+        assert!(p.trusted(ip("::ffff:192.0.2.7"), "demo.example.com"));
+        p.set_connectors(HashMap::new());
+        assert!(!p.trusted(ip("192.0.2.7"), "demo.example.com"));
+    }
+
+    #[test]
+    fn a_user_s_connector_speaks_for_its_own_names_only() {
+        let p = Peers::new(
+            Vec::new(),
+            vec!["quark.example.com".into(), "quark.apps.example.net".into()],
+        );
+        p.set_connectors(HashMap::from([
+            (ip("192.0.2.7"), Vouches::Under("apps.example.net".into())),
+            (ip("192.0.2.8"), Vouches::Everything),
+        ]));
+        assert!(p.trusted(ip("192.0.2.7"), "apps.example.net"));
+        assert!(p.trusted(ip("192.0.2.7"), "demo.apps.example.net"));
+        // Someone else's name, a name that only ends the same way, and the dashboard's.
+        assert!(!p.trusted(ip("192.0.2.7"), "demo.example.com"));
+        assert!(!p.trusted(ip("192.0.2.7"), "evilapps.example.net"));
+        assert!(!p.trusted(ip("192.0.2.7"), "quark.example.com"));
+        // Not even a name of Quark's own that falls under the user's domain.
+        assert!(!p.trusted(ip("192.0.2.7"), "quark.apps.example.net"));
+        assert!(p.trusted(ip("192.0.2.8"), "quark.example.com"));
+        assert!(p.trusted(ip("192.0.2.8"), "demo.apps.example.net"));
+    }
+
+    #[test]
+    fn connectors_nobody_listed_for_a_long_time_are_not_believed() {
+        let mut p = Peers::new(vec!["10.0.0.0/8".parse().unwrap()], Vec::new());
+        p.stale_after = Duration::ZERO;
+        p.set_connectors(HashMap::from([(ip("192.0.2.7"), Vouches::Everything)]));
+        std::thread::sleep(Duration::from_millis(5));
+        assert!(!p.trusted(ip("192.0.2.7"), "demo.example.com"));
+        assert_eq!(p.connector(ip("192.0.2.7")), None);
+        // The ranges the operator wrote down do not age.
+        assert!(p.trusted(ip("10.1.2.3"), "demo.example.com"));
+        // Listing them again is believing them again.
+        p.stale_after = Duration::from_secs(600);
+        p.set_connectors(HashMap::from([(ip("192.0.2.7"), Vouches::Everything)]));
+        assert!(p.trusted(ip("192.0.2.7"), "demo.example.com"));
     }
 }

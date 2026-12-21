@@ -264,10 +264,32 @@ pub fn without_cookies_matching(
     }
 }
 
-fn set_cookie_name(v: &HeaderValue) -> Option<String> {
-    let s = v.to_str().ok()?;
-    let first = s.split(';').next()?;
-    Some(first.split('=').next()?.trim().to_string())
+/// The name a browser sends a `Set-Cookie` back under. A cookie without a name comes back as
+/// its bare value, so `=quark_session=x` returns as the cookie `quark_session`: such a header is
+/// named by the start of its value. Bytes outside ASCII never make a header unreadable here,
+/// since a browser would still store its cookie.
+fn set_cookie_name(v: &HeaderValue) -> String {
+    let first = v
+        .as_bytes()
+        .split(|b| *b == b';')
+        .next()
+        .unwrap_or_default();
+    let text = String::from_utf8_lossy(first);
+    let (name, value) = match text.split_once('=') {
+        Some((n, v)) => (n.trim(), v.trim()),
+        None => (text.trim(), ""),
+    };
+    if !name.is_empty() {
+        return name.to_string();
+    }
+    value.split('=').next().unwrap_or("").trim().to_string()
+}
+
+/// Whether an upstream's `Set-Cookie` may reach the client: not one of the protected names, and
+/// not a name starting with a protected prefix.
+fn set_cookie_allowed(v: &HeaderValue, names: &[String], prefixes: &[String]) -> bool {
+    let name = set_cookie_name(v);
+    !names.contains(&name) && !prefixes.iter().any(|p| name.starts_with(p.as_str()))
 }
 
 fn rewrite_path(path_and_query: &str, mode: &PathMode) -> String {
@@ -447,13 +469,7 @@ impl Forwarder {
                 .get_all(header::SET_COOKIE)
                 .iter()
                 .filter(|v| {
-                    set_cookie_name(v).is_none_or(|n| {
-                        !options.protect_cookies.contains(&n)
-                            && !options
-                                .cookie_prefixes
-                                .iter()
-                                .any(|p| n.starts_with(p.as_str()))
-                    })
+                    set_cookie_allowed(v, &options.protect_cookies, &options.cookie_prefixes)
                 })
                 .cloned()
                 .collect();
@@ -637,6 +653,37 @@ mod tests {
         let mut only = HeaderMap::new();
         only.insert("cookie", HeaderValue::from_static("quark_gateway=xyz"));
         assert!(without_cookies(&only, &["quark_gateway".to_string()]).is_none());
+    }
+
+    #[test]
+    fn a_set_cookie_is_judged_by_the_name_a_browser_sends_back() {
+        let names = ["quark_gateway".to_string()];
+        let prefixes = ["quark_".to_string(), "__Host-quark_".to_string()];
+        let allowed =
+            |v: &[u8]| set_cookie_allowed(&HeaderValue::from_bytes(v).unwrap(), &names, &prefixes);
+        for kept in [
+            &b"app=1; Path=/"[..],
+            b"theme=quark_dark",
+            b"=plain",
+            b"session",
+        ] {
+            assert!(allowed(kept), "{}", String::from_utf8_lossy(kept));
+        }
+        for dropped in [
+            &b"quark_session=evil; Domain=example.com"[..],
+            b"  quark_csrf = x",
+            b"__Host-quark_session=x; Secure; Path=/",
+            b"quark_gateway=x",
+            // Without a name, a browser sends the value alone: `quark_session=evil`.
+            b"=quark_session=evil",
+            b" = quark_session=evil; Path=/app",
+            b"quark_session",
+            // Bytes outside ASCII do not hide a name.
+            b"quark_session=\xc3\xa9vil",
+            b"=quark_session=\xff",
+        ] {
+            assert!(!allowed(dropped), "{}", String::from_utf8_lossy(dropped));
+        }
     }
 
     #[test]

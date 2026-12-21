@@ -101,6 +101,17 @@ describe("api", () => {
     expect(post!.body).toBe('{"name":"a"}');
   });
 
+  it("sends the token of the cookie bound to this host when there is one", async () => {
+    // Over HTTPS the dashboard's cookies carry the __Host- prefix. A page on a neighbouring
+    // hostname can plant the plain name for the shared domain; it must not be the one sent.
+    const cookies = vi.spyOn(document, "cookie", "get").mockReturnValue("quark_csrf=planted; __Host-quark_csrf=bound");
+    fetchMock.mockImplementation(async () => json(200, { ok: true }));
+    await api("/jobs", { method: "POST", body: {} });
+    cookies.mockRestore();
+    const [, post] = fetchMock.mock.calls[0];
+    expect((post!.headers as Record<string, string>)["X-Quark-CSRF"]).toBe("bound");
+  });
+
   it("returns null for an empty body", async () => {
     fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
     expect(await api("/tokens/t1", { method: "DELETE" })).toBeNull();

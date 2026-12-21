@@ -82,6 +82,7 @@ fn too_many(wait: u64) -> AppError {
 async fn do_setup(
     State(state): State<AppState>,
     caller: Caller,
+    door: session::Door,
     Body(req): Body<Setup>,
 ) -> ApiResult<Response> {
     let now = state.now();
@@ -158,7 +159,7 @@ async fn do_setup(
     tx.kv_delete(setup::SETUP_TOKEN_KEY).await?;
     tx.commit().await?;
 
-    let cookies = session::start(&state, &user, &caller).await?;
+    let cookies = session::start(&state, &user, &caller, door).await?;
     let actor = caller.actor().as_user(&user.username);
     state
         .audit(
@@ -179,6 +180,7 @@ async fn do_setup(
 async fn login(
     State(state): State<AppState>,
     caller: Caller,
+    door: session::Door,
     Body(req): Body<Login>,
 ) -> ApiResult<Response> {
     let now = state.now();
@@ -245,7 +247,7 @@ async fn login(
         );
     }
     state.limiter.login_succeeded(&account);
-    let cookies = session::start(&state, &user, &caller).await?;
+    let cookies = session::start(&state, &user, &caller, door).await?;
     state
         .audit(
             &actor,
@@ -261,6 +263,7 @@ async fn login(
 
 async fn logout(
     State(state): State<AppState>,
+    door: session::Door,
     SessionOnly(auth): SessionOnly,
 ) -> ApiResult<Response> {
     if let Credential::Session { hash, .. } = &auth.credential {
@@ -276,7 +279,7 @@ async fn logout(
         )
         .await;
     Ok(with_cookies(
-        session::clear_cookies(&state),
+        session::clear_cookies(door),
         StatusCode::NO_CONTENT,
     ))
 }
@@ -406,6 +409,7 @@ async fn get_invite(
 async fn accept_invite(
     State(state): State<AppState>,
     caller: Caller,
+    door: session::Door,
     Body(req): Body<AcceptInvite>,
 ) -> ApiResult<Response> {
     let now = state.now();
@@ -465,7 +469,7 @@ async fn accept_invite(
     tx.delete_user_sessions(&user.id, None).await?;
     tx.commit().await?;
 
-    let cookies = session::start(&state, &user, &caller).await?;
+    let cookies = session::start(&state, &user, &caller, door).await?;
     state
         .audit(
             &caller.actor().as_user(&user.username),

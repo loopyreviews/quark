@@ -184,19 +184,36 @@ async fn setup_guesses_are_rate_limited() {
 }
 
 #[tokio::test]
-async fn cookies_are_secure_behind_https() {
+async fn cookies_are_bound_to_the_host_behind_https() {
     let s =
         Server::start_with(|c| c.base_url = url::Url::parse("https://quark.example.com").unwrap())
             .await;
+    // Asked for at the address it is served on over HTTPS, the cookies are that host's alone.
     let r = s
         .post("/api/v1/auth/setup")
+        .header("host", "quark.example.com")
         .json(json!({"setup_token": SETUP_TOKEN, "username": "ada", "password": PASSWORD}))
         .send()
         .await;
     assert_eq!(r.status, 200);
-    for c in r.set_cookies() {
+    let cookies = r.set_cookies();
+    assert_eq!(cookies.len(), 2, "{cookies:?}");
+    for c in &cookies {
+        assert!(c.starts_with("__Host-quark_"), "{c}");
         assert!(c.contains("; Secure"), "{c}");
     }
+    // Through a side door over plain HTTP, such as a node port, a browser would keep neither
+    // the prefix nor `Secure`, so the plain names are used and signing in works there too.
+    let r = s.login("ada", PASSWORD).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let cookies = r.set_cookies();
+    assert_eq!(cookies.len(), 2, "{cookies:?}");
+    for c in &cookies {
+        assert!(c.starts_with("quark_"), "{c}");
+        assert!(!c.contains("Secure"), "{c}");
+    }
+    let me = s.get("/api/v1/auth/me").session(&r.session()).send().await;
+    assert_eq!(me.status, 200, "{}", me.text());
     assert_eq!(
         s.get("/api/v1/info").send().await.json()["base_url"],
         "https://quark.example.com"

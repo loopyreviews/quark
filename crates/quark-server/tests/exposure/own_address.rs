@@ -26,17 +26,26 @@ async fn the_dashboard_and_the_api_answer_on_the_public_gateway() {
     assert_eq!(via.status, 200, "{}", via.text());
     assert_eq!(via.body, direct.body, "the dashboard's index, untouched");
 
-    // A session cookie and the CSRF header reach Quark as sent, for reads and for writes.
+    // A session cookie and the CSRF header reach Quark as sent, for reads and for writes. At
+    // its own address the dashboard is on HTTPS, so the cookies have the names bound to it.
+    let r = e
+        .public(Method::GET, BASE_HOST, "/api/v1/auth/me")
+        .host_session(&ada)
+        .send()
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(r.json()["user"]["username"], "ada", "{}", r.text());
+    // Under the plain names, which a neighbouring page could plant, it is no session here,
+    // also when the gateway cannot tell how the visitor came.
     let r = e
         .public(Method::GET, BASE_HOST, "/api/v1/auth/me")
         .session(&ada)
         .send()
         .await;
-    assert_eq!(r.status, 200, "{}", r.text());
-    assert_eq!(r.json()["user"]["username"], "ada", "{}", r.text());
+    assert_eq!(r.status, 401, "{}", r.text());
     let r = e
         .public(Method::POST, BASE_HOST, "/api/v1/tokens")
-        .session(&ada)
+        .host_session(&ada)
         .json(json!({"name": "through-the-edge"}))
         .send()
         .await;
@@ -80,11 +89,37 @@ async fn the_dashboard_and_the_api_answer_on_the_public_gateway() {
 }
 
 #[tokio::test]
+async fn the_dashboard_answers_whatever_the_integration_s_status() {
+    let e = Edge::start().await;
+    let ada = e.setup().await;
+    let d = declare(&e, &ada, "zone", "example.com", "platform").await;
+    let id = d["id"].as_str().unwrap().to_string();
+    // Its last check found something wrong: it is no longer offered for publishing.
+    e.ex.health
+        .update(&id, |f| f.setup = Some("The token was refused.".into()));
+    quark_server::exposure::health::settle(&e.state, &id)
+        .await
+        .unwrap();
+    let v = e
+        .api(Method::GET, &format!("/api/v1/integrations/{id}"))
+        .session(&ada)
+        .send()
+        .await
+        .json();
+    assert_eq!(v["status"], "error", "{v}");
+    e.refresh().await;
+    // People are still on their way to the dashboard through it, and are still answered.
+    assert!(e.ex.own_site.active());
+    let r = e.public(Method::GET, BASE_HOST, "/").send().await;
+    assert_eq!(r.status, 200, "{}", r.text());
+}
+
+#[tokio::test]
 async fn streams_pass_through_without_buffering() {
     let (e, ada) = covered().await;
     let resp = e
         .public(Method::GET, BASE_HOST, "/api/v1/events")
-        .session(&ada)
+        .host_session(&ada)
         .open()
         .await;
     assert_eq!(resp.status(), 200);
@@ -197,26 +232,38 @@ async fn no_service_or_control_takes_quarks_address() {
 }
 
 #[tokio::test]
-async fn the_address_is_only_handed_over_while_its_domain_is_ready() {
+async fn the_address_is_only_handed_over_to_the_platform_s_domain() {
     let e = Edge::start().await;
     let ada = e.setup().await;
     // Not covered by anything: the public gateway does not know it.
     let r = e.public(Method::GET, BASE_HOST, "/").send().await;
     assert_eq!(r.status, 404);
-    // A user's own domain over it does not count; only the platform's does.
-    let own = declare(&e, &ada, "mine", "example.com", "user").await;
+    // A user's own domain may not carry it: whoever owns that tunnel would stand in front of
+    // the dashboard.
+    for domain in ["example.com", BASE_HOST] {
+        let r = e
+            .api(Method::POST, "/api/v1/integrations/domain")
+            .session(&ada)
+            .json(json!({"name": "mine", "domain": domain}))
+            .send()
+            .await;
+        assert_eq!(r.status, 422, "{domain}: {}", r.text());
+        let v = r.violations();
+        assert!(
+            v.iter()
+                .any(|(f, c, m)| f == "domain" && c == "domain_reserved" && m.contains(BASE_HOST)),
+            "{domain}: {v:?}"
+        );
+    }
     e.refresh().await;
     assert!(!e.ex.own_site.active());
-    let r = e
-        .api(
-            Method::DELETE,
-            &format!("/api/v1/integrations/{}", own["id"].as_str().unwrap()),
-        )
-        .session(&ada)
-        .send()
-        .await;
-    assert_eq!(r.status, 204);
-    declare(&e, &ada, "zone", "example.com", "platform").await;
+    // A neighbour of it is theirs to have, and still hands nothing over.
+    declare(&e, &ada, "mine", "apps.example.com", "user").await;
+    e.refresh().await;
+    assert!(!e.ex.own_site.active());
+    let r = e.public(Method::GET, BASE_HOST, "/").send().await;
+    assert_eq!(r.status, 404);
+    declare(&e, &ada, "zone", "quark.example.com", "platform").await;
     e.refresh().await;
     let r = e.public(Method::GET, BASE_HOST, "/").send().await;
     assert_eq!(r.status, 200);

@@ -304,6 +304,8 @@ pub type EndCallback = Arc<dyn Fn(&AppState, &WorkloadEnded) + Send + Sync>;
 pub struct AvailableDomain {
     pub integration_id: String,
     pub domain: String,
+    /// The domain is the platform's, shared by everyone, rather than the user's own.
+    pub platform: bool,
 }
 
 /// The integrations module's answer to "where may this user publish?".

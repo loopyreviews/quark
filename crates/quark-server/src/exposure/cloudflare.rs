@@ -121,11 +121,26 @@ pub async fn reconcile(state: &AppState, id: &str, force: bool) -> anyhow::Resul
                 tracing::info!(integration = %id, "{c}");
             }
             let warnings: Vec<String> = report.warnings.iter().map(|w| w.message.clone()).collect();
-            let transient = report.failures.iter().all(|f| match &f.error {
+            // A name that cannot be published (someone else's record is in the way, or it is
+            // outside the zone) is that name's trouble. Counting it against the integration
+            // would let whoever asked for one such name take every other name down with it.
+            let (names, broken): (Vec<_>, Vec<_>) = report.failures.iter().partition(|f| {
+                matches!(
+                    f.error,
+                    quark_cloudflare::FailureKind::Occupied { .. }
+                        | quark_cloudflare::FailureKind::OutsideZone { .. }
+                )
+            });
+            let names: std::collections::BTreeMap<String, String> = names
+                .into_iter()
+                .filter_map(|f| f.hostname.clone().map(|h| (h, f.to_string())))
+                .collect();
+            let transient = broken.iter().all(|f| match &f.error {
                 quark_cloudflare::FailureKind::Api(e) => e.is_transient(),
                 _ => false,
             });
-            if report.failures.is_empty() {
+            ex.health.update(id, |f| f.names = names);
+            if broken.is_empty() {
                 ex.health.update(id, |f| {
                     f.reconcile = None;
                     f.warnings = warnings;
@@ -146,8 +161,7 @@ pub async fn reconcile(state: &AppState, id: &str, force: bool) -> anyhow::Resul
                 wait = Some(report.retry_after().unwrap_or(BACKOFF).max(BACKOFF));
                 ex.health.update(id, |f| f.warnings = warnings);
             } else {
-                let failures: Vec<String> =
-                    report.failures.iter().map(ToString::to_string).collect();
+                let failures: Vec<String> = broken.iter().map(ToString::to_string).collect();
                 ex.health.update(id, |f| {
                     f.reconcile = Some(format!(
                         "{} Quark tries again on its own; run check to try now.",

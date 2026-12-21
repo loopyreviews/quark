@@ -265,6 +265,115 @@ async fn setting_up_publishes_runs_a_connector_and_tears_down() {
 }
 
 #[tokio::test]
+async fn a_name_that_cannot_be_published_is_its_own_trouble() {
+    let (e, mock, ada) = with_mock().await;
+    // The zone's apex already has a record someone else made.
+    mock.with(|s| {
+        s.records.push(json!({
+            "id": "rec-someone-elses", "type": "A", "name": "example.com",
+            "content": "192.0.2.10", "proxied": true, "ttl": 1,
+        }))
+    });
+    let r = connect(&e, &ada, setup("edge"), "platform").await;
+    assert_eq!(r.status, 201, "{}", r.text());
+    let id = r.json()["id"].as_str().unwrap().to_string();
+    e.run_connectors("192.0.2.20").await;
+    assert_eq!(integration(&e, &ada, &id).await["status"], "ready");
+    let up = upstream().await;
+
+    // A member who may publish takes a name one label under the platform's domain, which the
+    // wildcard covers. The domain itself and deeper names are not theirs to ask for.
+    let grace = e.user(&ada, "grace", "member").await;
+    let r = e
+        .api(Method::PATCH, "/api/v1/users/grace")
+        .session(&ada)
+        .json(json!({"overrides": {"public_services": true}}))
+        .send()
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    for host in ["example.com", "a.b.example.com"] {
+        let mut spec = web("site");
+        spec["expose"] = json!({"public": true, "hostname": host, "access": {"mode": "open"}});
+        let r = e
+            .api(Method::POST, "/api/v1/services")
+            .session(&grace)
+            .json(spec)
+            .send()
+            .await;
+        assert_eq!(r.status, 422, "{host}: {}", r.text());
+        assert!(r.text().contains("hostname_for_admins"), "{}", r.text());
+    }
+    let mut spec = web("site");
+    spec["expose"] =
+        json!({"public": true, "hostname": "shop.example.com", "access": {"mode": "open"}});
+    let svc = e.running_service(&grace, "grace", spec, up).await;
+    assert_eq!(svc["urls"][1]["url"], "https://shop.example.com", "{svc}");
+
+    // An admin may ask for the apex. With someone else's record in the way it is not
+    // published, and that is all: the record is left alone and the integration stays ready.
+    let mut spec = web("apex");
+    spec["expose"] = json!({"public": true, "hostname": "example.com", "access": {"mode": "open"}});
+    e.running_service(&ada, "ada", spec, up).await;
+    quark_server::exposure::cloudflare::reconcile(&e.state, &id, true)
+        .await
+        .unwrap();
+    let v = integration(&e, &ada, &id).await;
+    assert_eq!(v["status"], "ready", "{v}");
+    let message = v["message"].as_str().unwrap_or_default();
+    assert!(message.contains("already has a DNS record"), "{v}");
+    assert!(mock.with(|s| s.records.iter().any(|r| r["id"] == "rec-someone-elses")));
+    // The service says why its address does not answer.
+    let apex = e
+        .api(Method::GET, "/api/v1/services/apex")
+        .session(&ada)
+        .send()
+        .await
+        .json();
+    assert!(
+        apex["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("already has a DNS record"),
+        "{apex}"
+    );
+
+    // Everything else goes on: the dashboard's own address, names already published, and
+    // new ones.
+    e.refresh().await;
+    assert!(e.ex.own_site.active());
+    let r = e.public(Method::GET, BASE_HOST, "/").send().await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let r = e
+        .public(Method::GET, "shop.example.com", "/still-here")
+        .send()
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let mut spec = web("demo");
+    spec["expose"] = json!({"public": true, "access": {"mode": "open"}});
+    let svc = e.running_service(&grace, "grace", spec, up).await;
+    assert_eq!(svc["urls"][1]["url"], "https://demo-grace.example.com");
+
+    // Once the name is given up, the note goes with it.
+    let r = e
+        .api(Method::DELETE, "/api/v1/services/apex")
+        .session(&ada)
+        .send()
+        .await;
+    assert!(r.status < 300, "{}", r.text());
+    quark_server::exposure::cloudflare::reconcile(&e.state, &id, true)
+        .await
+        .unwrap();
+    let v = integration(&e, &ada, &id).await;
+    assert!(
+        !v["message"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("already has a DNS record"),
+        "{v}"
+    );
+}
+
+#[tokio::test]
 async fn a_tunnel_that_exists_is_adopted_and_kept() {
     let (e, mock, ada) = with_mock().await;
     // `quark-main` is already in the account.

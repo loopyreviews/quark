@@ -94,7 +94,7 @@ impl Secrets for MemorySecrets {
 }
 
 /// Users, admins and API tokens, deciding access the way the server does: the owner, admins,
-/// listed users, or any active user when the list is empty.
+/// listed users. An empty list shares with nobody else.
 #[derive(Debug, Default)]
 pub struct MemoryIdentity {
     users: RwLock<HashSet<String>>,
@@ -143,7 +143,7 @@ impl Identity for MemoryIdentity {
             return Ok(true);
         }
         Ok(match &route.access {
-            Access::Quark { users } => users.is_empty() || users.iter().any(|u| u == username),
+            Access::Quark { users } => users.iter().any(|u| u == username),
             Access::Password { .. } | Access::Open => true,
         })
     }

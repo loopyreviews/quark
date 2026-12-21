@@ -230,7 +230,9 @@ async fn header_hygiene_on_the_private_listener() {
             "demo",
             "ada",
             h.upstream.addr,
-            Access::Quark { users: vec![] },
+            Access::Quark {
+                users: vec!["grace".into()],
+            },
         ),
     );
     h.identity.add_token("qk_grace_token", "grace");

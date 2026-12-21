@@ -572,13 +572,77 @@ async fn ingress_settings_made_by_hand_survive() {
     let client = mock.client();
     let names = hosts(&[]);
     let report = reconcile(&client, &publication(&names)).await.unwrap();
+    // Someone else's rule stays, moved ahead of the wildcard that would otherwise answer for it.
     assert!(report.changes.contains(&Change::UpdatedIngress {
         added: vec![],
-        removed: vec!["legacy.example.com".into()]
+        removed: vec![]
     }));
     let cfg = mock.with(|s| s.configs[TUNNEL].1.clone());
-    assert_eq!(cfg["ingress"][0]["originRequest"]["connectTimeout"], 10);
+    assert_eq!(cfg["ingress"][0]["hostname"], "legacy.example.com");
+    assert_eq!(cfg["ingress"][0]["service"], "http://old:80");
+    assert_eq!(cfg["ingress"][1]["hostname"], "*.example.com");
+    assert_eq!(cfg["ingress"][1]["originRequest"]["connectTimeout"], 10);
+    assert_eq!(cfg["ingress"].as_array().unwrap().len(), 3);
     assert_eq!(cfg["warp-routing"]["enabled"], false);
+    // And the next run finds nothing to do.
+    let report = reconcile(&client, &publication(&names)).await.unwrap();
+    assert!(report.changes.is_empty(), "{:?}", report.changes);
+}
+
+#[tokio::test]
+async fn rules_on_an_adopted_tunnel_survive_publishing_and_unpublishing() {
+    let mock = Mock::start().await;
+    mock.with(|s| {
+        s.configs.insert(
+            TUNNEL.into(),
+            (
+                3,
+                json!({"ingress": [
+                    {"hostname": "wiki.example.com", "service": "http://wiki:80"},
+                    {"service": "http://fallback:80"}
+                ]}),
+            ),
+        )
+    });
+    let client = mock.client();
+    let names = hosts(&["example.com", "demo-ada.example.com"]);
+    reconcile(&client, &publication(&names)).await.unwrap();
+    let rules = |mock: &Mock| -> Vec<(String, String)> {
+        mock.with(|s| {
+            s.configs[TUNNEL].1["ingress"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| {
+                    (
+                        r["hostname"].as_str().unwrap_or("*").to_string(),
+                        r["service"].as_str().unwrap().to_string(),
+                    )
+                })
+                .collect()
+        })
+    };
+    let target = "http://quark.quark.svc.cluster.local:8082".to_string();
+    assert_eq!(
+        rules(&mock),
+        [
+            ("example.com".to_string(), target.clone()),
+            ("wiki.example.com".to_string(), "http://wiki:80".to_string()),
+            ("*.example.com".to_string(), target.clone()),
+            ("*".to_string(), "http://fallback:80".to_string()),
+        ]
+    );
+    // Unpublishing takes only Quark's own rule away.
+    let names = hosts(&[]);
+    reconcile(&client, &publication(&names)).await.unwrap();
+    assert_eq!(
+        rules(&mock),
+        [
+            ("wiki.example.com".to_string(), "http://wiki:80".to_string()),
+            ("*.example.com".to_string(), target),
+            ("*".to_string(), "http://fallback:80".to_string()),
+        ]
+    );
 }
 
 #[tokio::test]

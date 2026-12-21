@@ -1,6 +1,7 @@
-//! Forwarding headers on the public gateway: believed from Quark's own connectors and from
-//! `QUARK_TRUSTED_PROXIES`, ignored from anyone else, and what the audit log and the sign-in
-//! limits then see. Plain HTTP at the edge goes to HTTPS.
+//! Forwarding headers on the public gateway: believed from the platform's connectors and from
+//! `QUARK_TRUSTED_PROXIES`, from a user's own connector for that user's own names only, ignored
+//! from anyone else, and what the audit log and the sign-in limits then see. Plain HTTP at the
+//! edge goes to HTTPS.
 
 use super::*;
 
@@ -55,6 +56,70 @@ async fn headers_from_anyone_are_ignored_and_from_a_connector_believed() {
     assert_eq!(
         failed_login_ip(&e, Some(VISITOR)).await.as_deref(),
         Some(VISITOR)
+    );
+}
+
+#[tokio::test]
+async fn a_user_s_own_tunnel_says_who_visits_its_own_names_only() {
+    let e = Edge::start().await;
+    let ada = e.setup().await;
+    // The platform's domain has no connector of Quark's. Ada's own domain is behind a tunnel
+    // whose connector Quark runs for her, and what that tunnel sends is hers to decide.
+    declare(&e, &ada, "zone", "example.com", "platform").await;
+    let r = e
+        .api(Method::POST, "/api/v1/integrations/domain")
+        .session(&ada)
+        .json(json!({"name": "mine", "domain": "apps.example.org", "tunnel_token": "eyJ-own"}))
+        .send()
+        .await;
+    assert_eq!(r.status, 201, "{}", r.text());
+    // Her connector runs at the test client's address, so every request below comes from it.
+    e.run_connectors("127.0.0.1").await;
+    e.refresh().await;
+    assert!(e.ex.own_site.active());
+
+    let up = upstream().await;
+    let mut spec = web("mine");
+    spec["expose"] = json!({"public": true, "access": {"mode": "open"}});
+    let svc = e.running_service(&ada, "ada", spec, up).await;
+    assert!(
+        svc["urls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|u| u["url"] == "https://mine-ada.apps.example.org"),
+        "{svc}"
+    );
+    let mut spec = web("shared");
+    spec["expose"] =
+        json!({"public": true, "hostname": "shared.example.com", "access": {"mode": "open"}});
+    e.running_service(&ada, "ada", spec, up).await;
+
+    let seen = |host: &'static str| {
+        let e = &e;
+        async move {
+            let r = e
+                .public(Method::GET, host, "/")
+                .header("cf-connecting-ip", VISITOR)
+                .header("x-forwarded-proto", "https")
+                .send()
+                .await;
+            assert_eq!(r.status, 200, "{host}: {}", r.text());
+            r.json()["headers"].clone()
+        }
+    };
+    // Under her own domain it is believed: the service sees the visitor.
+    let h = seen("mine-ada.apps.example.org").await;
+    assert_eq!(h["x-forwarded-for"], format!("{VISITOR}, 127.0.0.1"), "{h}");
+    assert_eq!(h["x-forwarded-proto"], "https", "{h}");
+    // On a name of the platform's it is anyone: the visitor is the connector itself.
+    let h = seen("shared.example.com").await;
+    assert_eq!(h["x-forwarded-for"], "127.0.0.1", "{h}");
+    assert_eq!(h["x-forwarded-proto"], "http", "{h}");
+    // And on the dashboard's, so it cannot hide guesses at a password behind made-up visitors.
+    assert_eq!(
+        failed_login_ip(&e, Some(VISITOR)).await.as_deref(),
+        Some("127.0.0.1")
     );
 }
 

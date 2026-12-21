@@ -540,8 +540,12 @@ fn describe(e: &reqwest::Error) -> String {
     }
 }
 
-/// True when the same request may succeed later unchanged.
+/// True when the same request may succeed later unchanged. A quota answers 429 like a rate
+/// limit does, but waiting a moment does not lift it, so it is not tried again.
 pub fn is_transient(status: u16, err: &CliError) -> bool {
+    if err.code == ErrorCode::QuotaExceeded.as_str() {
+        return false;
+    }
     err.retryable || matches!(status, 429 | 502 | 503 | 504)
 }
 
@@ -686,6 +690,26 @@ mod tests {
         assert_eq!(e.exit, 8);
         assert_eq!(e.hint.as_deref(), Some("Wait."));
         assert_eq!(e.request_id.as_deref(), Some("r-1"));
+    }
+
+    #[test]
+    fn a_rate_limit_is_waited_out_and_a_quota_is_not() {
+        let h = HeaderMap::new();
+        let limited = error_from(
+            429,
+            &h,
+            br#"{"error":{"code":"rate_limited","message":"Slow down.","retryable":true}}"#,
+        );
+        assert!(is_transient(429, &limited));
+        assert!(is_transient(429, &error_from(429, &h, b"")));
+        let quota = error_from(
+            429,
+            &h,
+            br#"{"error":{"code":"quota_exceeded","message":"Over.","retryable":false}}"#,
+        );
+        assert!(!is_transient(429, &quota));
+        assert!(is_transient(503, &error_from(503, &h, b"")));
+        assert!(!is_transient(422, &error_from(422, &h, b"")));
     }
 
     #[test]

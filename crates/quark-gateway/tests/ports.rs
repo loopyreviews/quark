@@ -220,6 +220,53 @@ async fn quark_cookies_sent_to_every_port_never_reach_a_service() {
     );
 }
 
+#[tokio::test]
+async fn a_password_route_on_a_port_never_makes_a_browser_remember_basic() {
+    use base64::Engine as _;
+    use base64::engine::general_purpose::STANDARD;
+
+    let p = with_ports(Access::Password {
+        secret: "demo-password".into(),
+    })
+    .await;
+    p.h.secrets.set("ada", "demo-password", "correct horse");
+    // A port passes to another route when its own goes, and a browser sends what it answered a
+    // Basic challenge with to the same host and port again, unasked. So no challenge here.
+    let resp = send(p.demo, get(&on(p.demo), "/").body(body("")).unwrap()).await;
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    assert!(resp.headers().get("www-authenticate").is_none());
+    let bad = format!("Basic {}", STANDARD.encode("whoever:nope"));
+    let resp = send(
+        p.demo,
+        get(&on(p.demo), "/")
+            .header("authorization", &bad)
+            .body(body(""))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    assert!(resp.headers().get("www-authenticate").is_none());
+
+    // A script that sends the password unasked still gets in, and a browser gets the form.
+    let good = format!("Basic {}", STANDARD.encode("whoever:correct horse"));
+    let resp = send(
+        p.demo,
+        get(&on(p.demo), "/")
+            .header("authorization", &good)
+            .body(body(""))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert!(
+        echoed_header(&json(resp).await, "authorization").is_none(),
+        "the password is not handed on"
+    );
+    let resp = send(p.demo, html(get(&on(p.demo), "/")).body(body("")).unwrap()).await;
+    assert_eq!(resp.status(), StatusCode::FOUND);
+    assert!(location(&resp).starts_with("/_quark/login"));
+}
+
 fn urlencoding(s: &str) -> String {
     url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
 }

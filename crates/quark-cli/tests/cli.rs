@@ -1384,6 +1384,49 @@ fn password_login_turns_the_session_into_a_token() {
     assert_eq!(config(&q)["contexts"]["default"]["token"], "qk_minted");
 }
 
+/// Over HTTPS the server binds its cookies to its host with the `__Host-` prefix. The sign-in
+/// reads those names too.
+#[test]
+fn password_login_reads_the_cookies_a_server_sets_over_https() {
+    let fake = Fake::start();
+    fake.on(
+        "POST",
+        "/auth/login",
+        vec![
+            Reply::ok(me("ada", &[]))
+                .header(
+                    "set-cookie",
+                    "__Host-quark_session=sess123; Path=/; HttpOnly; Secure",
+                )
+                .header("set-cookie", "__Host-quark_csrf=csrf456; Path=/; Secure"),
+        ],
+    );
+    fake.ok("POST", "/tokens", json!({"id": "t-4kz7n2qf8m", "name": "quark on test", "prefix": "qk_pw", "scopes": ["read", "write", "registry"], "created_at": "2026-01-05T09:00:00Z", "secret": "qk_minted"}));
+    fake.ok("GET", "/auth/me", me("ada", &["read", "write", "registry"]));
+    let q = Quark::bare();
+    let r = q.run_with_stdin(
+        &[
+            "auth",
+            "login",
+            "--server",
+            &fake.url(),
+            "--username",
+            "ada",
+            "--password-stdin",
+        ],
+        "correct horse battery\n",
+    );
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let mint = &fake.requests("POST", "/tokens")[0];
+    assert!(
+        mint.header("cookie")
+            .unwrap()
+            .contains("__Host-quark_session=sess123")
+    );
+    assert_eq!(mint.header("x-quark-csrf"), Some("csrf456"));
+    assert_eq!(config(&q)["contexts"]["default"]["token"], "qk_minted");
+}
+
 /// A second sign-in from the same machine finds the first one's token still there under the
 /// default name. It takes the next free name instead of stopping.
 #[test]

@@ -85,7 +85,8 @@ impl Identity for StoreIdentity {
             return Ok(true);
         }
         Ok(match &route.access {
-            Access::Quark { users } => users.is_empty() || users.iter().any(|u| *u == username),
+            // An empty list shares with nobody: the owner and admins only.
+            Access::Quark { users } => users.iter().any(|u| *u == username),
             // Someone signed in to Quark may always use a password or open route as well.
             Access::Password { .. } | Access::Open => true,
         })
@@ -318,7 +319,10 @@ impl Controls for StoreControls {
                 match chunk {
                     Ok(b) => out.extend_from_slice(&b),
                     Err(e) => {
-                        out.extend_from_slice(format!("[quark] {e}\n").as_bytes());
+                        // What the cluster said is for the server's log, not for whoever the
+                        // page is shared with.
+                        tracing::warn!(control = control_id, target = target_id, error = %e, "a control page's log could not be read to its end");
+                        out.extend_from_slice(b"[quark] The log could not be read to its end.\n");
                         break;
                     }
                 }

@@ -396,8 +396,10 @@ pub(crate) fn not_shared(name: &str, user: &str, owner: &str) -> Reply {
     Reply::new(
         StatusCode::FORBIDDEN,
         ErrorCode::Forbidden,
-        format!("{name} is shared with specific people."),
-        format!("The account {user} is not one of them yet. Ask {owner} to add it."),
+        format!("{name} is not shared with {user}."),
+        format!(
+            "Only {owner}, admins and the accounts {owner} lists can open it. Ask {owner} to add this one."
+        ),
     )
 }
 

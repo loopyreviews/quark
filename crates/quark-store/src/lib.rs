@@ -297,6 +297,48 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_database_that_took_a_later_migration_first_takes_the_earlier_ones() {
+        // 0030 shipped before 0020 and the ones after it did, so installations exist that have
+        // it and not them. They must upgrade like any other.
+        let all = Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
+        let shipped_first = tempfile::tempdir().unwrap();
+        for name in ["0001_init.sql", "0002_workloads.sql", "0030_dashboards.sql"] {
+            std::fs::copy(all.join(name), shipped_first.path().join(name)).unwrap();
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                SqliteConnectOptions::new()
+                    .filename(dir.path().join(DB_FILE))
+                    .create_if_missing(true)
+                    .foreign_keys(true),
+            )
+            .await
+            .unwrap();
+        sqlx::migrate::Migrator::new(shipped_first.path())
+            .await
+            .unwrap()
+            .run(&pool)
+            .await
+            .unwrap();
+        pool.close().await;
+
+        let s = Store::open(dir.path()).await.unwrap();
+        // What the migrations numbered in between added is there.
+        assert!(s.gateway_ports().await.unwrap().is_empty());
+        assert!(
+            s.assign_gateway_ports(31000, 31001, testing::t0())
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        s.close().await;
+        // And opening once more changes nothing.
+        Store::open(dir.path()).await.unwrap().ping().await.unwrap();
+    }
+
+    #[tokio::test]
     async fn pragmas_are_set() {
         let s = testing::store().await;
         let mut tx = s.begin().await.unwrap();

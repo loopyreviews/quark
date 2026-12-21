@@ -30,6 +30,14 @@ static FILES: LazyLock<HashMap<&'static str, &'static [u8]>> =
 const NOT_BUILT: &str = "<!doctype html><meta charset=utf-8><title>Quark</title>\
 <p>The dashboard was not built into this server. Run <code>npm run build</code> in <code>web/</code> and build the server again.</p>\n";
 
+/// What the dashboard's page may load and where it may send, as a browser enforces it. The app
+/// is its own files and talks only to this server, so everything is `'self'`: no script from
+/// anywhere else and none written into the page, no plugin, no form posted elsewhere. Styles
+/// may be inline, which the drawn marks and measured layouts need. Images may be `data:` and
+/// `blob:` (drawn in the page); frames are this server's own (Grafana under `/grafana`), and
+/// only this server's pages may frame the dashboard.
+const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'; object-src 'none'";
+
 /// Whether the dashboard was built into this binary.
 pub fn built() -> bool {
     dashboard::BUILT
@@ -101,6 +109,10 @@ fn index(head: bool) -> Response {
         header::X_FRAME_OPTIONS,
         HeaderValue::from_static("SAMEORIGIN"),
     );
+    h.insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(CONTENT_SECURITY_POLICY),
+    );
     resp
 }
 
@@ -155,6 +167,31 @@ mod tests {
         for p in ["/", "/jobs", "/apiary", "/metricsboard", "/v2x"] {
             assert!(!reserved(p), "{p}");
         }
+    }
+
+    #[test]
+    fn the_page_comes_with_its_policy() {
+        let resp = index(false);
+        let csp = resp.headers()[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .unwrap();
+        for part in [
+            "default-src 'self'",
+            "script-src 'self'",
+            "frame-ancestors 'self'",
+            "object-src 'none'",
+            "base-uri 'none'",
+        ] {
+            assert!(csp.split("; ").any(|d| d == part), "{part} in {csp}");
+        }
+        // Script is the app's own files only: nothing inline, nothing evaluated.
+        let script = csp
+            .split("; ")
+            .find(|d| d.starts_with("script-src"))
+            .unwrap();
+        assert!(!script.contains("unsafe"), "{script}");
+        assert_eq!(resp.headers()[header::X_FRAME_OPTIONS], "SAMEORIGIN");
+        assert_eq!(resp.headers()[header::CACHE_CONTROL], "no-store");
     }
 
     #[test]

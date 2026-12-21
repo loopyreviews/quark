@@ -680,6 +680,106 @@ async fn the_public_listener_refuses_unpublished_hostnames() {
     assert_eq!(h.upstream.state.hits.load(Ordering::SeqCst), 2);
 }
 
+/// Signs `user` in to the published route at `HOST` over HTTPS and returns the cookie's value.
+async fn https_sign_in(h: &Harness, user: &str) -> String {
+    let query = format!("return=https%3A%2F%2F{HOST}%2F");
+    let resp = h.gw.authorize(Some(&query), Some(user)).await;
+    assert_eq!(resp.status(), StatusCode::FOUND, "{user}");
+    let callback = resp.headers()["location"].to_str().unwrap().to_string();
+    let path = callback
+        .strip_prefix(&format!("https://{HOST}"))
+        .unwrap_or_else(|| panic!("{callback}"));
+    let resp = send(
+        h.public,
+        html(get(HOST, path))
+            .header("x-forwarded-proto", "https")
+            .body(body(""))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::SEE_OTHER);
+    let jar = cookie(resp.headers());
+    jar.strip_prefix("__Host-quark_gateway=")
+        .unwrap_or_else(|| panic!("{jar}"))
+        .to_string()
+}
+
+#[tokio::test]
+async fn over_https_a_cookie_planted_under_the_plain_name_is_no_sign_in() {
+    let h = harness().await;
+    let mut route = service_route(
+        "s-demo",
+        "demo",
+        "ada",
+        h.upstream.addr,
+        Access::Quark {
+            users: vec!["grace".into(), "mallory".into()],
+        },
+    );
+    route.published = true;
+    h.routes.insert(HOST, route);
+    for u in ["grace", "mallory"] {
+        h.identity.add_user(u);
+    }
+    let grace = https_sign_in(&h, "grace").await;
+    let mallory = https_sign_in(&h, "mallory").await;
+    let ask = |jar: String| {
+        let h = &h;
+        async move {
+            send(
+                h.public,
+                get(HOST, "/app")
+                    .header("x-forwarded-proto", "https")
+                    .header("accept", "application/json")
+                    .header("cookie", jar)
+                    .body(body(""))
+                    .unwrap(),
+            )
+            .await
+        }
+    };
+
+    // A sibling site can set `quark_gateway` for the parent domain with a longer path, and the
+    // browser then sends it ahead of the visitor's own cookie. It is skipped: the visitor stays
+    // who they signed in as.
+    let resp = ask(format!(
+        "quark_gateway={mallory}; __Host-quark_gateway={grace}"
+    ))
+    .await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(
+        echoed_header(&json(resp).await, "x-quark-user").as_deref(),
+        Some("grace")
+    );
+    // Alone, it opens nothing, valid as its signature is.
+    let resp = ask(format!("quark_gateway={mallory}")).await;
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+    // Over plain HTTP on the private listener the plain name is the cookie, and the HTTPS one
+    // is not.
+    h.routes.insert(
+        HOST,
+        service_route(
+            "s-demo",
+            "demo",
+            "ada",
+            h.upstream.addr,
+            Access::Quark {
+                users: vec!["grace".into()],
+            },
+        ),
+    );
+    let resp = send(
+        h.private,
+        get(HOST, "/app")
+            .header("accept", "application/json")
+            .header("cookie", format!("__Host-quark_gateway={grace}"))
+            .body(body(""))
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+}
+
 #[tokio::test]
 async fn short_secrets_and_bad_urls_are_refused_at_construction() {
     use std::sync::Arc;

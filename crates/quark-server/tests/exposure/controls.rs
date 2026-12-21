@@ -197,6 +197,104 @@ async fn an_admin_control_acts_on_another_users_service() {
 }
 
 #[tokio::test]
+async fn a_control_shared_with_nobody_opens_for_its_owner_and_admins_only() {
+    let e = Edge::start().await;
+    let ada = e.setup().await;
+    let grace = e.user(&ada, "grace", "member").await;
+    let linus = e.user(&ada, "linus", "member").await;
+    let up = upstream().await;
+    let svc = e.running_service(&grace, "grace", web("train"), up).await;
+    let train = svc["id"].as_str().unwrap().to_string();
+    // No `expose` at all: signed-in access with nobody listed, the default.
+    let r = e
+        .api(Method::POST, "/api/v1/controls")
+        .session(&grace)
+        .json(json!({"name": "panel", "services": ["train"]}))
+        .send()
+        .await;
+    assert_eq!(r.status, 201, "{}", r.text());
+    e.refresh().await;
+    let panel = "panel-grace.gw.example.com";
+    let theirs = e.token(&linus, "laptop").await;
+
+    // Another member gets no button, no log, no page, and not the service itself either.
+    let press = e
+        .private(Method::POST, panel, "/_quark/action")
+        .bearer(&theirs)
+        .header("accept", "application/json")
+        .form(&format!("target={train}&action=stop"))
+        .send()
+        .await;
+    assert_eq!(press.status, 403, "{}", press.text());
+    for (host, path) in [
+        (panel, format!("/_quark/logs?target={train}")),
+        (panel, "/".to_string()),
+        ("train-grace.gw.example.com", "/".to_string()),
+    ] {
+        let r = e
+            .private(Method::GET, host, &path)
+            .bearer(&theirs)
+            .header("accept", "application/json")
+            .send()
+            .await;
+        assert_eq!(r.status, 403, "{host}{path}: {}", r.text());
+        assert!(r.text().contains("not shared with linus"), "{}", r.text());
+    }
+    e.settle().await;
+    let state = |s: &Session| {
+        let (e, s, train) = (&e, s.clone(), train.clone());
+        async move {
+            e.api(Method::GET, &format!("/api/v1/services/{train}"))
+                .session(&s)
+                .send()
+                .await
+                .json()["state"]
+                .clone()
+        }
+    };
+    assert_eq!(state(&grace).await, "running");
+
+    // An admin may, and so may its owner.
+    let admin = e.token(&ada, "laptop").await;
+    let page = e
+        .private(Method::GET, panel, "/")
+        .bearer(&admin)
+        .html()
+        .send()
+        .await;
+    assert_eq!(page.status, 200, "{}", page.text());
+    let own = e.token(&grace, "laptop").await;
+    let press = e
+        .private(Method::POST, panel, "/_quark/action")
+        .bearer(&own)
+        .header("accept", "application/json")
+        .form(&format!("target={train}&action=stop"))
+        .send()
+        .await;
+    assert_eq!(press.status, 200, "{}", press.text());
+
+    // Named on the list, the other member gets in.
+    let r = e
+        .api(Method::POST, "/api/v1/controls")
+        .session(&grace)
+        .json(json!({
+            "name": "shared", "services": ["train"],
+            "expose": {"access": {"mode": "quark", "users": ["linus"]}},
+        }))
+        .send()
+        .await;
+    assert_eq!(r.status, 201, "{}", r.text());
+    e.refresh().await;
+    let page = e
+        .private(Method::GET, "shared-grace.gw.example.com", "/")
+        .bearer(&theirs)
+        .html()
+        .send()
+        .await;
+    assert_eq!(page.status, 200, "{}", page.text());
+}
+
+#[tokio::test]
 async fn controls_are_checked_when_made() {
     let e = Edge::start().await;
     let (ada, _demo) = with_demo(&e).await;

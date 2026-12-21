@@ -72,8 +72,10 @@ impl ProbeOutcome {
 }
 
 /// Whether `ip` is an address the probe never sends to: unspecified, loopback, private,
-/// link-local, shared (carrier-grade NAT), multicast, broadcast, documentation or a unique local
-/// IPv6 address. An IPv4 address written as IPv6 counts as the IPv4 address.
+/// link-local, shared (carrier-grade NAT), multicast, broadcast, documentation, benchmarking and
+/// protocol-assignment ranges, a unique or site-local IPv6 address, or an IPv6 address that only
+/// wraps an IPv4 one (NAT64, 6to4, Teredo, IPv4-compatible), which could lead back inside. An
+/// IPv4 address written as IPv6 counts as the IPv4 address.
 pub fn is_internal(ip: IpAddr) -> bool {
     match ip.to_canonical() {
         IpAddr::V4(v4) => {
@@ -87,6 +89,10 @@ pub fn is_internal(ip: IpAddr) -> bool {
                 || v4.is_documentation()
                 // 100.64.0.0/10, shared address space.
                 || (o[0] == 100 && (o[1] & 0xc0) == 64)
+                // 192.0.0.0/24, protocol assignments.
+                || (o[0] == 192 && o[1] == 0 && o[2] == 0)
+                // 198.18.0.0/15, benchmarking between networks.
+                || (o[0] == 198 && (o[1] & 0xfe) == 18)
                 // 0.0.0.0/8 and 240.0.0.0/4.
                 || o[0] == 0
                 || o[0] >= 240
@@ -96,15 +102,29 @@ pub fn is_internal(ip: IpAddr) -> bool {
             v6.is_unspecified()
                 || v6.is_loopback()
                 || v6.is_multicast()
+                // ::/96, IPv4-compatible addresses, long deprecated.
+                || s[..6].iter().all(|x| *x == 0)
                 // fc00::/7, unique local.
                 || (s[0] & 0xfe00) == 0xfc00
-                // fe80::/10, link-local.
+                // fe80::/10, link-local, and fec0::/10, site-local.
                 || (s[0] & 0xffc0) == 0xfe80
+                || (s[0] & 0xffc0) == 0xfec0
+                // 64:ff9b::/96 and 64:ff9b:1::/48, NAT64: an IPv4 address behind a translator.
+                || (s[0] == 0x0064 && s[1] == 0xff9b)
+                // 100::/64, discard only.
+                || (s[0] == 0x0100 && s[1] == 0 && s[2] == 0 && s[3] == 0)
+                // 2001::/32, Teredo, and 2002::/16, 6to4: both wrap an IPv4 address.
+                || (s[0] == 0x2001 && s[1] == 0)
+                || s[0] == 0x2002
                 // 2001:db8::/32, documentation.
                 || (s[0] == 0x2001 && s[1] == 0x0db8)
         }
     }
 }
+
+/// The most of an answer the probe reads. The digest it looks for is far shorter; whatever
+/// answers with more is not this Quark, and is not read to its end.
+const MAX_ANSWER: usize = 4096;
 
 fn random(n: usize) -> String {
     rand::rng()
@@ -223,11 +243,23 @@ pub async fn probe(
             ),
         };
     }
-    let body = match response.text().await {
-        Ok(b) => b,
-        Err(e) => return unknown(format!("Reading the answer from {hostname} failed: {e}.")),
-    };
-    if body.trim() == expected(&nonce) {
+    let mut response = response;
+    let mut body = Vec::new();
+    loop {
+        match response.chunk().await {
+            Ok(Some(chunk)) => {
+                body.extend_from_slice(&chunk);
+                if body.len() > MAX_ANSWER {
+                    break;
+                }
+            }
+            Ok(None) => break,
+            Err(e) => return unknown(format!("Reading the answer from {hostname} failed: {e}.")),
+        }
+    }
+    let ours = body.len() <= MAX_ANSWER
+        && std::str::from_utf8(&body).is_ok_and(|b| b.trim() == expected(&nonce));
+    if ours {
         ProbeOutcome::Ours { hostname }
     } else {
         ProbeOutcome::Wrong {
@@ -273,10 +305,28 @@ mod tests {
             "fe80::1",
             "::ffff:10.0.0.1",
             "224.0.0.1",
+            "192.0.0.8",
+            "198.18.0.1",
+            "198.19.255.254",
+            "::10.0.0.1",
+            "fec0::1",
+            "64:ff9b::a00:1",
+            "64:ff9b:1::1",
+            "100::1",
+            "2001:0:4136:e378:8000:63bf:3fff:fdd2",
+            "2002:a00:1::1",
         ] {
             assert!(is_internal(ip.parse().unwrap()), "{ip}");
         }
-        for ip in ["8.8.8.8", "104.16.0.1", "2606:4700::1"] {
+        for ip in [
+            "8.8.8.8",
+            "104.16.0.1",
+            "198.17.0.1",
+            "198.20.0.1",
+            "192.0.1.1",
+            "2606:4700::1",
+            "2001:4860:4860::8888",
+        ] {
             assert!(!is_internal(ip.parse().unwrap()), "{ip}");
         }
     }

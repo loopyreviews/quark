@@ -4,11 +4,14 @@
 //! under the domain to the public gateway, which then routes by `Host`. Publishing a service
 //! named under the domain therefore needs no Cloudflare call at all. Hostnames outside the
 //! wildcard (a custom hostname elsewhere in the zone, the domain itself, or a name two labels
-//! deep) get their own record and rule. The ingress always ends with a catch-all 404.
+//! deep) get their own record and rule. The ingress always ends with a catch-all: the one the
+//! tunnel already had, or a 404.
 //!
 //! Quark marks every DNS record it creates with a comment naming the tunnel, and only ever
 //! changes or deletes records that carry exactly that comment. Records anyone else made are
-//! reported, never touched.
+//! reported, never touched. On the tunnel, a rule is Quark's when it sends its hostname to the
+//! public gateway; rules that send theirs anywhere else were put there by someone else (the
+//! tunnel may have been adopted) and stay where they still decide what they decided before.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -388,6 +391,79 @@ fn rule_name(r: &IngressRule) -> String {
         .unwrap_or_else(|| "everything else".into())
 }
 
+/// Whether the wildcard rule `rule_host` (`*`, or `*.x`) may also match every name the wildcard
+/// of `domain` matches: `x` is the domain or a domain above it. A connector may match a wildcard
+/// by its ending, at any depth, so such a rule has to come after Quark's own.
+fn covers_wildcard(rule_host: &str, domain: &str) -> bool {
+    if rule_host == "*" {
+        return true;
+    }
+    let Some(suffix) = rule_host.strip_prefix("*.") else {
+        return false;
+    };
+    let suffix = normalize(suffix);
+    suffix == domain || domain.ends_with(&format!(".{suffix}"))
+}
+
+/// The ingress the tunnel should have: Quark's own rules for `explicit` and the wildcard, with
+/// every rule someone else put on the tunnel kept and still deciding what it decided before.
+///
+/// A rule is Quark's when it sends its hostname to `target`; those are written anew each time,
+/// which is how a name that is no longer published goes. Any other rule with a hostname is
+/// someone else's and stays, unless Quark now publishes that very hostname. Rules are matched
+/// from the top, so the order is: Quark's exact names, the others' rules as they were, Quark's
+/// wildcard, then any wildcard of theirs wide enough to swallow Quark's, then the catch-all the
+/// tunnel had, or a 404.
+fn desired_ingress(
+    current: &[IngressRule],
+    target: &str,
+    domain: &str,
+    explicit: &BTreeSet<String>,
+) -> Vec<IngressRule> {
+    let wildcard = format!("*.{domain}");
+    let ours = |host: &str| explicit.contains(host) || host == wildcard;
+    let mut kept_before = Vec::new();
+    let mut kept_after = Vec::new();
+    for rule in current {
+        let Some(host) = rule.hostname.as_deref().map(normalize) else {
+            continue;
+        };
+        if rule.service == target || ours(&host) {
+            continue;
+        }
+        if covers_wildcard(&host, domain) {
+            kept_after.push(rule.clone());
+        } else {
+            kept_before.push(rule.clone());
+        }
+    }
+    let mut ingress: Vec<IngressRule> = explicit
+        .iter()
+        .map(|h| IngressRule::to(h.clone(), target))
+        .collect();
+    let mut own_wildcard = IngressRule::to(wildcard, target);
+    // Settings someone made by hand on a rule Quark would write the same way are kept.
+    for rule in ingress.iter_mut().chain(std::iter::once(&mut own_wildcard)) {
+        if let Some(existing) = current
+            .iter()
+            .find(|c| c.hostname == rule.hostname && c.service == rule.service && c.path.is_none())
+        {
+            rule.other = existing.other.clone();
+        }
+    }
+    ingress.extend(kept_before);
+    ingress.push(own_wildcard);
+    ingress.extend(kept_after);
+    ingress.push(
+        current
+            .iter()
+            .find(|r| r.hostname.is_none())
+            .cloned()
+            .unwrap_or_else(IngressRule::not_found),
+    );
+    ingress
+}
+
 async fn ensure_ingress(
     client: &Client,
     p: &Publication<'_>,
@@ -399,23 +475,7 @@ async fn ensure_ingress(
         .await?
         .config
         .unwrap_or_default();
-
-    let mut ingress: Vec<IngressRule> = explicit
-        .iter()
-        .map(|h| IngressRule::to(h.clone(), p.target))
-        .collect();
-    ingress.push(IngressRule::to(format!("*.{domain}"), p.target));
-    ingress.push(IngressRule::not_found());
-    // Settings someone made by hand on a rule Quark would write the same way are kept.
-    for rule in &mut ingress {
-        if let Some(existing) = current
-            .ingress
-            .iter()
-            .find(|c| c.hostname == rule.hostname && c.service == rule.service && c.path.is_none())
-        {
-            rule.other = existing.other.clone();
-        }
-    }
+    let ingress = desired_ingress(&current.ingress, p.target, domain, explicit);
     if ingress == current.ingress {
         return Ok(None);
     }
@@ -543,6 +603,94 @@ pub async fn release(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const TARGET: &str = "http://quark.quark.svc.cluster.local:8082";
+
+    fn rule(host: &str, service: &str) -> IngressRule {
+        IngressRule::to(host, service)
+    }
+
+    fn names(rules: &[IngressRule]) -> Vec<String> {
+        rules
+            .iter()
+            .map(|r| format!("{} -> {}", rule_name(r), r.service))
+            .collect()
+    }
+
+    #[test]
+    fn a_new_tunnel_gets_the_wildcard_and_a_404() {
+        let got = desired_ingress(&[], TARGET, "example.com", &BTreeSet::new());
+        assert_eq!(
+            names(&got),
+            [
+                format!("*.example.com -> {TARGET}"),
+                "everything else -> http_status:404".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn rules_someone_else_made_stay_and_still_decide() {
+        let current = vec![
+            rule("wiki.example.com", "http://wiki:80"),
+            // Quark's own from an earlier run: one still published, one not.
+            rule("example.com", TARGET),
+            rule("gone.example.com", TARGET),
+            rule("*.example.com", TARGET),
+            rule("*.com", "http://everything-dot-com:80"),
+            IngressRule {
+                service: "http://fallback:80".into(),
+                ..IngressRule::not_found()
+            },
+        ];
+        let explicit = BTreeSet::from(["example.com".to_string()]);
+        let got = desired_ingress(&current, TARGET, "example.com", &explicit);
+        assert_eq!(
+            names(&got),
+            [
+                format!("example.com -> {TARGET}"),
+                // Before the wildcard, or the wildcard would answer for it.
+                "wiki.example.com -> http://wiki:80".to_string(),
+                format!("*.example.com -> {TARGET}"),
+                // After it, or it would answer for everything Quark publishes.
+                "*.com -> http://everything-dot-com:80".to_string(),
+                // Their catch-all, not a 404 of Quark's.
+                "everything else -> http://fallback:80".to_string(),
+            ]
+        );
+        // Doing it again changes nothing.
+        assert_eq!(desired_ingress(&got, TARGET, "example.com", &explicit), got);
+    }
+
+    #[test]
+    fn a_rule_for_a_name_quark_now_publishes_is_replaced() {
+        let current = vec![
+            rule("demo.example.org", "http://old-demo:80"),
+            rule("*.example.com", "http://old-ingress:80"),
+            IngressRule::not_found(),
+        ];
+        let explicit = BTreeSet::from(["demo.example.org".to_string()]);
+        let got = desired_ingress(&current, TARGET, "example.com", &explicit);
+        assert_eq!(
+            names(&got),
+            [
+                format!("demo.example.org -> {TARGET}"),
+                format!("*.example.com -> {TARGET}"),
+                "everything else -> http_status:404".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn wide_wildcards_are_told_from_narrow_ones() {
+        assert!(covers_wildcard("*", "example.com"));
+        assert!(covers_wildcard("*.example.com", "example.com"));
+        assert!(covers_wildcard("*.example.com", "apps.example.com"));
+        assert!(covers_wildcard("*.Example.COM", "apps.example.com"));
+        assert!(!covers_wildcard("*.apps.example.com", "example.com"));
+        assert!(!covers_wildcard("*.badexample.com", "example.com"));
+        assert!(!covers_wildcard("wiki.example.com", "example.com"));
+    }
 
     #[test]
     fn wildcard_covers_one_label_only() {

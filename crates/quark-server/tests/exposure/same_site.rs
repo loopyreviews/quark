@@ -187,3 +187,108 @@ async fn another_origin_cannot_send_the_csrf_header() {
         );
     }
 }
+
+#[tokio::test]
+async fn over_https_the_dashboard_s_session_is_bound_to_its_host() {
+    let e = Edge::start_with(|c| {
+        c.gateway.trusted_proxies = vec!["127.0.0.1".parse().unwrap()];
+    })
+    .await;
+    // Set up straight at the API listener: a plain-HTTP side door, so the plain names.
+    let ada = e.setup().await;
+    declare(&e, &ada, "zone", "example.com", "platform").await;
+    e.refresh().await;
+
+    // Signing in at the dashboard's address over HTTPS sets cookies only its own host can set.
+    let r = e
+        .public(Method::POST, BASE_HOST, "/api/v1/auth/login")
+        .header("x-forwarded-proto", "https")
+        .json(json!({"login": "ada", "password": PASSWORD}))
+        .send()
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let set: Vec<String> = r
+        .headers
+        .get_all("set-cookie")
+        .iter()
+        .map(|c| c.to_str().unwrap().to_string())
+        .collect();
+    assert_eq!(set.len(), 2, "{set:?}");
+    for c in &set {
+        assert!(c.starts_with("__Host-quark_"), "{c}");
+        assert!(c.contains("; Secure") && c.contains("; Path=/;"), "{c}");
+        assert!(!c.to_ascii_lowercase().contains("domain="), "{c}");
+    }
+    let session = r.cookie("__Host-quark_session").unwrap();
+    let csrf = r.cookie("__Host-quark_csrf").unwrap();
+
+    let me = |cookie: String| {
+        let e = &e;
+        async move {
+            e.public(Method::GET, BASE_HOST, "/api/v1/auth/me")
+                .header("x-forwarded-proto", "https")
+                .header("cookie", &cookie)
+                .send()
+                .await
+        }
+    };
+    let r = me(format!("__Host-quark_session={session}")).await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    // A page on a neighbouring hostname can plant `quark_session` for the domain they share.
+    // Under that name even a real session's value is not a session here.
+    let r = me(format!("quark_session={session}")).await;
+    assert_eq!(r.status, 401, "{}", r.text());
+    // Planted in front of the real one, an attacker's own session changes nothing: the visitor
+    // stays who they signed in as.
+    let linus = e.user(&ada, "linus", "member").await;
+    let r = me(format!(
+        "quark_session={}; quark_csrf={}; __Host-quark_session={session}",
+        linus.cookie, linus.csrf
+    ))
+    .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(r.json()["user"]["username"], "ada", "{}", r.text());
+    // A write needs the token that came with the bound session, not the planted one.
+    let write = |token: String| {
+        let (e, session) = (&e, &session);
+        async move {
+            e.public(Method::POST, BASE_HOST, "/api/v1/tokens")
+                .header("x-forwarded-proto", "https")
+                .header(
+                    "cookie",
+                    &format!("quark_csrf={token}; __Host-quark_session={session}"),
+                )
+                .header("x-quark-csrf", &token)
+                .json(json!({"name": "from-the-edge"}))
+                .send()
+                .await
+        }
+    };
+    assert_eq!(write(linus.csrf.clone()).await.status, 403);
+    assert_eq!(write(csrf.clone()).await.status, 200);
+
+    // Signing out clears the bound cookies.
+    let r = e
+        .public(Method::POST, BASE_HOST, "/api/v1/auth/logout")
+        .header("x-forwarded-proto", "https")
+        .header("cookie", &format!("__Host-quark_session={session}"))
+        .header("x-quark-csrf", &csrf)
+        .send()
+        .await;
+    assert_eq!(r.status, 204, "{}", r.text());
+    assert_eq!(r.cookie("__Host-quark_session").as_deref(), Some(""));
+
+    // Through the plain-HTTP side door the plain names are the session, and only those.
+    let r = e
+        .api(Method::GET, "/api/v1/auth/me")
+        .header("cookie", &format!("quark_session={}", ada.cookie))
+        .send()
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let r = e
+        .api(Method::GET, "/api/v1/auth/me")
+        .header("cookie", &format!("__Host-quark_session={}", ada.cookie))
+        .send()
+        .await;
+    assert_eq!(r.status, 401, "{}", r.text());
+}

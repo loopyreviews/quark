@@ -190,7 +190,8 @@ fn mint_named(
 }
 
 /// Turns a browser session into an API token: the session cookie authenticates `POST /tokens`
-/// and the CSRF cookie's value goes in `X-Quark-CSRF`.
+/// and the CSRF cookie's value goes in `X-Quark-CSRF`. Over HTTPS the server names both with the
+/// `__Host-` prefix.
 fn mint_token(
     c: &Client,
     session: &Reply,
@@ -203,7 +204,7 @@ fn mint_token(
         let Ok(s) = v.to_str() else { continue };
         let pair = s.split(';').next().unwrap_or("").trim();
         if let Some((k, val)) = pair.split_once('=') {
-            if k == "quark_csrf" {
+            if k == "quark_csrf" || k == "__Host-quark_csrf" {
                 csrf = Some(val.to_string());
             }
             cookies.push(pair.to_string());

@@ -1,5 +1,10 @@
-//! Tunnel connectors: one `cloudflared` pod per integration that has a tunnel token, in Quark's
-//! own namespace, built through the cluster adapter like every other pod.
+//! Tunnel connectors: one `cloudflared` pod per integration that has a tunnel token, built
+//! through the cluster adapter like every other pod.
+//!
+//! The connector of a platform integration runs in Quark's own namespace. The connector of a
+//! user's own integration runs in that user's namespace, next to their workloads: whoever owns a
+//! tunnel decides where it sends traffic, so the pod is its owner's and is kept where anything
+//! that fences tenants in fences it in too.
 //!
 //! The token reaches the pod through a Kubernetes secret (`quark-tunnel-<integration id>`, key
 //! `token`) as `TUNNEL_TOKEN`, never as an argument, so it is not visible in the pod's spec or
@@ -9,21 +14,24 @@
 //!
 //! The pod's name carries a number derived from the token and the settings, so a new token or a
 //! new image replaces the pod rather than leaving the old one running. A loop puts back a pod
-//! that disappeared, removes pods nobody wants, and tells the gateway the connectors' addresses,
-//! whose forwarding headers the public gateway believes.
+//! that disappeared, removes pods nobody wants, and tells the gateway the connectors' addresses
+//! and what each may speak for: the platform's for every hostname, a user's own for the names
+//! under its domain only (see [`Vouches`]).
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::net::IpAddr;
 use std::time::Duration;
 
 use quark_kube::{ContainerState, PodPlan, PodRole, ReadinessProbe, RestartPolicy, SecretEnv};
-use quark_model::Resources;
 use quark_model::labels;
+use quark_model::{IntegrationScope, Resources, UserStatus, ids};
+use quark_store::IntegrationRow;
 use sha2::{Digest, Sha256};
 
 use super::Exposure;
 use super::health::ConnectorState;
 use super::integrations::tokens;
+use super::serve::Vouches;
 use crate::cluster::ClusterError;
 use crate::state::AppState;
 
@@ -53,8 +61,45 @@ fn generation(token: &str, image: &str, protocol: &str, target: &str) -> u32 {
     u32::from_be_bytes([d[0], d[1], d[2], d[3]]) % 1_000_000
 }
 
-/// The connector pod of an integration.
-pub fn plan(state: &AppState, integration_id: &str, token: &str) -> PodPlan {
+/// Where an integration's connector runs, and what the gateway believes it for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Home {
+    pub namespace: String,
+    /// The labels the namespace gets if it has to be made.
+    pub labels: BTreeMap<String, String>,
+    pub vouches: Vouches,
+}
+
+/// Why an integration that wants a connector has none.
+const OWNER_DISABLED: &str =
+    "The account this integration belongs to is disabled, so its tunnel's connector is stopped.";
+
+/// The home of `row`'s connector: Quark's own namespace for the platform's, the owner's
+/// namespace for a user's own. `Err` says why it may not run now.
+async fn home(state: &AppState, row: &IntegrationRow) -> anyhow::Result<Result<Home, String>> {
+    if row.scope == IntegrationScope::Platform {
+        return Ok(Ok(Home {
+            namespace: state.config.namespace.clone(),
+            labels: BTreeMap::new(),
+            vouches: Vouches::Everything,
+        }));
+    }
+    let owner = match row.user_id.as_deref() {
+        Some(id) => state.store.user_by_id(id).await?,
+        None => None,
+    };
+    Ok(match owner {
+        Some(u) if u.status == UserStatus::Active => Ok(Home {
+            namespace: ids::user_namespace(&u.username),
+            labels: BTreeMap::from([(labels::OWNER.to_string(), u.username)]),
+            vouches: Vouches::Under(row.config.domain.clone()),
+        }),
+        _ => Err(OWNER_DISABLED.to_string()),
+    })
+}
+
+/// The connector pod of an integration, in `namespace`.
+pub fn plan(state: &AppState, namespace: &str, integration_id: &str, token: &str) -> PodPlan {
     let g = &state.config.gateway;
     let target = g.tunnel_target.as_str().trim_end_matches('/').to_string();
     let generation = generation(
@@ -70,7 +115,7 @@ pub fn plan(state: &AppState, integration_id: &str, token: &str) -> PodPlan {
     args.extend(["--protocol".to_string(), g.cloudflared_protocol.clone()]);
     args.push("run".into());
     PodPlan {
-        namespace: state.config.namespace.clone(),
+        namespace: namespace.to_string(),
         image: g.cloudflared_image.clone(),
         command: vec!["cloudflared".into()],
         args,
@@ -121,16 +166,34 @@ fn trouble(obs: &quark_kube::PodObservation) -> Option<String> {
     }
 }
 
+/// A connector an integration should have.
+struct Wanted {
+    plan: PodPlan,
+    token: String,
+    home: Home,
+}
+
+async fn drop_secret(state: &AppState, namespace: &str, id: &str) -> Result<(), ClusterError> {
+    match state
+        .cluster
+        .delete_secret(namespace, &secret_name(id))
+        .await
+    {
+        Ok(()) | Err(ClusterError::NotFound(_)) => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
 /// Makes the cluster's connectors match the integrations: creates missing pods and their
-/// secrets, replaces pods whose token or settings changed, removes unwanted ones, and records
-/// how each is doing.
+/// secrets, replaces pods whose token, settings or home changed, removes unwanted ones with
+/// their secrets, records how each is doing and tells the gateway whom to believe for what.
 pub async fn sync(state: &AppState) -> anyhow::Result<()> {
     let Some(ex) = Exposure::of(state) else {
         return Ok(());
     };
-    let ns = state.config.namespace.clone();
-    // Integrations that want a connector, with their pod.
-    let mut wanted: HashMap<String, (PodPlan, String)> = HashMap::new();
+    // Integrations that want a connector, with their pod; and those that may not have one now.
+    let mut wanted: HashMap<String, Wanted> = HashMap::new();
+    let mut refused: HashMap<String, String> = HashMap::new();
     for row in state.store.integrations().await? {
         if !row.config.connector {
             continue;
@@ -142,19 +205,26 @@ pub async fn sync(state: &AppState) -> anyhow::Result<()> {
                 None
             }
         };
-        if let Some(token) = token {
-            wanted.insert(row.id.clone(), (plan(state, &row.id, &token), token));
+        let Some(token) = token else { continue };
+        match home(state, &row).await? {
+            Ok(home) => {
+                let plan = plan(state, &home.namespace, &row.id, &token);
+                wanted.insert(row.id.clone(), Wanted { plan, token, home });
+            }
+            Err(why) => {
+                refused.insert(row.id.clone(), why);
+            }
         }
     }
 
     let existing = state.cluster.connectors().await?;
-    let mut ips: HashSet<IpAddr> = HashSet::new();
+    let mut believed: HashMap<IpAddr, Vouches> = HashMap::new();
     let mut seen: HashMap<String, quark_kube::PodObservation> = HashMap::new();
     for pod in existing {
         let id = pod.labels.get(labels::ID).cloned().unwrap_or_default();
-        let keep = wanted
-            .get(&id)
-            .is_some_and(|(p, _)| p.name == pod.name && p.namespace == pod.namespace);
+        let want = wanted.get(&id);
+        let keep =
+            want.is_some_and(|w| w.plan.name == pod.name && w.plan.namespace == pod.namespace);
         let finished = matches!(pod.phase.as_str(), "Succeeded" | "Failed");
         if !keep || finished {
             match state
@@ -167,23 +237,27 @@ pub async fn sync(state: &AppState) -> anyhow::Result<()> {
                     tracing::warn!(pod = %pod.name, error = %e, "cannot remove a tunnel connector")
                 }
             }
+            // A connector that no longer belongs in this namespace leaves no token behind.
+            if !id.is_empty()
+                && want.is_none_or(|w| w.plan.namespace != pod.namespace)
+                && let Err(e) = drop_secret(state, &pod.namespace, &id).await
+            {
+                tracing::warn!(namespace = %pod.namespace, error = %e, "cannot remove a tunnel token's secret");
+            }
             continue;
         }
         if pod.ready
+            && let Some(w) = want
             && let Some(ip) = pod.pod_ip.as_deref().and_then(|s| s.parse::<IpAddr>().ok())
         {
-            ips.insert(ip.to_canonical());
+            believed.insert(ip.to_canonical(), w.home.vouches.clone());
         }
         seen.insert(id, pod);
     }
 
-    if !wanted.is_empty()
-        && let Err(e) = state.cluster.ensure_namespace(&ns, &BTreeMap::new()).await
-    {
-        tracing::warn!(namespace = %ns, error = %e, "cannot make sure Quark's namespace exists");
-    }
     let mut touched = Vec::new();
-    for (id, (plan, token)) in &wanted {
+    let mut came_up = false;
+    for (id, w) in &wanted {
         let before = ex.health.get(id).connector;
         let now = match seen.get(id) {
             Some(pod) => match trouble(pod) {
@@ -192,13 +266,15 @@ pub async fn sync(state: &AppState) -> anyhow::Result<()> {
                 None => ConnectorState::Starting,
             },
             None => {
-                let data = BTreeMap::from([(SECRET_KEY.to_string(), token.as_bytes().to_vec())]);
+                let ns = &w.home.namespace;
+                let data = BTreeMap::from([(SECRET_KEY.to_string(), w.token.as_bytes().to_vec())]);
                 let made = async {
+                    state.cluster.ensure_namespace(ns, &w.home.labels).await?;
                     state
                         .cluster
-                        .apply_secret(&ns, &secret_name(id), &data)
+                        .apply_secret(ns, &secret_name(id), &data)
                         .await?;
-                    state.cluster.create_pod(plan).await
+                    state.cluster.create_pod(&w.plan).await
                 }
                 .await;
                 match made {
@@ -214,19 +290,40 @@ pub async fn sync(state: &AppState) -> anyhow::Result<()> {
             }
         };
         if before != now {
+            // Now something can answer through the tunnel: what a probe found before says
+            // nothing any more, so it is asked again.
+            if now == ConnectorState::Running {
+                came_up = true;
+            }
             ex.health.update(id, |f| f.connector = now);
             touched.push(id.clone());
         }
     }
-    ex.peers.set_connectors(ips);
+    if came_up {
+        ex.probe_now.notify_one();
+    }
+    for (id, why) in refused {
+        let now = ConnectorState::Trouble(why);
+        if ex.health.get(&id).connector != now {
+            ex.health.update(&id, |f| f.connector = now);
+            touched.push(id);
+        }
+    }
+    ex.peers.set_connectors(believed);
     for id in touched {
         super::health::settle(state, &id).await?;
     }
     Ok(())
 }
 
-/// Removes the connector of integration `id` and its secret.
-pub async fn remove(state: &AppState, id: &str) -> anyhow::Result<()> {
+/// Removes the connector of integration `row` and its secret, wherever they are.
+pub async fn remove(state: &AppState, row: &IntegrationRow) -> anyhow::Result<()> {
+    let id = row.id.as_str();
+    // Where the token's secret may be: with every pod, and where the connector would run now.
+    let mut namespaces = BTreeSet::from([state.config.namespace.clone()]);
+    if let Ok(home) = home(state, row).await? {
+        namespaces.insert(home.namespace);
+    }
     for pod in state.cluster.connectors().await? {
         if pod.labels.get(labels::ID).map(String::as_str) == Some(id) {
             match state
@@ -242,19 +339,13 @@ pub async fn remove(state: &AppState, id: &str) -> anyhow::Result<()> {
                     ));
                 }
             }
+            namespaces.insert(pod.namespace);
         }
     }
-    match state
-        .cluster
-        .delete_secret(&state.config.namespace, &secret_name(id))
-        .await
-    {
-        Ok(()) | Err(ClusterError::NotFound(_)) => {}
-        Err(e) => {
-            return Err(anyhow::anyhow!(
-                "cannot remove the tunnel token's secret: {e}"
-            ));
-        }
+    for ns in namespaces {
+        drop_secret(state, &ns, id)
+            .await
+            .map_err(|e| anyhow::anyhow!("cannot remove the tunnel token's secret: {e}"))?;
     }
     if let Some(ex) = Exposure::of(state) {
         ex.health.update(id, |f| f.connector = ConnectorState::None);

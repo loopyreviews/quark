@@ -42,6 +42,9 @@ pub const CLOUDFLARE: &str = "cloudflare";
 pub const DOMAIN: &str = "domain";
 
 const SEAL_PURPOSE: &str = "integration secrets";
+/// How many integrations of their own one account may have. Each can run a connector pod, so
+/// the number is small; the platform's are an admin's to add and are not counted.
+pub const MAX_OWN_INTEGRATIONS: usize = 3;
 
 /// The tokens of one integration, sealed together.
 #[derive(Clone, Default, Serialize, Deserialize)]
@@ -134,6 +137,7 @@ impl Integrations for Domains {
             .map(|r| AvailableDomain {
                 integration_id: r.id.clone(),
                 domain: r.config.domain.clone(),
+                platform: r.scope == IntegrationScope::Platform,
             })
             .collect())
     }
@@ -324,6 +328,54 @@ async fn overlap(
     Ok(None)
 }
 
+/// A violation if a user's own integration for `domain` would carry one of Quark's own
+/// addresses. Those belong to the platform's integration: a tunnel its owner controls must
+/// never stand in front of the dashboard or the registry.
+fn reserved(
+    state: &AppState,
+    scope: IntegrationScope,
+    field: &str,
+    domain: &str,
+) -> Option<Violation> {
+    if scope != IntegrationScope::User {
+        return None;
+    }
+    let own = crate::work::exposure::own_hostnames(state)
+        .into_iter()
+        .find(|h| under(h, domain))?;
+    Some(Violation::new(
+        field,
+        "domain_reserved",
+        format!(
+            "{domain} would carry {own}, an address of Quark itself. Only an integration of the whole platform may; choose a domain that does not contain it."
+        ),
+    ))
+}
+
+/// Refuses another integration of their own for an account that has as many as it may.
+async fn room_for(state: &AppState, auth: &Auth, scope: IntegrationScope) -> Result<(), AppError> {
+    if scope != IntegrationScope::User {
+        return Ok(());
+    }
+    let have = state
+        .store
+        .integrations()
+        .await?
+        .iter()
+        .filter(|r| {
+            r.scope == IntegrationScope::User && r.user_id.as_deref() == Some(&auth.user.id)
+        })
+        .count();
+    if have >= MAX_OWN_INTEGRATIONS {
+        return Err(ApiError::quota(format!(
+            "You have {have} integrations of your own, the most an account may have."
+        ))
+        .hint("Delete one you no longer use, then set this one up.")
+        .into());
+    }
+    Ok(())
+}
+
 fn name_violation(name: &str) -> Option<Violation> {
     ids::validate_name("integration name", name)
         .err()
@@ -410,7 +462,18 @@ fn new_row(
     }
 }
 
-async fn insert(state: &AppState, row: &IntegrationRow) -> Result<(), AppError> {
+/// Stores a new integration. Its domain and its owner's count are checked once more here, one
+/// request at a time, so two requests sent together cannot both pass the checks made earlier.
+async fn insert(state: &AppState, auth: &Auth, row: &IntegrationRow) -> Result<(), AppError> {
+    let ex = Exposure::of(state);
+    let _one_at_a_time = match &ex {
+        Some(ex) => Some(ex.creating.lock().await),
+        None => None,
+    };
+    if let Some(v) = overlap(state, "domain", &row.config.domain).await? {
+        return Err(ApiError::validation(vec![v]).into());
+    }
+    room_for(state, auth, row.scope).await?;
     match state.store.insert_integration(row).await {
         Ok(()) => Ok(()),
         // The only unique index is the owner and the name.
@@ -435,6 +498,7 @@ async fn create_cloudflare(
 ) -> ApiResult<(StatusCode, Json<Integration>)> {
     let scope = q.scope.unwrap_or(IntegrationScope::User);
     may_create(&state, &auth, scope)?;
+    room_for(&state, &auth, scope).await?;
 
     let mut problems = Vec::new();
     problems.extend(name_violation(&setup.name));
@@ -473,6 +537,7 @@ async fn create_cloudflare(
             format!("The domain {domain} is not in the zone {zone}. Use the zone itself or a subdomain of it."),
         ));
     }
+    problems.extend(reserved(&state, scope, "domain", &domain));
     problems.extend(overlap(&state, "domain", &domain).await?);
     if !problems.is_empty() {
         return Err(ApiError::validation(problems).into());
@@ -531,7 +596,7 @@ async fn create_cloudflare(
     )
     .map_err(AppError::internal)?;
     let mut row = new_row(&auth, scope, CLOUDFLARE, &setup.name, config, sealed, now);
-    insert(&state, &row).await?;
+    insert(&state, &auth, &row).await?;
 
     // 3. The tunnel. Nothing exists outside Quark yet if this fails, so the row goes too.
     let tunnel_name = format!("quark-{}", setup.name);
@@ -611,6 +676,7 @@ async fn create_domain(
 ) -> ApiResult<(StatusCode, Json<Integration>)> {
     let scope = q.scope.unwrap_or(IntegrationScope::User);
     may_create(&state, &auth, scope)?;
+    room_for(&state, &auth, scope).await?;
     let mut problems = Vec::new();
     problems.extend(name_violation(&setup.name));
     let token = setup
@@ -627,6 +693,7 @@ async fn create_domain(
     }
     let domain = match domain_name("domain", &setup.domain) {
         Ok(d) => {
+            problems.extend(reserved(&state, scope, "domain", &d));
             problems.extend(overlap(&state, "domain", &d).await?);
             d
         }
@@ -660,7 +727,7 @@ async fn create_domain(
         sealed,
         state.now(),
     );
-    insert(&state, &row).await?;
+    insert(&state, &auth, &row).await?;
     if token.is_some() {
         if let Some(ex) = Exposure::of(&state) {
             ex.health
@@ -869,7 +936,7 @@ async fn remove(
         Some(l) => Some(l.lock().await),
         None => None,
     };
-    super::connector::remove(&state, &row.id)
+    super::connector::remove(&state, &row)
         .await
         .map_err(AppError::internal)?;
     let mut summary = format!(

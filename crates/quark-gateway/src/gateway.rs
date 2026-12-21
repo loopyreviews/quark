@@ -478,14 +478,14 @@ impl Gateway {
         };
         let peer_ip = conn.peer.ip().to_canonical();
         // Any pod in the cluster can reach the listener and write these headers, so they are
-        // believed only from the peers the server vouches for.
+        // believed only from the peers the server vouches for, for the hostname asked.
         let trusted = conn.listener.trust_forwarded
             && self
                 .inner
                 .cfg
                 .trusted_peers
                 .as_ref()
-                .is_none_or(|p| p.trusted(peer_ip));
+                .is_none_or(|p| p.trusted(peer_ip, &host));
         let proto = header_str(headers, "x-forwarded-proto")
             .and_then(|v| v.split(',').next())
             .map(|v| v.trim().to_ascii_lowercase());
@@ -788,19 +788,19 @@ impl Gateway {
             .unwrap_or_else(|_| HeaderValue::from_static("quark_gateway=; Path=/; Max-Age=0"))
     }
 
+    /// The sign-in a request carries. Only the cookie name this request's scheme and port call
+    /// for counts: over HTTPS that is the `__Host-` name, which a browser takes only from the
+    /// host itself, so a cookie a sibling site planted under the plain name is no sign-in.
     fn read_session(&self, headers: &HeaderMap, ctx: &Ctx) -> Option<Session> {
         let now = Utc::now().timestamp();
+        let ours = Self::cookie_name(ctx);
         for v in headers.get_all(header::COOKIE) {
             let Ok(v) = v.to_str() else { continue };
             for pair in v.split(';') {
                 let Some((name, value)) = pair.trim().split_once('=') else {
                     continue;
                 };
-                let ours = match ctx.port {
-                    Some(_) => name == Self::cookie_name(ctx),
-                    None => name == COOKIE_SECURE || name == COOKIE_PLAIN,
-                };
-                if !ours {
+                if name != ours {
                     continue;
                 }
                 if let Some(s) = self.inner.keys.verify::<Session>(Purpose::Session, value)
@@ -936,7 +936,7 @@ impl Gateway {
                     let mut r = pages::login(&route.name, &safe_next(&ctx.path_and_query()), true)
                         .into_response(ctx.wants_json);
                     *r.status_mut() = StatusCode::UNAUTHORIZED;
-                    add_basic_challenge(&mut r, &ctx.host);
+                    add_basic_challenge(&mut r, ctx);
                     return Ok(Err(r));
                 }
                 if ctx.navigation {
@@ -948,7 +948,7 @@ impl Gateway {
                 }
                 let mut r = pages::login(&route.name, "/", false).into_response(ctx.wants_json);
                 *r.status_mut() = StatusCode::UNAUTHORIZED;
-                add_basic_challenge(&mut r, &ctx.host);
+                add_basic_challenge(&mut r, ctx);
                 Ok(Err(r))
             }
             Access::Quark { .. } => {
@@ -1259,8 +1259,17 @@ fn method_not_allowed() -> Response<GatewayBody> {
     r
 }
 
-fn add_basic_challenge(r: &mut Response<GatewayBody>, host: &str) {
-    let realm = host.replace('"', "");
+/// Asks for the password with HTTP Basic, except on a port of the range. A browser keeps what
+/// it answered a challenge with and sends it again to the same host and port without being
+/// asked. A port passes to another route when its own goes, so that browser would hand the old
+/// password to whatever runs there next. Without the challenge a browser signs in through the
+/// form and keeps a cookie that opens this route only; a client that sends Basic unasked still
+/// gets in.
+fn add_basic_challenge(r: &mut Response<GatewayBody>, ctx: &Ctx) {
+    if ctx.port.is_some() {
+        return;
+    }
+    let realm = ctx.host.replace('"', "");
     if let Ok(v) = HeaderValue::from_str(&format!("Basic realm=\"{realm}\", charset=\"UTF-8\"")) {
         r.headers_mut().insert(header::WWW_AUTHENTICATE, v);
     }

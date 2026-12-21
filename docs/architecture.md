@@ -100,27 +100,35 @@ and cannot do there.
 
 - **It cannot read Quark's credentials.** The dashboard's session and CSRF cookies have no
   `Domain`, so the browser sends them only to Quark's own host. Whatever a browser does send, the
-  gateway removes Quark's cookies (`quark_*`, `__Host-quark_*`) and the `Authorization` it
-  consumed before forwarding, so a service never sees them.
+  gateway removes Quark's cookies (`quark_*`, `__Host-quark_*`, `__Secure-quark_*`) and the
+  `Authorization` it consumed before forwarding, so a service never sees them.
 - **It cannot set Quark's cookies through its answers.** The gateway drops every `Set-Cookie` of a
-  service that names one of Quark's cookies.
+  service that names one of Quark's cookies, also when it is written without a name
+  (`=quark_session=...`), which a browser sends back under the name its value begins with.
 - **It cannot make the dashboard act for the visitor.** `SameSite=Lax` does let the browser attach
   the session to a form the page posts to Quark's host. Every unsafe API request must also carry
   `X-Quark-CSRF` with the value stored with the session, which only the dashboard's own script can
   read; a request without it is refused.
 - **Its visitors' sign-ins open only its own host.** A gateway sign-in is a signed grant naming
-  one hostname. Sent to another service, it is no sign-in at all, and a cookie a sibling page
-  tossed in beside it is skipped rather than believed.
-- **It can toss a dashboard session cookie of its own, from script.** A page can set
-  `quark_session` for the parent domain with a longer `Path`, and the browser sends it to Quark
-  ahead of the real one. That would sign the visitor in to the dashboard as whoever owns the
-  tossed session, not take over theirs. A `__Host-` prefix on the session and CSRF cookies over
-  HTTPS closes it, since a browser accepts a `__Host-` cookie only from the host itself, with no
-  `Domain`. The gateway's own cookie already uses it (`__Host-quark_gateway`) over HTTPS.
+  one hostname. Sent to another service, it is no sign-in at all.
+- **It cannot plant a sign-in from script, over HTTPS.** A page can set a cookie for the parent
+  domain with a longer `Path`, and the browser sends it to a sibling host ahead of the real one.
+  Planted as `quark_session`, that would sign the visitor in to the dashboard as whoever owns
+  the planted session; as `quark_gateway`, in to a neighbour's service as someone else. Over
+  HTTPS the dashboard's cookies are `__Host-quark_session` and `__Host-quark_csrf` and the
+  gateway's is `__Host-quark_gateway`, and only those names are read. A browser accepts a
+  `__Host-` cookie only from the host itself, with no `Domain`, so a sibling cannot set one.
+  Over plain HTTP there is no such prefix and the plain names are read: a domain shared by
+  tenants who do not trust each other should be served over HTTPS.
+- **It cannot frame Quark's pages.** The dashboard and the embedded Grafana let only Quark's own
+  origin frame them, and the gateway's own pages (sign-in, controls) let nobody, so a page
+  cannot lay them under buttons of its own. The dashboard's content security policy also loads
+  script only from Quark's own origin.
 
-Tests in `crates/quark-server/tests/exposure/same_site.rs` and
-`crates/quark-gateway/tests/edge.rs` check each of these claims, except the last, which is a
-known gap until the session cookie is renamed.
+Tests in `crates/quark-server/tests/exposure/same_site.rs`,
+`crates/quark-gateway/tests/edge.rs` and `crates/quark-gateway/tests/access.rs` check the first
+five claims; `the_page_comes_with_its_policy` in `crates/quark-server/src/web.rs` and
+`crates/quark-gateway/tests/control.rs` check the last.
 
 **Port mode** (`QUARK_GATEWAY_PORTS`) puts every service and control on the dashboard's own host,
 one port each. Each port is its own origin, so a page on one cannot read another's responses or
@@ -135,11 +143,17 @@ can read and write, the cookies of the host.
 - **Reading the CSRF cookie is not enough to act as the dashboard.** A page on another port can
   read `quark_csrf`, but sending it takes the `X-Quark-CSRF` header, which a browser sends to
   another origin only after a CORS preflight that the API never grants.
-- **Tossing a session cookie is easier.** A page can set `quark_session` for the host itself,
+- **Planting a session cookie is possible.** A page can set `quark_session` for the host itself,
   with no `Domain` needed, and `__Host-` names do not help over plain HTTP, which port mode
-  usually is. As on hostnames, it can sign the visitor in to the dashboard as someone else; it
-  cannot take over the visitor's own session. Serve the dashboard over HTTPS on a host other
-  than the one the ports are on, or keep port mode to people who trust each other.
+  usually is. It can sign the visitor in to the dashboard as someone else; it cannot take over
+  the visitor's own session. Serve the dashboard over HTTPS on a host other than the one the
+  ports are on, or keep port mode to people who trust each other.
+- **A port is not handed straight to the next route.** Ports are given in turn through the
+  range, so one that a removed service held is the last to be given again, and what a browser
+  still keeps for it (a cached page, a service worker, the old route's cookie) has the whole
+  range's turn to lapse. With every port of a small range in use, a freed port does go to the
+  next route at once. The gateway never asks a browser for HTTP Basic credentials on a port,
+  since a browser would go on sending them to whatever holds the port next.
 - **Pages can make requests to each other's services with the visitor's cookies**, as any two
   sites can. A service that changes things on a request must check where the request came from,
   in either mode.
@@ -151,8 +165,15 @@ the third.
 **How the gateway decides where a request came from.** The host is the request's `Host` header
 (or the authority of an absolute URI), never `X-Forwarded-Host`. On the private listener, the
 scheme is `http`, since the gateway serves no TLS itself, and the client is the TCP peer:
-forwarding headers there are ignored. On the public listener, forwarding headers are believed only when the TCP peer is the
-IP of one of Quark's own connector pods or falls in `QUARK_TRUSTED_PROXIES`. From such a peer:
+forwarding headers there are ignored. On the public listener, forwarding headers are believed
+only when the TCP peer falls in `QUARK_TRUSTED_PROXIES` or is the IP of one of Quark's own
+connector pods that speaks for the hostname asked for. A platform integration's connector, in
+Quark's namespace, speaks for every hostname. The connector of an account's own integration
+runs in that account's namespace with a tunnel token the account chose, so it speaks only for
+hostnames under its integration's domain and never for Quark's own: its owner cannot use it to
+say who is visiting the dashboard or somebody else's service. Connector addresses are read from
+the cluster; when it has not listed them for ten minutes, no connector is believed until it
+does. From a peer that is believed:
 
 - the scheme is the first value of `X-Forwarded-Proto`, and `https` when there is none;
 - the client is `CF-Connecting-IP`, otherwise the last address of `X-Forwarded-For`, otherwise
@@ -165,7 +186,7 @@ From any other peer the scheme is `http`, the client is the peer and the headers
 request for Quark's own host on the public listener is handed to the API inside the process, so
 nothing outside can pretend to be the gateway. The client address the gateway decided is set as
 the request's connection address, which the audit log and rate limits read, and the scheme it
-decided travels with the request as `ViaGateway`.
+decided travels with the request, where it chooses the names of the session's cookies.
 
 ## Requests
 

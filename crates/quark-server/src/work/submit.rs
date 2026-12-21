@@ -99,6 +99,11 @@ impl Problems {
     }
 
     fn refuse(&mut self, field: &str, e: ApiError) {
+        // A refusal that already names the fields at fault keeps them, with their own codes.
+        if e.code == ErrorCode::ValidationFailed && !e.violations.is_empty() {
+            self.validation.extend(e.violations);
+            return;
+        }
         self.refusals.push((field.to_string(), e));
     }
 
