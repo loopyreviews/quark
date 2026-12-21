@@ -257,7 +257,7 @@ mod tests {
                 "invite",
                 invite_letter(
                     SITE,
-                    "Ada Lovelace",
+                    "Ada Lark",
                     "grace",
                     "https://quark.example.com/invite/3f9c2a7e5b1d4c8a9e0f1a2b3c4d5e6f7a8b9c0d1e2",
                     7 * 1440,
@@ -276,7 +276,7 @@ mod tests {
                 "admin-reset",
                 admin_reset_letter(
                     SITE,
-                    "Ada Lovelace",
+                    "Ada Lark",
                     "grace",
                     "https://quark.example.com/reset/1a2b3c4d5e6f7a8b9c0d1e23f9c2a7e5b1d4c8a9e0f",
                     7 * 1440,

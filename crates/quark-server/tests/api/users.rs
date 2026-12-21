@@ -175,11 +175,11 @@ async fn members_change_only_their_own_name_and_email() {
     let r = s
         .req(Method::PATCH, "/api/v1/users/grace")
         .session(&grace)
-        .json(json!({"display_name": "Grace Hopper", "email": "grace@example.com"}))
+        .json(json!({"display_name": "Grace Hale", "email": "grace@example.com"}))
         .send()
         .await;
     assert_eq!(r.status, 200, "{}", r.text());
-    assert_eq!(r.json()["display_name"], "Grace Hopper");
+    assert_eq!(r.json()["display_name"], "Grace Hale");
     assert_eq!(r.json()["email"], "grace@example.com");
     let entry = s.last_audit("user.update").await;
     assert_eq!(entry.summary, "grace changed grace's email, display name.");

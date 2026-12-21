@@ -7,7 +7,7 @@ const img = (c: HTMLElement) => c.querySelector("img.avatar-img") as HTMLImageEl
 
 describe("Avatar", () => {
   it("shows initials on a colour without a picture", () => {
-    const { container } = render(<Avatar name="Ada Lovelace" seed="ada" />);
+    const { container } = render(<Avatar name="Ada Lark" seed="ada" />);
     expect(avatar(container).textContent).toBe("AL");
     expect(avatar(container).style.background).not.toBe("");
     expect(img(container)).toBeNull();

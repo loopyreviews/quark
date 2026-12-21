@@ -274,7 +274,7 @@ mod tests {
             title: "Join \"A&B\"",
             blocks: &[
                 Block::Lede {
-                    avatar: Some("Grace <Hopper>"),
+                    avatar: Some("Grace <Hale>"),
                     lead: "Lead.",
                     rest: "Rest <b>.",
                 },
@@ -313,7 +313,7 @@ mod tests {
             "the avatar's initials, escaped"
         );
         assert!(html.contains("x=&lt;y&gt;"), "the site is escaped too");
-        for bad in ["<x>", "<b>.", "<now>", "<i>", "<en>", "<you>", "<Hopper>"] {
+        for bad in ["<x>", "<b>.", "<now>", "<i>", "<en>", "<you>", "<Hale>"] {
             assert!(!html.contains(bad), "{bad} left unescaped");
         }
         // The link a button stands for is written out too, for clients that drop buttons.
@@ -351,7 +351,7 @@ mod tests {
     #[test]
     fn avatars_match_the_dashboard() {
         assert_eq!(initials("grace@example.com"), "GE");
-        assert_eq!(initials("Grace Hopper"), "GH");
+        assert_eq!(initials("Grace Hale"), "GH");
         assert_eq!(initials("ada-l"), "AL");
         assert_eq!(initials("  ada  "), "A");
         assert_eq!(initials(""), "?");
