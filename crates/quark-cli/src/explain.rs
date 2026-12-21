@@ -260,6 +260,12 @@ mounted by several jobs pins them all to the node where it was created.
   --wait       Waits until every job finished (exit 1 if one failed).
 
 `quark pipeline list|get|wait|cancel|delete` work on what was applied.
+
+A pipeline is its newest work, one job per stage. Applying its name again with jobs, or
+`quark job retry` on one of its jobs, puts the new job in the old one's place: a pipeline that
+failed, was fixed and applied again succeeds when the new jobs do. The jobs that were replaced
+stay jobs, with their logs: `quark job list --pipeline NAME`. `quark pipeline delete` removes
+them too.
 ";
 
 const COMPUTE_UNITS: &str = "\

@@ -339,6 +339,100 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn jobs_already_replaced_in_their_pipeline_are_marked_when_the_column_arrives() {
+        // Before 0003 every job a pipeline ever had stayed the pipeline's. An installation that
+        // upgrades has such pipelines, and reads them right from the first start.
+        let all = Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
+        let before = tempfile::tempdir().unwrap();
+        for entry in std::fs::read_dir(&all).unwrap().flatten() {
+            let name = entry.file_name();
+            if name != "0003_superseded_jobs.sql" {
+                std::fs::copy(entry.path(), before.path().join(name)).unwrap();
+            }
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect_with(
+                SqliteConnectOptions::new()
+                    .filename(dir.path().join(DB_FILE))
+                    .create_if_missing(true)
+                    .foreign_keys(true),
+            )
+            .await
+            .unwrap();
+        sqlx::migrate::Migrator::new(before.path())
+            .await
+            .unwrap()
+            .run(&pool)
+            .await
+            .unwrap();
+        for user in ["u-grace", "u-ada"] {
+            sqlx::query(
+                "INSERT INTO users (id, username, display_name, role, created_at, updated_at) \
+                 VALUES (?1, ?1, ?1, 'member', 0, 0)",
+            )
+            .bind(user)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let spec = |name: &str, pipeline: Option<&str>| {
+            serde_json::json!({
+                "name": name, "image": "registry.example.com/team/work:1", "pipeline": pipeline,
+                "resources": {"cpu": "1", "memory": "1Gi"},
+            })
+            .to_string()
+        };
+        // (id, owner, pipeline, name, submitted at)
+        for (id, user, pipeline, name, at) in [
+            ("j-prep", "u-grace", Some("exp"), "prep", 1_000),
+            ("j-train", "u-grace", Some("exp"), "train", 1_000),
+            ("j-train-2", "u-grace", Some("exp"), "train", 2_000),
+            ("j-train-3", "u-grace", Some("exp"), "train", 3_000),
+            // Submitted in the same millisecond: the later id is the newer.
+            ("j-eval-a", "u-grace", Some("exp"), "eval", 3_000),
+            ("j-eval-b", "u-grace", Some("exp"), "eval", 3_000),
+            ("j-loose", "u-grace", None, "train", 9_000),
+            ("j-other", "u-grace", Some("other"), "train", 9_000),
+            ("j-ada", "u-ada", Some("exp"), "train", 9_000),
+        ] {
+            sqlx::query(
+                "INSERT INTO jobs (id, user_id, name, pipeline, spec, state, priority, resources, \
+                 cu_rate, max_runtime, submitted_at) \
+                 VALUES (?, ?, ?, ?, ?, 'succeeded', 1, '{\"cpu\":\"1\",\"memory\":\"1Gi\"}', 1.0, 3600, ?)",
+            )
+            .bind(id)
+            .bind(user)
+            .bind(name)
+            .bind(pipeline)
+            .bind(spec(name, pipeline))
+            .bind(at)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        pool.close().await;
+
+        let s = Store::open(dir.path()).await.unwrap();
+        let ids = |jobs: Vec<JobRow>| jobs.into_iter().map(|j| j.id).collect::<Vec<_>>();
+        assert_eq!(
+            ids(s.current_pipeline_jobs("u-grace", "exp").await.unwrap()),
+            ["j-prep", "j-eval-b", "j-train-3"]
+        );
+        assert_eq!(s.pipeline_jobs("u-grace", "exp").await.unwrap().len(), 6);
+        assert_eq!(
+            ids(s.current_pipeline_jobs("u-grace", "other").await.unwrap()),
+            ["j-other"]
+        );
+        assert_eq!(
+            ids(s.current_pipeline_jobs("u-ada", "exp").await.unwrap()),
+            ["j-ada"]
+        );
+        assert!(s.job_by_id("j-loose").await.unwrap().is_some());
+    }
+
+    #[tokio::test]
     async fn pragmas_are_set() {
         let s = testing::store().await;
         let mut tx = s.begin().await.unwrap();

@@ -62,13 +62,16 @@ quark pipeline wait nightly --timeout 6h
 
 ## Run it again, change it, stop it
 
-- A finished pipeline can be applied again as it is: new jobs, same name.
+- A finished pipeline can be applied again as it is: new jobs, same name. The pipeline is then
+  the new jobs, so one that failed, was fixed and applied again succeeds when they do. The jobs
+  of the earlier run stay as jobs with their logs: `quark job list --pipeline nightly`.
+- One stage again: `quark job retry JOB`. The new job takes that stage's place in the pipeline.
 - While it is still running, applying the same name again is refused. `--replace` cancels what
   is unfinished and applies the file again.
 - `quark pipeline cancel nightly --yes` cancels its unfinished jobs and stops its services;
   finished jobs keep their results.
-- `quark pipeline delete nightly --yes` removes everything it created. Volumes stay until you
-  delete them with `quark volume delete`.
+- `quark pipeline delete nightly --yes` removes everything it created, the jobs of earlier runs
+  included. Volumes stay until you delete them with `quark volume delete`.
 
 ## A sweep
 

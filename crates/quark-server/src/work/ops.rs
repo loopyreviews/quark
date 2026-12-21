@@ -69,12 +69,35 @@ pub async fn cancel_job(state: &AppState, actor: &Actor, job: &JobRow) -> Result
 }
 
 /// Submits a job again with the same spec, as a new job.
+///
+/// A stage of a pipeline waits for the stages before it, and those may have been run again since
+/// this job was submitted. The new job waits for the jobs that hold those stages now: retrying
+/// what failed and then what waited for it would otherwise fail the second on the first's old
+/// failure.
 pub async fn retry_job(
     state: &AppState,
     who: &Submitter<'_>,
     job: &JobRow,
 ) -> Result<Job, AppError> {
-    match submit::submit_job(state, who, job.spec.clone(), false).await? {
+    let mut spec = job.spec.clone();
+    if let Some(pipeline) = &spec.pipeline {
+        let current = state
+            .store
+            .current_pipeline_jobs(&job.user_id, pipeline)
+            .await?;
+        for after in spec.after.iter_mut() {
+            let Some(waited) = state.store.job_by_id(after).await? else {
+                continue;
+            };
+            if waited.user_id != job.user_id || waited.spec.pipeline.as_ref() != Some(pipeline) {
+                continue;
+            }
+            if let Some(now) = current.iter().find(|c| c.spec.name == waited.spec.name) {
+                *after = now.id.clone();
+            }
+        }
+    }
+    match submit::submit_job(state, who, spec, false).await? {
         Outcome::Created(j) => Ok(j),
         Outcome::DryRun(_) => Err(AppError::internal(anyhow::anyhow!(
             "a retry answered like a dry run"

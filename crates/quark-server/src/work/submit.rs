@@ -1047,6 +1047,13 @@ pub async fn patch_service(
     Ok(Outcome::Created(views::service_view(state, &row).await?))
 }
 
+/// When the `i`th job of a manifest counts as submitted: a millisecond after the one before it.
+/// Jobs of one apply are submitted together, and the queue and every list order equals by this
+/// time, so they keep the order the manifest gives them rather than that of their random ids.
+fn in_order(now: DateTime<Utc>, i: usize) -> DateTime<Utc> {
+    now + chrono::Duration::milliseconds(i as i64)
+}
+
 /// What `POST /apply` comes to.
 pub enum ApplyOutcome {
     Applied(Box<Applied>),
@@ -1115,6 +1122,29 @@ pub async fn apply(
         }
         _ => (Vec::new(), Vec::new()),
     };
+    // Without a replace, jobs that have not finished are not taken out of their pipeline's hands:
+    // a new apply's jobs would take their place while they still run.
+    if let (Some(name), false, false) = (&manifest.pipeline, replace, manifest.jobs.is_empty()) {
+        let unfinished: Vec<String> = state
+            .store
+            .current_pipeline_jobs(&who.owner.id, name)
+            .await?
+            .into_iter()
+            .filter(|j| !j.state.is_terminal())
+            .map(|j| format!("{} ({})", j.spec.name, j.id))
+            .collect();
+        if !unfinished.is_empty() {
+            return Err(ApiError::conflict(format!(
+                "Pipeline {name} has jobs that have not finished: {}.",
+                unfinished.join(", ")
+            ))
+            .hint(format!(
+                "Wait for them (quark pipeline wait {name}), or apply with --replace to cancel them first."
+            ))
+            .into());
+        }
+    }
+
     // By name, the ids of the services a replace removes.
     let replacing: BTreeMap<String, String> = old_services
         .iter()
@@ -1168,7 +1198,7 @@ pub async fn apply(
             attempt: 0,
             exit_code: None,
             nodes: Vec::new(),
-            submitted_at: now,
+            submitted_at: in_order(now, i),
             admitted_at: None,
             started_at: None,
             finished_at: None,
@@ -1330,8 +1360,15 @@ pub async fn apply(
             part.remove(state, who.owner, name, &mut tx).await?;
         }
     }
-    for d in &drafts {
-        insert_job(&mut tx, who.owner, d, now).await?;
+    // A manifest with jobs says what the pipeline's jobs are from here on; what an earlier apply
+    // left is the pipeline's history. One without jobs adds to the pipeline and leaves them be.
+    if let Some(name) = &manifest.pipeline
+        && !drafts.is_empty()
+    {
+        tx.supersede_pipeline_jobs(&who.owner.id, name, now).await?;
+    }
+    for (i, d) in drafts.iter().enumerate() {
+        insert_job(&mut tx, who.owner, d, in_order(now, i)).await?;
     }
     for d in &service_drafts {
         insert_service(&mut tx, who.owner, d, now).await?;

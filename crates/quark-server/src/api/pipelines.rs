@@ -1,5 +1,10 @@
 //! Manifests and pipelines. A pipeline is everything with the same owner and pipeline name: a
 //! query over jobs, services and the manifest parts modules own, not a record of its own.
+//!
+//! Read, a pipeline is its newest work: one job per stage. A job that was submitted again under
+//! its name, or whose pipeline was applied again, is superseded and is not the pipeline's any
+//! more, so a pipeline that failed and was fixed does not stay failed. Cancelling and deleting
+//! still reach every job that carries the name.
 
 use axum::Json;
 use axum::Router;
@@ -66,7 +71,7 @@ pub async fn build(
     owner: &UserRow,
     name: &str,
 ) -> anyhow::Result<Option<Pipeline>> {
-    let job_rows = state.store.pipeline_jobs(&owner.id, name).await?;
+    let job_rows = state.store.current_pipeline_jobs(&owner.id, name).await?;
     let service_rows: Vec<_> = state
         .store
         .pipeline_services(&owner.id, name)

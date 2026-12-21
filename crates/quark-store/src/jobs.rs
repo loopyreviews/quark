@@ -181,6 +181,42 @@ async fn insert(c: &mut SqliteConnection, j: &NewJob) -> Result<()> {
             .execute(&mut *c)
             .await?;
     }
+    // In a pipeline a name is a stage, and this job is now that stage: the ones before it are
+    // its history.
+    if let Some(pipeline) = &j.spec.pipeline {
+        sqlx::query(
+            "UPDATE jobs SET superseded_at = ? WHERE user_id = ? AND pipeline = ? AND name = ? \
+             AND id != ? AND superseded_at IS NULL",
+        )
+        .bind(ms(j.submitted_at))
+        .bind(&j.user_id)
+        .bind(pipeline)
+        .bind(&j.spec.name)
+        .bind(&j.id)
+        .execute(&mut *c)
+        .await?;
+    }
+    Ok(())
+}
+
+/// Marks everything a pipeline holds as superseded: what a new apply of its name does before it
+/// adds its own jobs, so a stage the new manifest no longer has does not linger as the
+/// pipeline's.
+async fn supersede_pipeline(
+    c: &mut SqliteConnection,
+    user_id: &str,
+    pipeline: &str,
+    now: DateTime<Utc>,
+) -> Result<()> {
+    sqlx::query(
+        "UPDATE jobs SET superseded_at = ? WHERE user_id = ? AND pipeline = ? \
+         AND superseded_at IS NULL",
+    )
+    .bind(ms(now))
+    .bind(user_id)
+    .bind(pipeline)
+    .execute(c)
+    .await?;
     Ok(())
 }
 
@@ -310,6 +346,24 @@ async fn of_pipeline(
 ) -> Result<Vec<JobRow>> {
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
         "SELECT {JOB_COLUMNS} {FROM} WHERE j.user_id = ? AND j.pipeline = ? ORDER BY j.submitted_at, j.id"
+    )))
+    .bind(user_id)
+    .bind(pipeline)
+    .fetch_all(c)
+    .await?;
+    rows.iter().map(job_from_row).collect()
+}
+
+/// The jobs a pipeline is now: one per stage, without the ones a newer job or a newer apply
+/// took the place of.
+async fn current_of_pipeline(
+    c: &mut SqliteConnection,
+    user_id: &str,
+    pipeline: &str,
+) -> Result<Vec<JobRow>> {
+    let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+        "SELECT {JOB_COLUMNS} {FROM} WHERE j.user_id = ? AND j.pipeline = ? \
+         AND j.superseded_at IS NULL ORDER BY j.submitted_at, j.id"
     )))
     .bind(user_id)
     .bind(pipeline)
@@ -735,6 +789,7 @@ reads! {
     fn job_states(ids: &[String]) -> Vec<(String, JobState)> = states;
     fn list_jobs(filter: &JobFilter) -> Vec<JobRow> = list;
     fn pipeline_jobs(user_id: &str, pipeline: &str) -> Vec<JobRow> = of_pipeline;
+    fn current_pipeline_jobs(user_id: &str, pipeline: &str) -> Vec<JobRow> = current_of_pipeline;
     fn unfinished_jobs_of(user_id: &str) -> Vec<JobRow> = unfinished_of;
     fn queued_dependents(id: &str) -> Vec<String> = dependents;
     fn job_counts() -> Vec<(String, u32, u32)> = counts;
@@ -743,6 +798,7 @@ reads! {
 
 writes! {
     fn insert_job(job: &NewJob) -> () = insert;
+    fn supersede_pipeline_jobs(user_id: &str, pipeline: &str, now: DateTime<Utc>) -> () = supersede_pipeline;
     fn admit_job(id: &str, placement: &[String], cu_rate: f64, pods: &[NewPod], now: DateTime<Utc>) -> bool = admit;
     fn mark_job_running(id: &str, attempt: u32, started_at: DateTime<Utc>, deadline_at: DateTime<Utc>) -> bool = mark_running;
     fn finish_job(id: &str, from: &[JobState], attempt: Option<u32>, end: &Ending, now: DateTime<Utc>) -> bool = finish;

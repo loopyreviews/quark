@@ -290,6 +290,74 @@ async fn holds_priorities_and_dependencies_change_only_queued_jobs() {
     );
 }
 
+/// A job of `pipeline` called `name`.
+fn stage(id: &str, user_id: &str, pipeline: Option<&str>, name: &str, secs: i64) -> NewJob {
+    let mut job = new_job(id, user_id, 0, secs);
+    job.spec.name = name.into();
+    job.spec.pipeline = pipeline.map(Into::into);
+    job
+}
+
+async fn ids(jobs: Vec<JobRow>) -> Vec<String> {
+    jobs.into_iter().map(|j| j.id).collect()
+}
+
+#[tokio::test]
+async fn a_pipeline_is_the_newest_job_of_each_stage() {
+    let s = store().await;
+    let grace = user(&s, "grace", Role::Member).await;
+    let ada = user(&s, "ada", Role::Member).await;
+    for job in [
+        stage("j-prep", &grace.id, Some("exp"), "prep", 0),
+        stage("j-train", &grace.id, Some("exp"), "train", 0),
+        // Others that only look alike: no pipeline, another pipeline, another person.
+        stage("j-loose", &grace.id, None, "train", 1),
+        stage("j-other", &grace.id, Some("other"), "train", 1),
+        stage("j-ada", &ada.id, Some("exp"), "train", 1),
+    ] {
+        s.insert_job(&job).await.unwrap();
+    }
+    let current = |name: &'static str| {
+        let (s, id) = (s.clone(), grace.id.clone());
+        async move { ids(s.current_pipeline_jobs(&id, name).await.unwrap()).await }
+    };
+    assert_eq!(current("exp").await, ["j-prep", "j-train"]);
+
+    // The stage is run again under its name: the newer job is the stage.
+    s.insert_job(&stage("j-train-2", &grace.id, Some("exp"), "train", 5))
+        .await
+        .unwrap();
+    assert_eq!(current("exp").await, ["j-prep", "j-train-2"]);
+    assert_eq!(current("other").await, ["j-other"]);
+    assert_eq!(
+        ids(s.current_pipeline_jobs(&ada.id, "exp").await.unwrap()).await,
+        ["j-ada"]
+    );
+    // The one it replaced is still the pipeline's to cancel and delete, and is still a job.
+    assert_eq!(
+        ids(s.pipeline_jobs(&grace.id, "exp").await.unwrap()).await,
+        ["j-prep", "j-train", "j-train-2"]
+    );
+    assert!(s.job_by_id("j-train").await.unwrap().is_some());
+
+    // A new apply of the name: nothing from before is the pipeline's, also a stage the new
+    // manifest does not have.
+    let mut tx = s.begin().await.unwrap();
+    tx.supersede_pipeline_jobs(&grace.id, "exp", at(9))
+        .await
+        .unwrap();
+    tx.insert_job(&stage("j-prep-3", &grace.id, Some("exp"), "prep", 9))
+        .await
+        .unwrap();
+    tx.insert_job(&stage("j-score-3", &grace.id, Some("exp"), "score", 9))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(current("exp").await, ["j-prep-3", "j-score-3"]);
+    assert_eq!(current("other").await, ["j-other"]);
+    assert_eq!(s.pipeline_jobs(&grace.id, "exp").await.unwrap().len(), 5);
+}
+
 #[tokio::test]
 async fn the_queue_is_one_indexed_query() {
     let s = store().await;

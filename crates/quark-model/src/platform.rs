@@ -621,13 +621,16 @@ pub struct Applied {
     pub plan: Plan,
 }
 
-/// A pipeline: everything one manifest created, with one state for the lot.
+/// A pipeline: everything one manifest created, with one state for the lot. It is its newest
+/// work: a job whose name was submitted again, or whose pipeline was applied again with jobs, is
+/// no longer the pipeline's, though it stays a job.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Pipeline {
     pub name: String,
     pub owner: String,
     /// `running` while any job is unfinished, then `succeeded`, `failed` or `cancelled`.
     pub state: String,
+    /// One job per stage, in the order the manifest lists them.
     pub jobs: Vec<Job>,
     pub services: Vec<Service>,
     pub dashboards: Vec<Dashboard>,

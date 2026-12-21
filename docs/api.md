@@ -217,14 +217,23 @@ one of the owner's secrets) or `open`. `open` needs the `public_services` permis
 
 | Route | Auth | Body | Returns |
 |---|---|---|---|
-| `POST /apply` | write | `Manifest` | 201 `Applied`. With `?dry_run=true`: 200 `Plan`. All or nothing. `?replace=true` first cancels and removes what an earlier apply of the same pipeline name left unfinished. |
+| `POST /apply` | write | `Manifest` | 201 `Applied`. With `?dry_run=true`: 200 `Plan`. All or nothing. A manifest with jobs is refused (409 `conflict`) while jobs of the same pipeline name are unfinished; `?replace=true` first cancels and removes what an earlier apply of the name left unfinished. |
 | `GET /pipelines` | read | | `Page<Pipeline>` |
-| `GET /pipelines/{name}` | read | | `Pipeline` |
+| `GET /pipelines/{name}` | read | | `Pipeline`: its newest work, one job per stage |
 | `POST /pipelines/{name}/cancel` | write | | `Pipeline`: cancels its unfinished jobs and stops its services |
-| `DELETE /pipelines/{name}` | write | | 204: removes everything it created |
+| `DELETE /pipelines/{name}` | write | | 204: removes everything it created, the jobs of earlier runs included |
 
 In a manifest, `after`, a dashboard's `target` and a control's `jobs` and `services` may name
-things in the same manifest by `name`; the server swaps in the ids it assigns.
+things in the same manifest by `name`; the server swaps in the ids it assigns. Its jobs are
+submitted in the order the manifest lists them.
+
+A pipeline is its newest work. A job stops being the pipeline's when a newer one takes its
+place: the same name is submitted again (`POST /jobs/{job}/retry`, or a control page's start),
+or a manifest with jobs is applied to the pipeline's name again. So a pipeline that failed, was
+fixed and applied again is `succeeded` once the new jobs are, and a stage the new manifest no
+longer has is gone from it. The jobs that were replaced keep their records, logs and usage:
+`GET /jobs?pipeline=NAME` lists them all. A manifest without jobs adds its services, dashboards
+and controls to the pipeline and leaves its jobs as they are.
 
 In a `Plan`, `max_cost` is the most the jobs can cost together, one attempt each. Services are
 not in it: `service_rate` is what they hold per hour, and each service's own estimate carries

@@ -928,7 +928,19 @@ function plan(world: World, st: Store, m: Manifest, owner: User): Plan {
 }
 
 function pipelineOf(world: World, st: Store, owner: string, name: string): Pipeline | null {
-  const jobs = world.jobs.filter((j) => j.owner === owner && j.spec.pipeline === name);
+  // As the server reads it: a pipeline is its newest work, one job per stage. A job whose name
+  // was submitted again is not the pipeline's any more.
+  const newest = new Map<string, Job>();
+  for (const j of world.jobs) {
+    if (j.owner !== owner || j.spec.pipeline !== name) {
+      continue;
+    }
+    const seen = newest.get(j.spec.name);
+    if (!seen || Date.parse(j.submitted_at) >= Date.parse(seen.submitted_at)) {
+      newest.set(j.spec.name, j);
+    }
+  }
+  const jobs = [...newest.values()];
   const services = world.services.filter((s) => s.owner === owner && s.spec.pipeline === name);
   const meta = st.pipelines.get(`${owner}/${name}`);
   if (!meta && !jobs.length && !services.length) {
