@@ -186,10 +186,14 @@ impl Registry {
     pub fn ping(&self) -> Result<()> {
         let r = self.send("answer", || Ok(self.req(Method::GET, self.url("/v2/")?)))?;
         if r.status().as_u16() == 404 {
-            return Err(CliError::unavailable(format!(
+            // Not a passing failure: asking again gets the same answer.
+            return Err(CliError::not_found(format!(
                 "{} does not serve a registry at /v2/.",
                 self.base
-            )));
+            ))
+            .hint(
+                "This server runs without a registry, or images go elsewhere: quark version --json shows .server.registry. Ask an admin.",
+            ));
         }
         Ok(())
     }

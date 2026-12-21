@@ -31,6 +31,15 @@ quark service create --image ada/demo:1 --port 8080 --ttl 1h --public
   retries that cannot double-submit. `quark skills install` teaches Claude Code, Codex and other
   agents to use it.
 
+## Using Quark
+
+The [user guide](docs/guide/README.md) is for people who run work on Quark: getting started,
+jobs and the queue, compute units, pipelines, services, metrics and dashboards, images and
+administration. [examples/](examples/) has a training pipeline, a service and a sweep to copy.
+
+Coding agents get the same from the command itself: `quark skills install` adds Quark's skills
+to Claude Code, Codex and Muse, and `quark explain` lists the topics it can explain.
+
 ## Layout
 
 See [AGENTS.md](AGENTS.md) for the map of the repository and the working agreements,

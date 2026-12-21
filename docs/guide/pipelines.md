@@ -1,0 +1,85 @@
+# Pipelines
+
+A pipeline is several things that belong together, created from one file with `quark apply`:
+jobs that wait for each other, the services that go with them, a dashboard and a control page.
+All of it is created, or none of it.
+
+## A manifest
+
+```yaml
+pipeline: nightly
+jobs:
+  - name: prepare
+    image: ada/etl:4
+    resources: {cpu: "2", memory: 4Gi}
+    max_runtime: 30m
+    volumes: [{name: nightly, path: /data, size: 20Gi}]
+  - name: train
+    image: ada/train:7
+    after: [prepare]
+    priority: high
+    resources: {cpu: "8", memory: 16Gi}
+    max_runtime: 4h
+    retries: 2
+    volumes: [{name: nightly, path: /data}]
+  - name: report
+    image: ada/report:2
+    after: [train]
+    resources: {cpu: "1", memory: 1Gi}
+    max_runtime: 15m
+    volumes: [{name: nightly, path: /data, read_only: true}]
+dashboards:
+  - name: nightly
+    target: {job: train, pipeline: nightly}
+    charts:
+      - {title: Loss, query: 'train_loss{quark_id="$job"}'}
+      - {title: CPU, query: 'rate(pod_cpu_usage_seconds_total{quark_pipeline="$pipeline"}[5m])', legend: '{{quark_name}}'}
+```
+
+Inside a manifest, jobs name each other in `after`, and dashboards and controls name the
+manifest's jobs and services, by `name`. Stages share data through a volume; everything that
+mounts a volume runs on the node where it was created. Every field is the same as in a job or
+service spec: `quark explain manifest`.
+
+## Check the plan, then apply
+
+```sh
+quark apply -f nightly.yaml --dry-run
+```
+
+The plan lists each job's and service's estimate, the most the jobs can cost together
+(`max_cost`), what the services cost per hour (`service_rate`), and anything that would be
+refused, with the field it is about. Nothing is created. For the file above, with the default
+weights: prepare 2 CU/h for at most 30 minutes (1 CU), train 8 CU/h for at most 4 hours (32 CU),
+report 1 CU/h for 15 minutes (0.25 CU): at most 33.25 CU, usually far less, since a job pays
+only for the time it runs.
+
+```sh
+quark apply -f nightly.yaml
+quark pipeline get nightly           # every job with its state and reason, and the cost so far
+quark pipeline wait nightly --timeout 6h
+```
+
+## Run it again, change it, stop it
+
+- A finished pipeline can be applied again as it is: new jobs, same name.
+- While it is still running, applying the same name again is refused. `--replace` cancels what
+  is unfinished and applies the file again.
+- `quark pipeline cancel nightly --yes` cancels its unfinished jobs and stops its services;
+  finished jobs keep their results.
+- `quark pipeline delete nightly --yes` removes everything it created. Volumes stay until you
+  delete them with `quark volume delete`.
+
+## A sweep
+
+Several trainings behind one preparation step are a sweep: give each its own settings in `env`
+and its own output path on the volume, the runs that matter most a higher priority and the rest
+`low`, and `quark queue` shows the order they will run in. The
+[sweep example](../../examples/sweep/README.md) does exactly that, and the
+[training pipeline example](../../examples/training-pipeline/README.md) adds a dashboard, a
+status page and a password-protected control page.
+
+## Read next
+
+- `quark apply --help`, `quark pipeline --help`
+- `quark explain manifest`, `quark explain job-spec`, `quark explain service-spec`

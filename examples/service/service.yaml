@@ -1,0 +1,14 @@
+# A temporary service: removed by Quark one hour after it starts unless extended. Private: only
+# signed-in Quark users (you, admins and anyone in access.users) can open its URL.
+#
+#   quark service create -f service.yaml --dry-run     # rate and the most it can cost
+#   quark service create -f service.yaml --wait
+#
+# Rate: the larger of 0.5 cores x 1 and 0.5 GiB x 0.5, so 0.5 CU/h; one hour costs at most 0.5 CU.
+name: hello
+image: ada/hello:1
+port: 8080
+resources: {cpu: 500m, memory: 512Mi}
+ttl: 1h
+health: {path: /healthz}
+metrics: {port: 8080, path: /metrics}

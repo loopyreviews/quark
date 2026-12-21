@@ -232,6 +232,37 @@ fn quarks_registry_gets_basic_auth_and_existing_blobs_are_skipped() {
 }
 
 #[test]
+fn a_server_without_a_registry_is_not_worth_retrying() {
+    let fake = Fake::start();
+    fake.ok("GET", "/nodes", json!([]));
+    fake.ok(
+        "GET",
+        "/auth/me",
+        support::me("ada", &["read", "write", "registry"]),
+    );
+    fake.ok("GET", "/images", support::page(vec![], None));
+    fake.on("GET", "/v2/", vec![Reply::empty(404)]);
+    let q = Quark::new(&fake);
+    let dir = q.path("img");
+    let l = Layout::new(&dir);
+    let desc = l.image("amd64", &[layer(&[("a", b"a")])]);
+    l.finish(desc);
+
+    let r = q.run(&[
+        "image",
+        "push",
+        "ada/hello:1",
+        "--from",
+        dir.to_str().unwrap(),
+    ]);
+    assert_eq!(r.code, exit::NOT_FOUND, "{}", r.stderr);
+    let e = r.error();
+    assert_eq!(e["code"], "not_found");
+    assert_eq!(e["retryable"], false);
+    assert!(e["hint"].as_str().unwrap().contains("quark version --json"));
+}
+
+#[test]
 fn bad_sources_and_references_are_usage_errors() {
     let q = Quark::bare();
     let junk = support::write(
