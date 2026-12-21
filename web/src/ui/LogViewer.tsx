@@ -30,22 +30,31 @@ interface Parsed {
 const TIME = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d))\s/;
 const WORKER = /^(\[w\d+\])\s/;
 
-/** Splits the server's prefixes off a line. Exported for tests. */
+/**
+ * Splits the server's prefixes off a line. The server writes the worker first and the time after
+ * it (`[w1] 2026-12-20T09:00:00Z text`); the time is shown first either way, so a column of
+ * lines reads the same with one worker or several. Exported for tests.
+ */
 export function splitPrefix(raw: string): { prefix: string; rest: string } {
   let rest = raw;
-  const parts: string[] = [];
-  const t = TIME.exec(rest);
-  if (t) {
+  let time = "";
+  let worker = "";
+  for (let i = 0; i < 2; i++) {
+    const w = worker ? null : WORKER.exec(rest);
+    if (w) {
+      worker = w[1];
+      rest = rest.slice(w[0].length);
+      continue;
+    }
+    const t = time ? null : TIME.exec(rest);
+    if (!t) {
+      break;
+    }
     const d = new Date(t[1]);
-    parts.push(Number.isNaN(d.getTime()) ? t[1] : d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }));
+    time = Number.isNaN(d.getTime()) ? t[1] : d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
     rest = rest.slice(t[0].length);
   }
-  const w = WORKER.exec(rest);
-  if (w) {
-    parts.push(w[1]);
-    rest = rest.slice(w[0].length);
-  }
-  return { prefix: parts.join(" "), rest };
+  return { prefix: [time, worker].filter(Boolean).join(" "), rest };
 }
 
 /**
