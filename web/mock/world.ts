@@ -450,9 +450,9 @@ export class World {
       version: "0.1.0-dev",
       setup_required: this.users.length === 0,
       base_url: "http://localhost:5180",
-      registry: { push_host: "registry.example.com", pull_host: "registry.example.com", insecure: false },
+      registry: { architectures: ["amd64", "arm64"], push_host: "registry.example.com", pull_host: "registry.example.com", insecure: false },
       gateway: { private_url: "https://apps.example.com", public_domains: ["example.com"] },
-      features: { metrics: true, grafana: true, public_services: true, native_runtime: false },
+      features: { registry: true, metrics: true, grafana: true, public_services: true, native_runtime: false },
     };
   }
 
