@@ -470,6 +470,76 @@ pub async fn teardown(
     Ok(report)
 }
 
+/// Takes back what Quark published through a tunnel it adopted rather than made: its DNS
+/// records in the zone and its ingress rules, leaving the tunnel and anything else on it. The
+/// ingress keeps only the rules Quark did not write (any whose service is not `target`) and the
+/// catch-all. Stop the tunnel's connector first. Safe to run again after a partial failure.
+pub async fn release(
+    client: &Client,
+    account_id: &str,
+    zone: &str,
+    tunnel_id: &str,
+    target: &str,
+) -> Result<ReconcileReport> {
+    let mut report = ReconcileReport::default();
+    let zone = client.find_zone(account_id, &normalize(zone)).await?;
+    let comment = record_comment(tunnel_id);
+    for r in client.dns_records_with_comment(&zone.id, &comment).await? {
+        let name = normalize(&r.name);
+        match client.delete_dns_record(&zone.id, &r.id).await {
+            Ok(()) => report.changes.push(Change::DeletedRecord { name }),
+            Err(e) => {
+                let stop = e.stops_everything();
+                report.failures.push(Failure {
+                    hostname: Some(name),
+                    error: FailureKind::Api(e),
+                });
+                if stop {
+                    return Ok(report);
+                }
+            }
+        }
+    }
+    let current = client
+        .tunnel_configuration(account_id, tunnel_id)
+        .await?
+        .config
+        .unwrap_or_default();
+    let mut ingress: Vec<IngressRule> = current
+        .ingress
+        .iter()
+        .filter(|r| r.hostname.is_some() && r.service != target)
+        .cloned()
+        .collect();
+    ingress.push(
+        current
+            .ingress
+            .iter()
+            .find(|r| r.hostname.is_none())
+            .cloned()
+            .unwrap_or_else(IngressRule::not_found),
+    );
+    if ingress != current.ingress {
+        let before: BTreeSet<String> = current.ingress.iter().map(rule_name).collect();
+        let after: BTreeSet<String> = ingress.iter().map(rule_name).collect();
+        client
+            .put_tunnel_configuration(
+                account_id,
+                tunnel_id,
+                &TunnelConfig {
+                    ingress,
+                    other: current.other.clone(),
+                },
+            )
+            .await?;
+        report.changes.push(Change::UpdatedIngress {
+            added: after.difference(&before).cloned().collect(),
+            removed: before.difference(&after).cloned().collect(),
+        });
+    }
+    Ok(report)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
