@@ -292,6 +292,100 @@ async fn contract(c: &dyn Cluster, h: Harness<'_>) {
     }
 }
 
+/// A tunnel connector: placed by Kubernetes, listed only by `connectors`, running as user 65532
+/// on a read-only root filesystem with the token from a secret. busybox stands in for
+/// cloudflared, so nothing is pulled; with `live` the pod really runs and its log is read.
+async fn connector_contract(c: &dyn Cluster, live: bool) {
+    let ns = format!("quark-{}", new_id(IdKind::Operation));
+    let ns = ns.as_str();
+    c.ensure_namespace(ns, &Labels::new()).await.unwrap();
+    c.apply_secret(
+        ns,
+        "quark-tunnel-test",
+        &BTreeMap::from([("token".into(), b"eyJhIjoi-test".to_vec())]),
+    )
+    .await
+    .unwrap();
+    let id = new_id(IdKind::Integration);
+    let script = "echo uid=$(id -u) token=${#TUNNEL_TOKEN}; \
+        if touch /probe 2>/dev/null; then echo root=writable; else echo root=read-only; fi; \
+        exec sleep 3600";
+    let plan = PodPlan {
+        namespace: ns.into(),
+        image: "busybox:1.36".into(),
+        command: vec!["sh".into(), "-c".into(), script.into()],
+        secrets: vec![SecretEnv {
+            env: "TUNNEL_TOKEN".into(),
+            secret: "quark-tunnel-test".into(),
+            key: "token".into(),
+        }],
+        resources: Resources::new(100, 128, 0),
+        readiness: Some(ReadinessProbe {
+            path: "/ready".into(),
+            port: 2000,
+        }),
+        ports: vec![2000],
+        role: PodRole::Connector,
+        ..PodPlan::new(&id, 1, 0, RestartPolicy::Always)
+    };
+    let made = c.create_pod(&plan).await.unwrap();
+    assert_eq!(made.labels[labels::KIND], CONNECTOR_KIND);
+    let found = |pods: Vec<PodObservation>| pods.into_iter().any(|p| p.name == plan.name);
+    assert!(found(c.connectors().await.unwrap()));
+    assert!(
+        !found(c.list_pods(None).await.unwrap()),
+        "workload listings leave connectors out"
+    );
+    if live {
+        // Running, but never ready: nothing answers /ready on port 2000.
+        let log = timeout(Duration::from_secs(120), async {
+            loop {
+                let pod = c.get_pod(ns, &plan.name).await.unwrap();
+                if matches!(pod.state, ContainerState::Running { .. }) {
+                    let mut logs = c.logs(ns, &plan.name, LogOptions::default()).await.unwrap();
+                    let mut data = vec![];
+                    while let Some(chunk) = logs.next().await {
+                        data.extend_from_slice(&chunk.unwrap());
+                    }
+                    let text = String::from_utf8(data).unwrap();
+                    if text.contains("root=") {
+                        return text;
+                    }
+                }
+                sleep(Duration::from_secs(1)).await;
+            }
+        })
+        .await
+        .expect("the connector ran");
+        assert!(log.contains("uid=65532 token=13"), "{log}");
+        assert!(log.contains("root=read-only"), "{log}");
+        assert!(!c.get_pod(ns, &plan.name).await.unwrap().ready);
+    }
+    c.delete_pod(ns, &plan.name, 0, true).await.unwrap();
+    c.delete_secret(ns, "quark-tunnel-test").await.unwrap();
+    c.delete_namespace(ns).await.unwrap();
+}
+
+#[tokio::test]
+async fn fake_connector_contract() {
+    connector_contract(&FakeCluster::simulated(), false).await;
+}
+
+#[tokio::test]
+async fn kube_connector_contract() {
+    let (Ok(file), Ok(context)) = (
+        std::env::var("QUARK_TEST_KUBECONFIG"),
+        std::env::var("QUARK_TEST_KUBE_CONTEXT"),
+    ) else {
+        eprintln!("Skipping the live connector contract without both explicit test settings.");
+        return;
+    };
+    let c = KubeCluster::from_kubeconfig(&file, &context, Default::default())
+        .await
+        .unwrap();
+    connector_contract(&c, true).await;
+}
+
 #[tokio::test(start_paused = true)]
 async fn fake_contract() {
     let fake = FakeCluster::simulated();
