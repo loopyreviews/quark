@@ -526,7 +526,7 @@ fn finish_job(ctx: &Ctx, job: &Job, printed: bool) -> Result<i32> {
         Some(reason::OUT_OF_MEMORY) => "It used more memory than it asked for: submit it again with a larger --memory.".to_string(),
         Some(reason::IMAGE_PULL) => "The image could not be pulled: check its name, and quark image tags <repository> for what was pushed.".to_string(),
         Some(reason::DEADLINE) => "It ran past its max_runtime: submit it again with a larger --max-runtime.".to_string(),
-        Some(reason::DEPENDENCY_FAILED) => "A job in its after list did not succeed: look at that job first.".to_string(),
+        Some(reason::DEPENDENCY_FAILED) => "A job in its after list did not succeed: look at that job first. In a pipeline, retrying that job runs this one again after it.".to_string(),
         Some(reason::CANCELLED) => "It was cancelled.".to_string(),
         Some(reason::UNSCHEDULABLE) => "No node can run it as specified: quark capacity shows the largest worker that fits.".to_string(),
         _ => format!("Read its logs: quark job logs {}.", job.id),

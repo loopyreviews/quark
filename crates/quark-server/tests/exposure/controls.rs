@@ -698,6 +698,84 @@ async fn a_control_follows_a_job_that_is_run_again() {
     );
 }
 
+/// Stop and start from the page: the stage that waited for the stopped one failed with it, and
+/// Start brings both back, so the pipeline goes on as it would have.
+#[tokio::test]
+async fn starting_a_stopped_stage_from_the_page_brings_back_what_waited() {
+    let e = Edge::start().await;
+    let ada = e.setup().await;
+    e.secret(&ada, "panel-pass", "open sesame").await;
+    let job = |name: &str, after: Value| {
+        json!({"name": name, "image": "registry.example.com/x:1",
+               "resources": {"cpu": "1", "memory": "1Gi"}, "after": after})
+    };
+    let r = e
+        .api(Method::POST, "/api/v1/apply")
+        .session(&ada)
+        .json(json!({
+            "pipeline": "nightly",
+            "jobs": [job("train", json!([])), job("evaluate", json!(["train"]))],
+            "controls": [{
+                "name": "panel", "jobs": ["train", "evaluate"],
+                "expose": {"access": {"mode": "password", "secret": "panel-pass"}},
+            }],
+        }))
+        .send()
+        .await;
+    assert_eq!(r.status, 201, "{}", r.text());
+    let applied = r.json();
+    let train = applied["jobs"][0]["id"].as_str().unwrap().to_string();
+    let evaluate = applied["jobs"][1]["id"].as_str().unwrap().to_string();
+    let control = applied["controls"][0]["id"].as_str().unwrap().to_string();
+    e.settle().await;
+    e.run_pods("ada", &train).await;
+    e.settle().await;
+    assert_eq!(job_state(&e, &ada, &train).await, "running");
+    e.refresh().await;
+
+    let page = open_panel(&e).await;
+    let csrf = csrf_of(&page);
+    let r = press_panel(&e, &csrf, &train, "stop").await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    e.settle().await;
+    e.settle().await;
+    assert_eq!(job_state(&e, &ada, &train).await, "cancelled");
+    assert_eq!(job_state(&e, &ada, &evaluate).await, "failed");
+    let page = open_panel(&e).await;
+    assert!(page.contains("Job · Stopped"), "{page}");
+
+    let r = press_panel(&e, &csrf, &train, "start").await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let train2 = r.json()["target"].as_str().unwrap().to_string();
+    let now = control_jobs(&e, &ada, &control).await;
+    let evaluate2 = now[1].as_str().unwrap().to_string();
+    assert_eq!(now[0], train2, "{now}");
+    assert!(train2 != train && evaluate2 != evaluate, "{now}");
+    // Both rows are the new jobs, and the second waits for the first.
+    let page = open_panel(&e).await;
+    for id in [&train2, &evaluate2] {
+        assert!(page.contains(&format!("id=\"t-{id}\"")), "{page}");
+    }
+    for id in [&train, &evaluate] {
+        assert!(!page.contains(&format!("id=\"t-{id}\"")), "{page}");
+    }
+    let r = e
+        .api(Method::GET, &format!("/api/v1/jobs/{evaluate2}"))
+        .session(&ada)
+        .send()
+        .await;
+    assert_eq!(r.json()["spec"]["after"], json!([train2]), "{}", r.text());
+
+    finish_job(&e, "ada", &train2, 0).await;
+    finish_job(&e, "ada", &evaluate2, 0).await;
+    let r = e
+        .api(Method::GET, "/api/v1/pipelines/nightly")
+        .session(&ada)
+        .send()
+        .await;
+    assert_eq!(r.json()["state"], "succeeded", "{}", r.text());
+}
+
 #[tokio::test]
 async fn a_pipeline_of_only_a_control_is_listed_and_removed() {
     let e = Edge::start().await;

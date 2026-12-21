@@ -106,12 +106,13 @@ Volumes outlive the pipeline: a rerun finds the data and checkpoints, and
 
 A pipeline is its newest work, one job per stage. When a stage fails: read its log
 (`quark job logs STAGE`), fix the cause, then either apply the manifest again (every stage runs
-again) or run only that stage again with `quark job retry STAGE`; what waited on it has failed
-with `dependency_failed`, so retry those after it. Either way the new job takes the old one's
-place, and `quark pipeline get` and `wait` follow the new jobs, as do the pipeline's control
-pages and the dashboards its manifest made: a pipeline that failed once does not stay failed.
-The replaced jobs stay readable with `quark job list --pipeline moons` until
-`quark pipeline delete`.
+again) or run only that stage again with `quark job retry STAGE`. What waited on it had failed
+with `dependency_failed`, and is submitted again after it by that one retry: do not retry those
+yourself, or they run twice. The same goes for a stage stopped and started from a control page.
+Either way the new jobs take the old ones' places, and `quark pipeline get` and `wait` follow
+them, as do the pipeline's control pages and the dashboards its manifest made: a pipeline that
+failed once does not stay failed. The replaced jobs stay readable with
+`quark job list --pipeline moons` until `quark pipeline delete`.
 
 ## The end-to-end training pipeline
 

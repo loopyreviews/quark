@@ -123,7 +123,7 @@ quark job wait JOB --timeout 2h --json   # 0 succeeded, 1 failed, 9 still going
 | `out_of_memory` | over its memory | more `--memory` (check `suggestions` for free headroom) |
 | `image_pull` | the image is not there | `quark image tags OWNER/NAME`; push it (`quark-images`) |
 | `unschedulable` | no node can run it | smaller per-worker request |
-| `dependency_failed` | an `after` job did not succeed | fix that job, or `--after-policy finished` |
+| `dependency_failed` | an `after` job did not succeed | fix and retry that job (in a pipeline this one then runs again after it), or `--after-policy finished` |
 | `deadline` | ran past `max_runtime` | more `--max-runtime` within policy, or resume from a checkpoint |
 | `cluster_error` | the cluster refused or lost it | `quark job retry JOB`; tell an admin if it repeats |
 

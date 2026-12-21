@@ -264,8 +264,10 @@ mounted by several jobs pins them all to the node where it was created.
 A pipeline is its newest work, one job per stage. Applying its name again with jobs, or
 `quark job retry` on one of its jobs, puts the new job in the old one's place: a pipeline that
 failed, was fixed and applied again succeeds when the new jobs do. Control pages and the
-dashboards a manifest made follow the new job. The jobs that were replaced stay jobs, with
-their logs: `quark job list --pipeline NAME`. `quark pipeline delete` removes them too.
+dashboards a manifest made follow the new job. When the job that is run again had failed or
+was stopped, the stages that failed waiting for it are submitted again after it: one retry is
+enough. The jobs that were replaced stay jobs, with their logs:
+`quark job list --pipeline NAME`. `quark pipeline delete` removes them too.
 ";
 
 const COMPUTE_UNITS: &str = "\
@@ -326,7 +328,7 @@ States: queued -> starting -> running -> succeeded | failed | cancelled | timed_
   out_of_memory      A worker used more memory than it asked for. Ask for more --memory.
   image_pull         The image could not be pulled. Check the reference (quark image tags).
   dependency_failed  A job it waited on did not succeed (use --after-policy finished to run
-                     anyway).
+                     anyway). In a pipeline, retrying that job runs this one again after it.
   cancelled          Cancelled by a person or a token.
   deadline           It ran past max_runtime. Raise --max-runtime if your policy allows.
   cluster_error      The cluster refused or lost it. Retry; tell an admin if it repeats.

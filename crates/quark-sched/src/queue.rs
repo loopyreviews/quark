@@ -309,7 +309,7 @@ impl<'a> World<'a> {
                     .find(|id| state(id).is_terminal() && state(id) != JobState::Succeeded)
             {
                 plan.fail.push(Failure { id: job.id.clone(), reason: reason::DEPENDENCY_FAILED,
-                    message: format!("Dependency {dep} did not succeed. Retry its work before submitting this job again.") });
+                    message: format!("Dependency {dep} did not succeed. Run it again first: in a pipeline that runs this job again too.") });
                 self.states.insert(job.id.clone(), JobState::Failed);
                 continue;
             }

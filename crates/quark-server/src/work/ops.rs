@@ -1,7 +1,7 @@
 //! Actions on jobs and services, shared by the API and seam (d): one code path whoever asks.
 
 use chrono::{DateTime, Utc};
-use quark_model::{ApiError, AuditOutcome, Job, JobState, Service, job::reason};
+use quark_model::{AfterPolicy, ApiError, AuditOutcome, Job, JobState, Service, job::reason};
 use quark_store::{Cancel, Desired, JobRow, PodKind, ServiceRow, Tx, UserRow};
 
 use crate::audit::Actor;
@@ -74,11 +74,120 @@ pub async fn cancel_job(state: &AppState, actor: &Actor, job: &JobRow) -> Result
 /// this job was submitted. The new job waits for the jobs that hold those stages now: retrying
 /// what failed and then what waited for it would otherwise fail the second on the first's old
 /// failure.
+///
+/// A stage that did not succeed took down the stages that waited for it. Running it again runs
+/// those again after it, and what waited for them in turn: stopping a training job and starting
+/// it again leaves a pipeline that goes on to evaluate, as it would have.
 pub async fn retry_job(
     state: &AppState,
     who: &Submitter<'_>,
     job: &JobRow,
 ) -> Result<Job, AppError> {
+    let waited = waited_in_vain(state, job).await?;
+    let new = submit_again(state, who, job).await?;
+    for d in &waited {
+        // The stages before it as they are now: the job just made, or one made earlier in this
+        // loop. Another stage it waits for may still be down, and then so would this be.
+        let spec = spec_again(state, d).await?;
+        let mut down = None;
+        for after in &spec.after {
+            if let Some(dep) = state.store.job_by_id(after).await?
+                && did_not_succeed(&dep)
+            {
+                down = Some(dep);
+                break;
+            }
+        }
+        let outcome = match &down {
+            Some(dep) => Err(format!(
+                "it also waits for {} ({}), which did not succeed",
+                dep.spec.name, dep.id
+            )),
+            None => submit_spec(state, who, d, spec)
+                .await
+                .map_err(|e| e.api().message.clone()),
+        };
+        match outcome {
+            Ok(again) => {
+                state
+                    .store
+                    .add_event(
+                        &again.id,
+                        state.now(),
+                        "submitted",
+                        &format!(
+                            "Submitted again because {} ({}), which it waits for, was run again.",
+                            new.spec.name, new.id
+                        ),
+                    )
+                    .await?;
+            }
+            // The stage asked for runs again either way. What could not follow it says why
+            // where its owner will look: on the job that is still down.
+            Err(why) => {
+                tracing::warn!(job = %d.id, after = %new.id, "a stage was not run again with the one it waited for: {why}");
+                state
+                    .store
+                    .add_event(
+                        &d.id,
+                        state.now(),
+                        "waiting",
+                        &format!("Not run again with {} ({}): {why}.", new.spec.name, new.id),
+                    )
+                    .await?;
+            }
+        }
+    }
+    Ok(new)
+}
+
+/// Over without succeeding, or on its way there: a cancel that waits for the pods to stop.
+fn did_not_succeed(job: &JobRow) -> bool {
+    if job.state.is_terminal() {
+        job.state != JobState::Succeeded
+    } else {
+        job.cancel
+    }
+}
+
+/// The jobs of `job`'s pipeline that cannot succeed because it did not: the ones that hold a
+/// stage now and failed waiting for it, or still wait for it and will fail at the queue's next
+/// pass, and the ones that waited for those. In the order they wait for each other.
+async fn waited_in_vain(state: &AppState, job: &JobRow) -> Result<Vec<JobRow>, AppError> {
+    let Some(pipeline) = &job.spec.pipeline else {
+        return Ok(Vec::new());
+    };
+    if !did_not_succeed(job) {
+        return Ok(Vec::new());
+    }
+    let current = state
+        .store
+        .current_pipeline_jobs(&job.user_id, pipeline)
+        .await?;
+    let mut lost = vec![job.id.clone()];
+    let mut out: Vec<JobRow> = Vec::new();
+    loop {
+        let before = out.len();
+        for d in &current {
+            let waits = d.spec.after_policy == AfterPolicy::Succeeded
+                && d.spec.after.iter().any(|a| lost.contains(a));
+            // One on hold is its owner's to release: the queue leaves it be, and so does this.
+            let down = (d.state == JobState::Queued && !d.held)
+                || (d.state == JobState::Failed && d.reason == reason::DEPENDENCY_FAILED);
+            if waits && down && !lost.contains(&d.id) {
+                lost.push(d.id.clone());
+                out.push(d.clone());
+            }
+        }
+        if out.len() == before {
+            return Ok(out);
+        }
+    }
+}
+
+/// The spec to submit `job` again with: a stage waits for the jobs that hold the stages before
+/// it now.
+async fn spec_again(state: &AppState, job: &JobRow) -> Result<quark_model::JobSpec, AppError> {
     let mut spec = job.spec.clone();
     if let Some(pipeline) = &spec.pipeline {
         let current = state
@@ -97,6 +206,25 @@ pub async fn retry_job(
             }
         }
     }
+    Ok(spec)
+}
+
+async fn submit_again(
+    state: &AppState,
+    who: &Submitter<'_>,
+    job: &JobRow,
+) -> Result<Job, AppError> {
+    let spec = spec_again(state, job).await?;
+    submit_spec(state, who, job, spec).await
+}
+
+/// Submits `spec` as the job that runs `job` again.
+async fn submit_spec(
+    state: &AppState,
+    who: &Submitter<'_>,
+    job: &JobRow,
+    spec: quark_model::JobSpec,
+) -> Result<Job, AppError> {
     match submit::submit_job(state, who, spec, false).await? {
         Outcome::Created(j) => {
             // A control that looked after the old run looks after this one: the page whose Start
@@ -367,9 +495,13 @@ pub async fn act(
                 Action::Start if job.state.is_terminal() => retry_job(state, &who, &job).await?,
                 Action::Start => views::job_view(state, &job, true).await?,
                 Action::Restart => {
-                    if !job.state.is_terminal() {
-                        cancel_job(state, actor, &job).await?;
-                    }
+                    // As it is after the cancel: what waited for it is run again with it only
+                    // once it is known not to have succeeded.
+                    let job = if job.state.is_terminal() {
+                        job
+                    } else {
+                        cancel_job(state, actor, &job).await?
+                    };
                     retry_job(state, &who, &job).await?
                 }
             };

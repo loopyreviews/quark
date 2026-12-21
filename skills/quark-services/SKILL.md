@@ -72,7 +72,9 @@ is always behind `quark` or `password` access and costs nothing.
 A control follows its jobs: one that is run again (start on the page, `quark job retry`, its
 pipeline applied again) is a new job with a new id, and the page shows and stops that one.
 `quark control get demo --json` lists the ids it looks after now, so read them from there
-rather than keeping the id you made it with.
+rather than keeping the id you made it with. In a pipeline, stopping a stage fails the stages
+that wait for it, and starting it again brings them back after it: a page for the training
+stage alone is enough to stop and resume the whole run.
 
 ```sh
 quark control create --name demo --service demo --job train --action start --action stop \

@@ -91,8 +91,9 @@ dashboards:
       - {title: Compute units per hour held (all your work), query: quark_owner_cu_rate, kind: stat, width: 6}
 
 controls:
-  # Stop cancels the training job (it checkpoints first); start submits it again and it resumes;
-  # restart restarts the status page. Behind a password kept in a secret, never in this file.
+  # Stop cancels the training job (it checkpoints first), and the evaluation that waits for it
+  # fails with it; start submits it again, it resumes, and the evaluation runs after it.
+  # Restart restarts the status page. Behind a password kept in a secret, never in this file.
   - name: moons
     title: Moons training
     jobs: [train]

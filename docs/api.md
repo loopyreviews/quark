@@ -138,7 +138,7 @@ applied. The last admin cannot be demoted, disabled or deleted.
 | `GET /jobs/{job}` | read | | `Job` |
 | `PATCH /jobs/{job}` | write | `JobPatch` | `Job`. Only while queued. Raising priority is checked against the policy. |
 | `POST /jobs/{job}/cancel` | write | | `Job`. Idempotent: cancelling a finished job returns it unchanged. |
-| `POST /jobs/{job}/retry` | write | | 201 `Job`: a new job with the same spec |
+| `POST /jobs/{job}/retry` | write | | 201 `Job`: a new job with the same spec. In a pipeline it takes its stage, and what failed waiting for it is submitted again after it (below). |
 | `DELETE /jobs/{job}` | write | | 204. Finished jobs only; removes the record and its logs. |
 | `GET /jobs/{job}/logs` | read | | `text/plain`, streamed. `worker` (index, default all, each line prefixed `[w0] ` when the job has more than one), `attempt` (default latest), `tail` (lines), `since` (duration), `timestamps=true`, `follow=true` (stays open until the job ends; see below). |
 | `GET /jobs/{job}/events` | read | | `[WorkloadEvent]`, oldest first |
@@ -234,6 +234,14 @@ fixed and applied again is `succeeded` once the new jobs are, and a stage the ne
 longer has is gone from it. The jobs that were replaced keep their records, logs and usage:
 `GET /jobs?pipeline=NAME` lists them all. A manifest without jobs adds its services, dashboards
 and controls to the pipeline and leaves its jobs as they are.
+
+A stage that did not succeed takes down the stages that wait for it to: they fail with
+`dependency_failed`. When such a stage is run again (a retry, a control page's start), the
+pipeline's jobs that failed waiting for it, or still wait for it, are submitted again after it,
+and so on down, each waiting for the job that holds the stage before it now. Stopping a stage
+and starting it again leaves a pipeline that goes on as it would have. A job that also waits for
+another one that did not succeed is left as it is, with an event that says so; so is a job on
+hold, one that was cancelled, and everything after a stage that had succeeded.
 
 In a `Plan`, `max_cost` is the most the jobs can cost together, one attempt each. Services are
 not in it: `service_rate` is what they hold per hour, and each service's own estimate carries

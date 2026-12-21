@@ -313,59 +313,277 @@ async fn a_pipeline_is_its_newest_work() {
     }
 }
 
+/// A job of the pipeline as the API shows it.
+async fn job(s: &Server, who: &Session, id: &str) -> Value {
+    let r = s
+        .get(&format!("/api/v1/jobs/{id}"))
+        .session(who)
+        .send()
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    r.json()
+}
+
+async fn retry(s: &Server, who: &Session, id: &str) -> Value {
+    let r = s
+        .post(&format!("/api/v1/jobs/{id}/retry"))
+        .session(who)
+        .send()
+        .await;
+    assert_eq!(r.status, 201, "{}", r.text());
+    r.json()
+}
+
+/// The id of the job that holds the stage `name` now.
+fn holder(jobs: &[(String, String, String)], name: &str) -> String {
+    jobs.iter()
+        .find(|j| j.0 == name)
+        .unwrap_or_else(|| panic!("no stage {name} in {jobs:?}"))
+        .1
+        .clone()
+}
+
+fn chain(pipeline: &str) -> Value {
+    let job = |name: &str, after: Value| {
+        json!({"name": name, "image": "registry.example.com/team/work:1",
+               "resources": {"cpu": "1", "memory": "1Gi"}, "after": after})
+    };
+    let mut notify = job("notify", json!(["prep"]));
+    notify["after_policy"] = json!("finished");
+    json!({
+        "pipeline": pipeline,
+        "jobs": [
+            job("prep", json!([])),
+            job("train", json!(["prep"])),
+            job("score", json!(["train"])),
+            // Runs whether or not prep succeeded, and one that waits for nothing.
+            notify,
+            job("lint", json!([])),
+        ],
+    })
+}
+
 #[tokio::test]
-async fn a_stage_run_again_waits_for_the_stages_as_they_are_now() {
+async fn a_stage_run_again_takes_what_waited_for_it_along() {
     let s = Server::start().await;
     let ada = s.setup().await;
     let grace = s.user(&ada, "grace", "member").await;
     let first = s
         .post("/api/v1/apply")
         .session(&grace)
-        .json(stages("exp", "score"))
+        .json(chain("exp"))
         .send()
-        .await
-        .json();
-    let (prep, score) = (id_of(&first["jobs"][0]), id_of(&first["jobs"][1]));
-    // The first stage fails, and what waited for it fails with it at the queue's next pass.
+        .await;
+    assert_eq!(first.status, 201, "{}", first.text());
+    let (_, at_first) = read(&s, &grace, "exp").await;
+    let id = |name: &str| holder(&at_first, name);
+    let (prep, train, score) = (id("prep"), id("train"), id("score"));
+
+    // The first stage fails, and what waited for it to succeed fails with it at the queue's next
+    // pass, all the way down.
     finish(&s, &prep, 1).await;
     s.settle().await;
+    for down in [&train, &score] {
+        let j = job(&s, &grace, down).await;
+        assert_eq!(
+            (j["state"].as_str(), j["reason"].as_str()),
+            (Some("failed"), Some("dependency_failed")),
+            "{j}"
+        );
+    }
+
+    // Running the stage again runs them again after it, each waiting for the job that holds the
+    // stage before it now: nobody has to retry them one by one, in the right order.
+    s.advance(1);
+    let prep2 = id_of(&retry(&s, &grace, &prep).await);
     let (state, jobs) = read(&s, &grace, "exp").await;
-    assert_eq!(state, "failed");
-    assert_eq!(jobs[1].2, "failed", "{jobs:?}");
-    let r = s
-        .get(&format!("/api/v1/jobs/{score}"))
+    assert_eq!(state, "running", "{jobs:?}");
+    let (train2, score2) = (holder(&jobs, "train"), holder(&jobs, "score"));
+    assert_eq!(holder(&jobs, "prep"), prep2);
+    assert!(train2 != train && score2 != score, "{jobs:?}");
+    assert_eq!(
+        job(&s, &grace, &train2).await["spec"]["after"],
+        json!([prep2])
+    );
+    assert_eq!(
+        job(&s, &grace, &score2).await["spec"]["after"],
+        json!([train2])
+    );
+    // What did not wait for it to succeed, or did not wait at all, is the job it was.
+    assert_eq!(holder(&jobs, "notify"), id("notify"));
+    assert_eq!(holder(&jobs, "lint"), id("lint"));
+    // The job says why it is there.
+    let events = s
+        .get(&format!("/api/v1/jobs/{train2}/events"))
         .session(&grace)
         .send()
         .await;
-    assert_eq!(r.json()["reason"], "dependency_failed", "{}", r.text());
-
-    // Both are run again, in order. The second waits for the first's new job, not for the one
-    // that failed.
-    let retry = |id: String| {
-        let (s, grace) = (&s, &grace);
-        async move {
-            let r = s
-                .post(&format!("/api/v1/jobs/{id}/retry"))
-                .session(grace)
-                .send()
-                .await;
-            assert_eq!(r.status, 201, "{}", r.text());
-            r.json()
-        }
-    };
-    let prep2 = id_of(&retry(prep.clone()).await);
-    s.advance(1);
-    let score2 = retry(score.clone()).await;
-    assert_eq!(score2["spec"]["after"], json!([prep2]), "{score2}");
-    let score2 = id_of(&score2);
-    let (state, jobs) = read(&s, &grace, "exp").await;
-    assert_eq!(state, "running");
-    assert_eq!(
-        jobs.iter().map(|j| j.1.as_str()).collect::<Vec<_>>(),
-        [prep2.as_str(), score2.as_str()]
+    assert_eq!(events.status, 200, "{}", events.text());
+    assert!(
+        events.text().contains(&format!(
+            "Submitted again because prep ({prep2}), which it waits for, was run again."
+        )),
+        "{}",
+        events.text()
     );
-    finish(&s, &prep2, 0).await;
-    finish(&s, &score2, 0).await;
+
+    for id in [&prep2, &train2, &score2, &id("notify"), &id("lint")] {
+        finish(&s, id, 0).await;
+    }
+    let (state, jobs) = read(&s, &grace, "exp").await;
+    assert_eq!(state, "succeeded", "{jobs:?}");
+    // The ones that were replaced are the pipeline's history, and nothing ran twice.
+    let all = s
+        .get("/api/v1/jobs?pipeline=exp&limit=100")
+        .session(&grace)
+        .send()
+        .await
+        .json();
+    assert_eq!(all["items"].as_array().unwrap().len(), 8, "{all}");
+
+    // A stage that succeeded and is run again takes nothing along: what came after it did its
+    // work, and stays.
+    let prep3 = id_of(&retry(&s, &grace, &prep2).await);
+    let (_, jobs) = read(&s, &grace, "exp").await;
+    assert_eq!(holder(&jobs, "prep"), prep3);
+    assert_eq!(
+        (holder(&jobs, "train"), holder(&jobs, "score")),
+        (train2, score2)
+    );
+}
+
+/// Stop and start: a stage that is cancelled while others wait for it, and started again before
+/// or after the queue has failed them.
+#[tokio::test]
+async fn a_stage_stopped_and_started_again_brings_back_what_waited() {
+    let s = Server::start().await;
+    let ada = s.setup().await;
+    let grace = s.user(&ada, "grace", "member").await;
+    for (pipeline, queue_saw_it) in [("early", false), ("late", true)] {
+        let r = s
+            .post("/api/v1/apply")
+            .session(&grace)
+            .json(chain(pipeline))
+            .send()
+            .await;
+        assert_eq!(r.status, 201, "{}", r.text());
+        let (_, at_first) = read(&s, &grace, pipeline).await;
+        let id = |name: &str| holder(&at_first, name);
+        let (prep, train, score) = (id("prep"), id("train"), id("score"));
+        finish(&s, &prep, 0).await;
+        s.settle().await;
+        s.run_pods("grace", &train).await;
+        s.settle().await;
+        assert_eq!(job(&s, &grace, &train).await["state"], "running");
+
+        // Stopped while it runs: its pods are told to stop, and it is over once they have.
+        let r = s
+            .post(&format!("/api/v1/jobs/{train}/cancel"))
+            .session(&grace)
+            .send()
+            .await;
+        assert!(r.status < 300, "{}", r.text());
+        if queue_saw_it {
+            s.settle().await;
+            s.settle().await;
+            assert_eq!(job(&s, &grace, &train).await["state"], "cancelled");
+            assert_eq!(job(&s, &grace, &score).await["reason"], "dependency_failed");
+        } else {
+            // Started again at once: the stage after it still waits, and would fail at the
+            // queue's next pass.
+            assert_eq!(job(&s, &grace, &score).await["state"], "queued");
+        }
+
+        s.advance(1);
+        let train2 = id_of(&retry(&s, &grace, &train).await);
+        let (_, jobs) = read(&s, &grace, pipeline).await;
+        let score2 = holder(&jobs, "score");
+        assert_eq!(holder(&jobs, "train"), train2, "{pipeline}");
+        assert_ne!(score2, score, "{pipeline}: {jobs:?}");
+        assert_eq!(
+            job(&s, &grace, &score2).await["spec"]["after"],
+            json!([train2]),
+            "{pipeline}"
+        );
+        s.settle().await;
+        s.settle().await;
+        // The pipeline goes on as it would have.
+        for id in [&train2, &score2, &id("notify"), &id("lint")] {
+            finish(&s, id, 0).await;
+        }
+        let (state, jobs) = read(&s, &grace, pipeline).await;
+        assert_eq!(state, "succeeded", "{pipeline}: {jobs:?}");
+        // The job that waited in vain ended as the queue ends such jobs, and ran nothing.
+        let old = job(&s, &grace, &score).await;
+        assert_eq!(
+            (old["state"].as_str(), old["reason"].as_str()),
+            (Some("failed"), Some("dependency_failed")),
+            "{pipeline}: {old}"
+        );
+    }
+}
+
+/// A stage that waits for two others is run again only when neither is down, and says so.
+#[tokio::test]
+async fn a_stage_that_waits_for_two_runs_again_when_both_can() {
+    let s = Server::start().await;
+    let ada = s.setup().await;
+    let grace = s.user(&ada, "grace", "member").await;
+    let job_spec = |name: &str, after: Value| {
+        json!({"name": name, "image": "registry.example.com/team/work:1",
+               "resources": {"cpu": "1", "memory": "1Gi"}, "after": after})
+    };
+    let r = s
+        .post("/api/v1/apply")
+        .session(&grace)
+        .json(json!({"pipeline": "exp", "jobs": [
+            job_spec("left", json!([])),
+            job_spec("right", json!([])),
+            job_spec("join", json!(["left", "right"])),
+        ]}))
+        .send()
+        .await;
+    assert_eq!(r.status, 201, "{}", r.text());
+    let (_, at_first) = read(&s, &grace, "exp").await;
+    let id = |name: &str| holder(&at_first, name);
+    let (left, right, join) = (id("left"), id("right"), id("join"));
+    finish(&s, &left, 1).await;
+    finish(&s, &right, 1).await;
+    s.settle().await;
+    assert_eq!(job(&s, &grace, &join).await["reason"], "dependency_failed");
+
+    // One of the two again: the other is still down, so the stage after them would only fail
+    // again. It stays, and its events say what it is waiting for.
+    s.advance(1);
+    let left2 = id_of(&retry(&s, &grace, &left).await);
+    let (_, jobs) = read(&s, &grace, "exp").await;
+    assert_eq!(holder(&jobs, "join"), join, "{jobs:?}");
+    let events = s
+        .get(&format!("/api/v1/jobs/{join}/events"))
+        .session(&grace)
+        .send()
+        .await
+        .text();
+    assert!(
+        events.contains(&format!(
+            "Not run again with left ({left2}): it also waits for right ({right}), which did not succeed."
+        )),
+        "{events}"
+    );
+
+    // The other again: now it can run, after both as they are now.
+    s.advance(1);
+    let right2 = id_of(&retry(&s, &grace, &right).await);
+    let (_, jobs) = read(&s, &grace, "exp").await;
+    let join2 = holder(&jobs, "join");
+    assert_ne!(join2, join, "{jobs:?}");
+    assert_eq!(
+        job(&s, &grace, &join2).await["spec"]["after"],
+        json!([left2, right2])
+    );
+    for id in [&left2, &right2, &join2] {
+        finish(&s, id, 0).await;
+    }
     let (state, jobs) = read(&s, &grace, "exp").await;
     assert_eq!(state, "succeeded", "{jobs:?}");
 }

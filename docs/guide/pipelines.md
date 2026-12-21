@@ -66,7 +66,9 @@ quark pipeline wait nightly --timeout 6h
   the new jobs, so one that failed, was fixed and applied again succeeds when they do. The jobs
   of the earlier run stay as jobs with their logs: `quark job list --pipeline nightly`.
 - One stage again: `quark job retry JOB`. The new job takes that stage's place in the pipeline,
-  on its control pages and on the dashboards its manifest made.
+  on its control pages and on the dashboards its manifest made. If the stage had failed or was
+  stopped, the stages that failed waiting for it run again after it, so there is nothing to
+  retry one by one.
 - While it is still running, applying the same name again is refused. `--replace` cancels what
   is unfinished and applies the file again.
 - `quark pipeline cancel nightly --yes` cancels its unfinished jobs and stops its services;

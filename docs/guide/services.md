@@ -74,8 +74,10 @@ quark control url demo
 
 On a job, stop cancels it and start submits it again as a new job, which takes the old one's
 place on the page: the run a button started is the one the page shows and can stop. A job run
-again another way (`quark job retry`, its pipeline applied again) takes its place too. On a
-service, stop and start keep its spec and address, and restart replaces its replicas.
+again another way (`quark job retry`, its pipeline applied again) takes its place too. In a
+pipeline, the stages that waited for a stopped job fail with it, and start brings them back
+after it. On a service, stop and start keep its spec and address, and restart replaces its
+replicas.
 
 ## Change and stop
 
