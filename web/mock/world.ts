@@ -209,8 +209,9 @@ interface Account extends User {
 }
 
 /** `parts-off`: the default world on a server run without the registry, integrations and control pages.
- * `off` runs without metrics, Grafana and dashboards (see part2.ts). */
-export type Scenario = "default" | "setup" | "empty" | "down" | "slow" | "parts-off" | "off";
+ * `off` runs without metrics, Grafana and dashboards (see part2.ts). `timelines` adds pipelines
+ * that stretch a timeline: all queued, one running, twenty jobs, seconds beside hours, services only. */
+export type Scenario = "default" | "setup" | "empty" | "down" | "slow" | "parts-off" | "off" | "timelines";
 
 export class World {
   readonly t0 = Date.now();

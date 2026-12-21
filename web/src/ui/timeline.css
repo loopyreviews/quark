@@ -1,0 +1,458 @@
+/* The timeline: a column of names, and beside it a plot of clock time with one row each. Its
+   classes are tl-, because data.css already has a .timeline (the list of a workload's events).
+
+   Colour is status only, from the kit's tokens: green done, red failed, amber needs a look, grey
+   over without a result, and ink for what is still going. Nothing here is blue, and every fill is
+   solid, so a bar never shows a gridline through itself. */
+
+.tl {
+  padding: 5px;
+}
+
+.tl-grid {
+  /* The names take what they need, up to this. */
+  --tl-label: 200px;
+  --tl-ruler: 28px;
+  --tl-row: 32px;
+  position: relative;
+  display: grid;
+  grid-template-columns: fit-content(var(--tl-label)) minmax(0, 1fr);
+  grid-template-rows: auto auto auto;
+}
+
+/* The ruler and the rows share the grid's two columns, so every name and every track lines up. */
+.tl-ruler,
+.tl-rows,
+.tl-row {
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-column: 1 / -1;
+}
+.tl-ruler {
+  grid-row: 1;
+  height: var(--tl-ruler);
+}
+.tl-rows {
+  grid-row: 2;
+}
+.tl-ruler.is-foot {
+  grid-row: 3;
+}
+
+/* Behind the rows: the plot's left edge, the gridlines under the labelled ticks, and the present. */
+.tl-plot {
+  position: relative;
+  grid-column: 2;
+  grid-row: 1 / 4;
+  min-width: 0;
+  overflow: hidden;
+  box-shadow: inset 1px 0 var(--line);
+  pointer-events: none;
+}
+.tl-gridline,
+.tl-now {
+  position: absolute;
+  top: var(--tl-ruler);
+  bottom: 0;
+  width: 1px;
+}
+.tl-gridline {
+  background: var(--line);
+}
+.tl-now {
+  background: var(--ink);
+}
+.tl-grid:has(.tl-ruler.is-foot) .tl-gridline,
+.tl-grid:has(.tl-ruler.is-foot) .tl-now {
+  bottom: var(--tl-ruler);
+}
+
+/* ------------------------------------------------------------------ Ruler */
+
+.tl-scale {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+}
+.tl-tick {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--line-strong);
+}
+.tl-tick.is-minor {
+  top: auto;
+  height: 5px;
+}
+.tl-ruler.is-foot .tl-tick.is-minor {
+  top: 0;
+  bottom: auto;
+}
+/* Times are Geist with tabular figures, so a ticking label never shifts its neighbours. */
+.tl-tick-label {
+  position: absolute;
+  top: 6px;
+  color: var(--ink-soft);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 14px;
+  white-space: nowrap;
+}
+.tl-ruler.is-foot .tl-tick-label {
+  top: auto;
+  bottom: 6px;
+}
+.tl-tick-date,
+.tl-corner {
+  color: var(--ink);
+}
+/* The ruler's corner, over the names: the day the ruler opens on, set like the ruler's labels. */
+.tl-corner {
+  min-width: 0;
+  padding: 6px 14px 0 9px;
+  overflow: hidden;
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 14px;
+  white-space: nowrap;
+}
+.tl-ruler.is-foot .tl-corner {
+  padding-top: 8px;
+}
+
+/* ------------------------------------------------------------------ Rows */
+
+.tl-row {
+  position: relative;
+  height: var(--tl-row);
+  border-radius: var(--radius-small);
+}
+/* A hairline over each row, and over the second ruler. Drawn as its own piece so it stays straight
+   where the row's corners are round. */
+.tl-row::before,
+.tl-ruler.is-foot::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  height: 1px;
+  background: var(--line);
+  pointer-events: none;
+}
+.tl-ruler.is-foot {
+  position: relative;
+}
+/* The highlight and the hairlines don't fight: a lit row drops its own line and the one below it.
+   A row lights under a pointer that can hover, and never under a finger, where the highlight
+   would stay behind after a drag. */
+.tl-row:has(:focus-visible) {
+  background: var(--hover);
+}
+.tl-row:has(:focus-visible)::before,
+.tl-row:has(:focus-visible) + .tl-row::before,
+.tl-rows:has(> .tl-row:last-child :focus-visible) + .tl-ruler.is-foot::before {
+  content: none;
+}
+@media (hover: hover) {
+  .tl-row:hover {
+    background: var(--hover);
+  }
+  .tl-row:hover::before,
+  .tl-row:hover + .tl-row::before,
+  .tl-rows:has(> .tl-row:last-child:hover) + .tl-ruler.is-foot::before {
+    content: none;
+  }
+}
+
+.tl-label {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 0 14px 0 9px;
+}
+.tl-label > .tip-anchor {
+  max-width: 100%;
+}
+/* Names are Geist. Mono is for code and ids, and a job's name is neither. */
+.tl-name {
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 3px;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tl-track {
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  /* A sideways drag is ours; a vertical one still scrolls the page. */
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.tl-scale {
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.tl-grid.is-zoomed .tl-track,
+.tl-grid.is-zoomed .tl-scale {
+  cursor: grab;
+}
+.tl-grid.is-dragging .tl-track,
+.tl-grid.is-dragging .tl-scale,
+.tl-grid.is-dragging .tl-marks {
+  cursor: grabbing;
+}
+
+/* Everything drawn for a row is one target: the tooltip hangs from it and a click opens the row. */
+.tl-hit {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+}
+.tl-hit > .tip-anchor {
+  display: flex;
+  width: 100%;
+  height: 100%;
+}
+.tl-marks {
+  position: relative;
+  display: block;
+  flex: 1;
+  min-width: 0;
+}
+a.tl-marks {
+  cursor: pointer;
+}
+
+/* Waiting is a thin line with a cap where it was asked for: quiet, and nothing like the bar. */
+.tl-wait {
+  position: absolute;
+  top: 50%;
+  height: 2px;
+  margin-top: -1px;
+  border-radius: 1px;
+  background: var(--ink-faint);
+}
+.tl-wait::before {
+  content: "";
+  position: absolute;
+  top: -3px;
+  left: 0;
+  width: 2px;
+  height: 8px;
+  border-radius: 1px;
+  background: inherit;
+}
+.tl-wait.is-cut::before {
+  content: none;
+}
+
+.tl-bar {
+  position: absolute;
+  top: 50%;
+  height: 16px;
+  margin-top: -8px;
+  border-radius: 999px;
+}
+.tl-bar.is-ok {
+  background: var(--ok-dot);
+}
+.tl-bar.is-err {
+  background: var(--err-dot);
+}
+.tl-bar.is-wait {
+  background: var(--wait-dot);
+}
+.tl-bar.is-idle {
+  background: var(--grey);
+}
+.tl-bar.is-live {
+  background: var(--ink);
+}
+/* Still going: the end at the present is square, where a finished bar's is round. */
+.tl-bar.is-edge {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+/* Where something ended without ever running. */
+.tl-dot {
+  position: absolute;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  margin: -4px 0 0 -4px;
+  border-radius: 50%;
+  background: var(--grey);
+}
+
+/* How long it ran, beside the bar. Inside one only when there is no room beside it; then the text
+   takes a colour measured against the fill: night on green 8.9:1, on red 6.1:1 and on amber
+   9.9:1, the ink bar's own on-ink 15:1, and white on grey 5.1:1. */
+.tl-note {
+  position: absolute;
+  top: 50%;
+  margin-top: -8px;
+  color: var(--ink-soft);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+/* Beside its bar a note stands on a patch of the card, so a gridline stops for the figures
+   instead of running through them. On a lit row the patch takes the highlight too, laid over the
+   card as the row's own is, so the patch never shows. */
+.tl-note.is-after,
+.tl-note.is-before {
+  margin-left: -3px;
+  padding: 0 3px;
+  background: var(--card);
+  isolation: isolate;
+}
+.tl-row:has(:focus-visible) .tl-note:is(.is-after, .is-before)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--hover);
+}
+@media (hover: hover) {
+  .tl-row:hover .tl-note:is(.is-after, .is-before)::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: var(--hover);
+  }
+}
+.tl-note.on-ok,
+.tl-note.on-err,
+.tl-note.on-wait {
+  color: var(--night);
+}
+.tl-note.on-live {
+  color: var(--on-ink);
+}
+.tl-note.on-idle {
+  color: #fff;
+}
+
+/* ------------------------------------------------------------------ Controls and tooltip */
+
+/* Zoom out, zoom in and fit are one pill in three parts, the kit's tinted chip cut by two
+   hairlines. Each part carries the tint itself, so a part under the pointer deepens alone. */
+.tl-zoom {
+  display: inline-flex;
+  flex-shrink: 0;
+  height: 24px;
+}
+.tl-zoom > .tip-anchor {
+  display: flex;
+}
+.tl-zoom-part {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 9px;
+  background: var(--tint);
+  color: color-mix(in srgb, var(--ink) 82%, transparent);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  transition:
+    background-color var(--dur-hover) ease,
+    color var(--dur-hover) ease;
+}
+.tl-zoom-part.is-first {
+  padding-left: 11px;
+  border-radius: 999px 0 0 999px;
+}
+.tl-zoom-part.is-last {
+  padding-right: 12px;
+  border-radius: 0 999px 999px 0;
+}
+/* The hairline at a part's left edge, shorter than the pill. */
+.tl-zoom-part:not(.is-first)::before {
+  content: "";
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 0;
+  width: 1px;
+  background: var(--line-strong);
+}
+/* A deepened or ringed part is its own edge: the hairlines on either side of it step back. A part
+   deepens under a pointer that can hover; under a finger only while it is pressed. */
+@media (hover: hover) {
+  .tl-zoom-part:enabled:hover {
+    background: var(--tint-hover);
+    color: var(--ink);
+  }
+  .tl-zoom-part:enabled:hover::before,
+  .tl-zoom > :has(.tl-zoom-part:enabled:hover) + * .tl-zoom-part::before,
+  .tl-zoom > :has(.tl-zoom-part:enabled:hover) + .tl-zoom-part::before {
+    content: none;
+  }
+}
+.tl-zoom-part:enabled:active {
+  background: var(--press);
+}
+.tl-zoom-part:is(:enabled:active, :focus-visible)::before,
+.tl-zoom > :has(.tl-zoom-part:is(:enabled:active, :focus-visible)) + * .tl-zoom-part::before,
+.tl-zoom > :has(.tl-zoom-part:is(:enabled:active, :focus-visible)) + .tl-zoom-part::before {
+  content: none;
+}
+/* A part that has nothing to do fades its mark, never its share of the pill. */
+.tl-zoom-part:disabled {
+  color: color-mix(in srgb, var(--ink) 33%, transparent);
+}
+.tl-zoom-part:focus-visible {
+  z-index: 1;
+}
+
+.tl-tip {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.tl-tip-facts {
+  color: var(--night-soft);
+}
+
+/* ------------------------------------------------------------------ Skeleton */
+
+.tl-scale.is-bones {
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+}
+.tl-track > .bone {
+  margin: 8px 0 0 var(--tl-at, 0);
+}
+
+/* On a phone the names give the plot most of the width. */
+@media (max-width: 760px) {
+  .tl-grid {
+    --tl-label: 104px;
+  }
+  .tl-label {
+    padding: 0 10px 0 7px;
+  }
+  .tl-corner {
+    padding-right: 10px;
+    padding-left: 7px;
+  }
+}

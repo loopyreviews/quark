@@ -152,6 +152,128 @@ function urlsOf(spec: ServiceSpec | ControlSpec, owner: string): Service["urls"]
   return urls;
 }
 
+type SeedJob = (owner: string, pipeline: string, name: string, state: Job["state"], o: Omit<Partial<Job>, "spec"> & { spec?: Partial<JobSpec>; sub: number; start?: number; end?: number }) => Job;
+
+/**
+ * The `timelines` scenario: pipelines that stretch a timeline every way it can be stretched. Each
+ * is a page of its own, so the default world's lists and figures stay as they are. `storefront`,
+ * the one of services only, is seeded with the services.
+ */
+function seedTimelines(s: Store, t: number, job: SeedJob) {
+  const applied = (name: string, minutes: number) => s.pipelines.set(`ada/${name}`, { name, owner: "ada", created_at: iso(t - minutes * MIN) });
+
+  // reindex: nothing has started. The first job is over its owner's limit and the rest wait on it.
+  const snapshot = job("ada", "reindex", "snapshot", "queued", {
+    sub: 6,
+    reason: "quota",
+    message: "It would take you past your limit for the week.",
+    queue: { position: 6 },
+    spec: { image: "ada/search:5.2", resources: { cpu: "8", memory: "32Gi", gpu: 0 }, priority: "normal" },
+  });
+  const rebuild = job("ada", "reindex", "rebuild-index", "queued", {
+    sub: 6,
+    reason: "dependency",
+    message: "Waiting for snapshot to finish.",
+    queue: { position: 7, waiting_on: [snapshot.id] },
+    spec: { image: "ada/search:5.2", after: [snapshot.id], priority: "normal" },
+  });
+  job("ada", "reindex", "verify", "queued", {
+    sub: 6,
+    reason: "dependency",
+    message: "Waiting for rebuild-index to finish.",
+    queue: { position: 8, waiting_on: [rebuild.id] },
+    spec: { image: "ada/search:5.2", after: [rebuild.id], priority: "normal" },
+  });
+  applied("reindex", 6);
+
+  // tokenize: one job, running.
+  job("ada", "tokenize", "tokenize-corpus", "running", {
+    sub: 13,
+    start: 12.4,
+    nodes: ["cpu-3"],
+    spec: { image: "ada/tokenizer:2", resources: { cpu: "8", memory: "16Gi", gpu: 0 }, max_runtime: 3600, priority: "normal" },
+  });
+  applied("tokenize", 13);
+
+  // grid-search: twenty jobs, four at a time, so each trial waits longer than the last.
+  const prepare = job("ada", "grid-search", "prepare-dataset", "succeeded", {
+    sub: 190,
+    start: 189,
+    end: 181,
+    exit_code: 0,
+    nodes: ["cpu-1"],
+    spec: { image: "ada/trainer:1.4", priority: "normal" },
+  });
+  const trials: [string, Job["state"], number?, number?][] = [
+    ["trial-01-lr-0.0003-batch-64", "succeeded", 180, 118],
+    ["trial-02-lr-0.0003-batch-128", "succeeded", 180, 96],
+    ["trial-03-lr-0.0003-batch-256", "succeeded", 179, 131],
+    ["trial-04-lr-0.001-batch-64", "succeeded", 179, 74],
+    ["trial-05-lr-0.001-batch-128", "failed", 131, 122],
+    ["trial-06-lr-0.001-batch-256", "succeeded", 118, 52],
+    ["trial-07-lr-0.003-batch-64-warmup-cosine-label-smoothing", "succeeded", 122, 41],
+    ["trial-08-lr-0.003-batch-128", "succeeded", 96, 33],
+    ["trial-09-lr-0.003-batch-256", "timed_out", 74, 14],
+    ["trial-10-lr-0.01-batch-64", "succeeded", 52, 9],
+    ["trial-11-lr-0.01-batch-128", "running", 41],
+    ["trial-12-lr-0.01-batch-256-warmup-cosine-label-smoothing", "running", 33],
+    ["trial-13-lr-0.03-batch-64", "running", 14],
+    ["trial-14-lr-0.03-batch-128", "running", 9],
+    ["trial-15-lr-0.03-batch-256", "queued"],
+    ["trial-16-lr-0.1-batch-64", "queued"],
+  ];
+  const ran = trials.map(([name, state, start, end], i) =>
+    job("ada", "grid-search", name, state, {
+      sub: 181,
+      start,
+      end,
+      exit_code: state === "succeeded" ? 0 : state === "failed" ? 137 : undefined,
+      reason: state === "failed" ? "out_of_memory" : state === "timed_out" ? "deadline" : state === "queued" ? "concurrency" : undefined,
+      message:
+        state === "failed"
+          ? "The main container ran out of memory at 32Gi."
+          : state === "timed_out"
+            ? "It ran past its limit of 1h."
+            : state === "queued"
+              ? "You are running as many jobs as you may at once."
+              : undefined,
+      queue: state === "queued" ? { position: 9 + i } : undefined,
+      nodes: start !== undefined ? [i % 2 ? "gpu-a" : "gpu-b"] : undefined,
+      spec: { image: "ada/trainer:1.4", after: [prepare.id], resources: { cpu: "8", memory: "32Gi", gpu: 1 }, max_runtime: 3600, priority: "normal" },
+    }),
+  );
+  let last = ran.map((j) => j.id);
+  for (const name of ["select-best-checkpoint-by-validation-loss", "evaluate-holdout-set-with-calibration", "publish-report"]) {
+    const j = job("ada", "grid-search", name, "queued", {
+      sub: 181,
+      reason: "dependency",
+      message: "Waiting for the jobs before it to finish.",
+      queue: { position: 30, waiting_on: last },
+      spec: { image: "ada/trainer:1.4", after: last, priority: "normal" },
+    });
+    last = [j.id];
+  }
+  applied("grid-search", 190);
+
+  // calibrate: jobs of two seconds on either side of one that ran for five hours.
+  const second = 1 / 60;
+  const config = job("ada", "calibrate", "fetch-config", "succeeded", { sub: 318, start: 317.95, end: 317.95 - 2 * second, exit_code: 0, nodes: ["cpu-2"], spec: { image: "ada/calibrate:3", priority: "normal" } });
+  const ensemble = job("ada", "calibrate", "train-ensemble", "succeeded", {
+    sub: 318,
+    start: 317.5,
+    end: 6.2,
+    exit_code: 0,
+    nodes: ["gpu-a"],
+    spec: { image: "ada/calibrate:3", after: [config.id], resources: { cpu: "8", memory: "32Gi", gpu: 1 }, max_runtime: 21600, priority: "normal" },
+  });
+  const checksum = job("ada", "calibrate", "checksum-weights", "succeeded", { sub: 318, start: 6.1, end: 6.1 - 2 * second, exit_code: 0, nodes: ["cpu-2"], spec: { image: "ada/calibrate:3", after: [ensemble.id], priority: "normal" } });
+  job("ada", "calibrate", "notify", "succeeded", { sub: 318, start: 6, end: 6 - 2 * second, exit_code: 0, nodes: ["cpu-2"], spec: { image: "ada/calibrate:3", after: [checksum.id], priority: "normal" } });
+  applied("calibrate", 318);
+
+  // storefront has no jobs: its services are seeded above.
+  applied("storefront", 95);
+}
+
 function seed(world: World): Store {
   const t = world.t0;
   const s: Store = {
@@ -194,6 +316,8 @@ function seed(world: World): Store {
     pipeline?: string;
     reason?: string;
     message?: string;
+    /** Minutes since it last changed state; by default a few minutes ago. */
+    changed?: number;
     image?: string;
     port?: number;
     nodes?: string[];
@@ -337,6 +461,30 @@ function seed(world: World): Store {
     { owner: "linus", name: "docs-preview", state: "running", r: R("250m", "512Mi"), age: 200, left: 800, ttl: 18 * 3600, image: "linus/docs:pr-88", port: 8080, nodes: ["cpu-1"] },
     { owner: "linus", name: "redis-cache", state: "running", r: R("1", "4Gi"), age: 100, left: 900, ttl: 18 * 3600, image: "docker.io/library/redis:7.4", port: 6379, nodes: ["cpu-2"] },
   ];
+  if (world.scenario === "timelines") {
+    // storefront: a pipeline of services only, each ended differently or not at all.
+    seeds.push(
+      { owner: "ada", name: "storefront", state: "running", r: R("1", "1Gi"), age: 95, left: 12 * 60, ttl: 14 * 3600, pipeline: "storefront", image: "ada/storefront:4", nodes: ["cpu-1"] },
+      {
+        owner: "ada",
+        name: "storefront-search",
+        state: "degraded",
+        r: R("1", "2Gi"),
+        replicas: 2,
+        ready: 1,
+        age: 94,
+        left: 12 * 60,
+        ttl: 14 * 3600,
+        pipeline: "storefront",
+        image: "ada/storefront-search:4",
+        nodes: ["cpu-2"],
+        reason: "unhealthy",
+        message: "One of two replicas fails its health check.",
+      },
+      { owner: "ada", name: "storefront-admin", state: "stopped", r: R("500m", "512Mi"), age: 94, changed: 52, persistent: true, pipeline: "storefront", image: "ada/storefront-admin:4", message: "Stopped by ada." },
+      { owner: "ada", name: "storefront-preview", state: "expired", r: R("500m", "512Mi"), age: 93, left: -33, ttl: 3600, pipeline: "storefront", image: "ada/storefront:pr-7", message: "Its time ran out 33 minutes ago." },
+    );
+  }
   world.services = seeds.map((x) => {
     const replicas = x.replicas ?? 1;
     const spec: ServiceSpec = {
@@ -371,7 +519,7 @@ function seed(world: World): Store {
       cu: { rate: round(rate), used: round((rate * Math.min(x.age, 60 * 24 * 30)) / 60, 2), reserved: live && !x.persistent ? round((rate * Math.max(0, x.left ?? 0)) / 60, 2) : 0 },
       nodes: live ? x.nodes : undefined,
       created_at: iso(t - x.age * MIN),
-      updated_at: iso(t - Math.min(x.age, 5) * MIN),
+      updated_at: iso(t - (x.changed ?? Math.min(x.age, 5)) * MIN),
       url: `/services/${x.name}`,
     };
     s.serviceEvents.set(svc.id, seedServiceEvents(svc));
@@ -487,6 +635,10 @@ function seed(world: World): Store {
     spec: { image: "ada/trainer:1.4", after: runs.map((r) => r.id), priority: "normal" },
   });
   s.pipelines.set("ada/lr-sweep", { name: "lr-sweep", owner: "ada", created_at: iso(t - 1500 * MIN) });
+
+  if (world.scenario === "timelines") {
+    seedTimelines(s, t, job);
+  }
 
   const moons: Dashboard = {
     id: "d-moons",

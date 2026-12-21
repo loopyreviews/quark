@@ -1,7 +1,7 @@
-// One pipeline: its jobs as a chain in dependency order with their states, then its services,
-// dashboards and controls, and the units it used. Cancelling stops its unfinished jobs; deleting
-// removes everything it made. Both ask first.
-import { useState } from "react";
+// One pipeline: a timeline of when its jobs and services waited and ran, its jobs as a chain in
+// dependency order with their states, then its services, dashboards and controls, and the units it
+// used. Cancelling stops its unfinished jobs; deleting removes everything it made. Both ask first.
+import { useMemo, useState } from "react";
 import { ApiError } from "../../api/client.ts";
 import { cancelPipeline, deletePipeline, getPipeline } from "../../api/resource-endpoints.ts";
 import type { Pipeline } from "../../api/resource-types.ts";
@@ -15,11 +15,13 @@ import { Chain } from "../../ui/blocks.tsx";
 import { Badge, Button, CopyButton, IconButton, copyText } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/icons/Icon.tsx";
 import { Menu, MenuRow, MenuSeparator, Modal, useMenu, useToast } from "../../ui/overlay.tsx";
-import { Bone, Card, EmptyState, ErrorLine, ErrorState, Page, PageHeader, Row, Rows, RowsSkeleton, Section, Stat, Stats } from "../../ui/page.tsx";
+import { Bone, Card, EmptyState, ErrorLine, ErrorState, Page, PageHeader, Row, Rows, RowsSkeleton, Section, Stat, Stats, StatsSkeleton } from "../../ui/page.tsx";
 import { RelativeTime } from "../../ui/RelativeTime.tsx";
+import { Timeline, TimelineSkeleton } from "../../ui/timeline.tsx";
 import { JobRow } from "../parts.tsx";
 import { ServiceRow } from "../services/parts.tsx";
 import { PipelineState, contents } from "./Pipelines.tsx";
+import { pipelineRows } from "./rows.ts";
 
 type Confirm = null | "cancel" | "delete";
 
@@ -156,11 +158,16 @@ export function PipelinePage({ name }: { name: string }) {
   useTitle(name);
   const [confirm, setConfirm] = useState<Confirm>(null);
   const back = { href: paths.pipelines(), label: "Pipelines" };
+  const rows = useMemo(() => (res.data ? pipelineRows(res.data) : []), [res.data]);
 
   if (res.loading) {
     return (
       <Page>
         <PageHeader title={<Bone w={160} h={22} />} back={back} />
+        <Card>
+          <StatsSkeleton count={3} />
+        </Card>
+        <TimelineSkeleton />
         <Card>
           <RowsSkeleton rows={4} />
         </Card>
@@ -213,6 +220,8 @@ export function PipelinePage({ name }: { name: string }) {
           <Stat label="Applied" value={<RelativeTime at={p.created_at} />} />
         </Stats>
       </Card>
+
+      <Timeline key={`${p.owner}/${p.name}`} label="Jobs and services over time" rows={rows} />
 
       <Section title="Jobs">
         <Card>

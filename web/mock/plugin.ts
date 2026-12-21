@@ -4,7 +4,7 @@
 // file (see vite.config.ts), so none of it reaches the bundle the server embeds.
 //
 // Sign in as ada (admin), grace, linus or tomas (members) or noor (viewer); every password is
-// `correct-horse-battery`. Scenarios switch the world: `/__mock/scenario?name=setup|empty|down|slow|default`;
+// `correct-horse-battery`. Scenarios switch the world: `/__mock/scenario?name=setup|empty|down|slow|timelines|default`;
 // `/__mock/mail?mode=settings|environment|off|failing` switches how email goes (see mail.ts).
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomBytes } from "node:crypto";
