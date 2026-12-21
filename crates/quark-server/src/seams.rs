@@ -399,6 +399,10 @@ pub trait ManifestPart: Send + Sync {
 
     /// Problems with this part's entries, as violations with field paths like
     /// `dashboards[0].target`. Names in the manifest resolve through `cx.jobs` and `cx.services`.
+    ///
+    /// A violation whose code starts with `policy_` (like `policy_dashboards_not_allowed`) is a
+    /// policy refusal and answers `policy_denied`; any other code is a spec problem and answers
+    /// `validation_failed`. Either way nothing in the manifest is created.
     async fn check(
         &self,
         state: &AppState,
