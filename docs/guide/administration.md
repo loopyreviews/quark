@@ -25,6 +25,9 @@ quark user enable linus
 
 Roles: `admin` can do everything; `member` runs work within limits; `viewer` reads.
 
+An admin can remove anyone's profile picture: on the person's page, or
+`quark user avatar remove --user grace --yes`.
+
 ## Limits
 
 Each role has a default policy; any user can carry overrides of single fields.

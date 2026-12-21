@@ -29,6 +29,19 @@ quark whoami
 `quark whoami` shows your role, your limits and the compute units you have used this week and
 this month.
 
+### Your picture
+
+Set a profile picture on the dashboard's Account page: choose a file, drag and zoom it under the
+circle, save. From the command line, give a PNG, JPEG or WebP file of at most 512 KiB, already
+square:
+
+```sh
+quark user avatar set ./me.png
+quark user avatar remove --yes
+```
+
+It shows wherever you do: the people list, the queue, your jobs and services, the audit log.
+
 ## Your first job
 
 Run a public image, on one core, for at most ten minutes:
