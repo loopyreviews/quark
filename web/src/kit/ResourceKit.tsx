@@ -22,7 +22,7 @@ export function ResourceBlocks() {
   const [choice, setChoice] = useState<Exposure>("quark");
   const [people, setPeople] = useState(["grace", "linus"]);
   const options: Choice<Exposure>[] = [
-    { value: "private", icon: "lock", title: "Private", desc: "Only people signed in to Quark, at its private address." },
+    { value: "private", icon: "lock", title: "Private", desc: "Behind Quark sign-in, at its private address." },
     { value: "quark", icon: "lock-access", title: "Public, behind Quark sign-in", desc: "People sign in with their Quark account first." },
     { value: "password", icon: "password", title: "Public, behind a password", desc: "One shared password, kept in a secret." },
     { value: "open", icon: "world", title: "Public and open", desc: "Anyone with the link.", disabled: "Your role can't publish open services." },

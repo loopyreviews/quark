@@ -235,7 +235,7 @@ export function NewControl() {
 
   const publicWhy = !policy.public_services ? "Your role can't publish." : !domains.length ? "No domain to publish under yet. An admin connects one under Integrations." : false;
   const choices: Choice<Access>[] = [
-    { value: "private", icon: "lock", title: "Private", desc: "People signed in to Quark, at its private address." },
+    { value: "private", icon: "lock", title: "Private", desc: "Behind Quark sign-in, at its private address." },
     { value: "quark", icon: "lock-access", title: "Public, behind Quark sign-in", desc: "On the internet; people sign in with their Quark account.", disabled: publicWhy },
     { value: "password", icon: "password", title: "Public, behind a password", desc: "On the internet; one shared password, for people without an account.", disabled: publicWhy },
   ];
@@ -266,7 +266,7 @@ export function NewControl() {
               spec.services = x.services;
             }
             if (x.access === "private") {
-              spec.expose = { access: { mode: "quark" } };
+              spec.expose = { access: x.users.length ? { mode: "quark", users: x.users } : { mode: "quark" } };
             } else {
               spec.expose = exposeFor(x.access, { users: x.users, secret, hostname: x.hostname });
             }
@@ -331,7 +331,9 @@ export function NewControl() {
             <div className="stack gap-10">
               <h2 className="card-title">Who can open it</h2>
               <ChoiceList label="Who can open it" value={v.access} options={choices} onChange={(x) => form.set("access", x)}>
-                {v.access === "quark" ? (
+                {v.access === "private" ? (
+                  <PeopleField chosen={v.users} onChange={(u) => form.set("users", u)} owner={me.user.username} />
+                ) : v.access === "quark" ? (
                   <div className="stack gap-12">
                     <PeopleField chosen={v.users} onChange={(u) => form.set("users", u)} owner={me.user.username} />
                     <TextField label="Hostname" mono placeholder={`Default: <name>-${me.user.username}.${domains[0] ?? "example.com"}`} {...form.field("hostname")} />

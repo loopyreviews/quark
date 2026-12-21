@@ -53,10 +53,13 @@ export function exposureOf(expose: Expose | undefined): Exposure {
   return expose.access?.mode ?? "quark";
 }
 
-/** The `expose` block for a choice. A private service sends none. */
+/**
+ * The `expose` block for a choice. A private service that names nobody sends none: its owner and
+ * admins open it. Naming people lets them in too, at the private address.
+ */
 export function exposeFor(kind: Exposure, opts: { users?: string[]; secret?: string; hostname?: string }): Expose | undefined {
   if (kind === "private") {
-    return undefined;
+    return opts.users?.length ? { access: { mode: "quark", users: opts.users } } : undefined;
   }
   let access: Access;
   if (kind === "password") {
@@ -77,16 +80,17 @@ export function exposeFor(kind: Exposure, opts: { users?: string[]; secret?: str
 export function accessLine(expose: Expose | undefined, owner: string): string {
   const kind = exposureOf(expose);
   const access = expose?.access;
+  // Behind Quark's sign-in it opens for its owner, the people it names, and admins.
+  const users = access && access.mode === "quark" ? (access.users ?? []) : [];
+  const people = `${[owner, ...users.filter((u) => u !== owner)].join(", ")} and admins`;
   switch (kind) {
     case "private":
-      return "Private: only people signed in to Quark can open it, at its private address.";
+      return `Private, for ${people}, at its private address.`;
     case "open":
       return "Public and open: anyone with the link can open it.";
     case "password":
       return `Public behind a password, kept in the secret ${access && access.mode === "password" ? access.secret : ""}.`;
-    default: {
-      const users = access && access.mode === "quark" ? (access.users ?? []) : [];
-      return users.length ? `Public behind Quark sign-in, for ${[owner, ...users.filter((u) => u !== owner)].join(", ")}.` : "Public behind Quark sign-in, for anyone with an account here.";
-    }
+    default:
+      return `Public behind Quark sign-in, for ${people}.`;
   }
 }

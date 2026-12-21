@@ -265,7 +265,7 @@ export function NewService() {
   const noDomain = "No domain to publish under yet. An admin connects one under Integrations.";
   const publicWhy = !policy.public_services ? "Your role can't publish services." : !domains.length ? noDomain : false;
   const exposures: Choice<Exposure>[] = [
-    { value: "private", icon: "lock", title: "Private", desc: "Only people signed in to Quark, at its private address." },
+    { value: "private", icon: "lock", title: "Private", desc: "Behind Quark sign-in, at its private address." },
     { value: "quark", icon: "lock-access", title: "Public, behind Quark sign-in", desc: "On the internet; people sign in with their Quark account first.", disabled: publicWhy },
     { value: "password", icon: "password", title: "Public, behind a password", desc: "On the internet; one shared password, kept in a secret.", disabled: publicWhy },
   ];
@@ -363,7 +363,9 @@ export function NewService() {
             <div className="stack gap-10">
               <h2 className="card-title">Who can open it</h2>
               <ChoiceList label="Who can open it" value={v.exposure} options={exposures} onChange={(x) => form.set("exposure", x)}>
-                {v.exposure === "quark" ? (
+                {v.exposure === "private" ? (
+                  <PeopleField chosen={v.users} onChange={(u) => form.set("users", u)} owner={me.user.username} />
+                ) : v.exposure === "quark" ? (
                   <div className="stack gap-12">
                     <PeopleField chosen={v.users} onChange={(u) => form.set("users", u)} owner={me.user.username} />
                     <HostnameField form={form} domains={domains} />

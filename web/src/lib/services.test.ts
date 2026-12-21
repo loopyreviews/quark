@@ -34,13 +34,19 @@ describe("exposure", () => {
     }
   });
   it("sends people only when there are some", () => {
+    expect(exposeFor("private", {})).toBeUndefined();
+    expect(exposeFor("private", { users: ["grace"] })).toEqual({ access: { mode: "quark", users: ["grace"] } });
+    expect(exposureOf(exposeFor("private", { users: ["grace"] }))).toBe("private");
     expect(exposeFor("quark", {})).toEqual({ public: true, access: { mode: "quark" } });
     expect(exposeFor("quark", { users: ["grace"], hostname: "Demo.example.com" })).toEqual({ public: true, hostname: "demo.example.com", access: { mode: "quark", users: ["grace"] } });
   });
   it("names the secret, never a value", () => {
     expect(accessLine({ public: true, access: { mode: "password", secret: "labeling-password" } }, "ada")).toContain("labeling-password");
-    expect(accessLine({ public: true, access: { mode: "quark", users: ["grace"] } }, "ada")).toBe("Public behind Quark sign-in, for ada, grace.");
-    expect(accessLine(undefined, "ada")).toMatch(/^Private/);
+    expect(accessLine({ public: true, access: { mode: "quark", users: ["grace"] } }, "ada")).toBe("Public behind Quark sign-in, for ada, grace and admins.");
+    // With nobody named it is its owner's and the admins', never everyone's.
+    expect(accessLine({ public: true, access: { mode: "quark" } }, "ada")).toBe("Public behind Quark sign-in, for ada and admins.");
+    expect(accessLine(undefined, "ada")).toBe("Private, for ada and admins, at its private address.");
+    expect(accessLine({ access: { mode: "quark", users: ["grace"] } }, "ada")).toBe("Private, for ada, grace and admins, at its private address.");
   });
 });
 
