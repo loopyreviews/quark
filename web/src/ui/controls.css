@@ -1,0 +1,677 @@
+/* Controls: buttons, badges and marks, fields and pickers, switches. Every control is a pill.
+   Rest is a fill (ink, or ink at 5%); hover deepens it in 150ms (ink 5% → 9%, or the ink pill to
+   82% opacity). Nothing lifts. */
+
+/* ------------------------------------------------------------------ Buttons */
+
+.btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-shrink: 0;
+  height: var(--control-h);
+  padding: 0 13px;
+  border-radius: 999px;
+  font-size: 13px;
+  line-height: 16px;
+  white-space: nowrap;
+  transition:
+    background-color var(--dur-hover) ease,
+    opacity var(--dur-hover) ease,
+    color var(--dur-hover) ease;
+}
+.btn .icon {
+  margin-left: -2px;
+}
+.btn-pill {
+  height: 40px;
+  padding: 0 19px;
+  font-size: 14.5px;
+  letter-spacing: -0.01em;
+}
+.btn-chip {
+  height: 24px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+.btn-block {
+  width: 100%;
+}
+.btn:disabled {
+  opacity: 0.4;
+}
+.btn.is-busy:disabled {
+  opacity: 0.82;
+}
+
+/* The ink pill: the page's one primary action, and the only place weight 500 appears. */
+.btn-primary {
+  background: var(--ink);
+  color: var(--on-ink);
+  font-weight: 500;
+}
+.btn-primary:not(:disabled):hover {
+  opacity: 0.82;
+}
+
+/* The tinted pill: everything secondary. */
+.btn-secondary {
+  background: var(--tint);
+  color: color-mix(in srgb, var(--ink) 82%, transparent);
+}
+.btn-secondary:not(:disabled):hover {
+  background: var(--tint-hover);
+  color: var(--ink);
+}
+.btn-secondary:not(:disabled):active {
+  background: var(--press);
+}
+
+/* Destructive: solid red, white text, always the last button of its group. */
+.btn-danger {
+  background: var(--red);
+  color: #fff;
+}
+.btn-danger:not(:disabled):hover {
+  opacity: 0.86;
+}
+
+/* A finished copy or send: solid green for the moment it says so. */
+.btn-done {
+  background: var(--green);
+  color: #fff;
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: var(--control-h);
+  height: var(--control-h);
+  border-radius: 999px;
+  color: var(--ink-soft);
+  transition:
+    background-color var(--dur-hover) ease,
+    color var(--dur-hover) ease;
+}
+.icon-btn:not(:disabled):hover,
+.icon-btn[aria-expanded="true"] {
+  background: var(--tint);
+  color: var(--ink);
+}
+.icon-btn:not(:disabled):active {
+  background: var(--tint-hover);
+}
+.icon-btn.is-small {
+  width: 24px;
+  height: 24px;
+}
+
+/* ------------------------------------------------------------------ Badges and marks */
+
+/* Solid, vibrant, small. Upper case with slightly tighter spacing, never condensed. */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 5px;
+  color: #fff;
+  font-size: 10.5px;
+  line-height: 12px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  vertical-align: 1px;
+}
+.badge-green {
+  background: var(--green);
+}
+.badge-red {
+  background: var(--red);
+}
+.badge-orange {
+  background: var(--orange);
+}
+/* Yellow takes black text: white on #f5c518 cannot be read. */
+.badge-yellow {
+  background: var(--yellow);
+  color: #111;
+}
+.badge-blue {
+  background: var(--blue);
+}
+.badge-violet {
+  background: var(--violet);
+}
+.badge-grey {
+  background: var(--grey);
+}
+
+/* A workload's state: a quiet pill with a coloured dot (Qubit's status pill, Rex's chip). */
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  height: 22px;
+  padding: 0 9px 0 8px;
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+.state-dot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--dot, var(--ink-faint));
+}
+.state .icon {
+  color: var(--dot, var(--ink-soft));
+}
+.state.is-live .state-dot {
+  animation: pulse 1.2s linear infinite;
+}
+.state.is-quiet {
+  color: var(--ink-soft);
+}
+@keyframes pulse {
+  0% {
+    opacity: 0.35;
+  }
+  25% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0.35;
+  }
+}
+
+/* A bare dot, for tight rows. */
+.dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--dot, var(--ink-faint));
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+  max-width: 100%;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--ink-soft);
+  font-size: 11.5px;
+  line-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.mono-pill {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  max-width: 100%;
+  padding: 1px 7px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  color: color-mix(in srgb, var(--ink) 78%, transparent);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 18px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 0.4em;
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  color: color-mix(in srgb, var(--ink) 75%, transparent);
+  font-size: 11px;
+  line-height: 18px;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.avatar {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 50%;
+  color: #fff;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0;
+  user-select: none;
+}
+
+/* A thin ring with a gap, turning. Only where something is genuinely loading or saving. */
+.spinner {
+  display: inline-block;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 1.6px solid color-mix(in srgb, currentColor 22%, transparent);
+  border-top-color: currentColor;
+  animation: spin 0.8s linear infinite;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ------------------------------------------------------------------ Fields */
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.field-label {
+  padding: 0 2px;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  line-height: 16px;
+}
+.field-hint {
+  padding: 0 2px;
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 16px;
+}
+.field-box {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  height: var(--field-h);
+  padding: 0 4px 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  transition: border-color var(--dur-hover) ease;
+}
+.field-box:hover {
+  border-color: var(--line-strong);
+}
+.field-box:focus-within {
+  border-color: color-mix(in srgb, var(--ink) 45%, transparent);
+}
+.field-box.is-invalid {
+  border-color: var(--red);
+}
+.field-box.is-disabled {
+  opacity: 0.55;
+}
+.field-box input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-size: 13.5px;
+}
+.field-box input.mono {
+  font-size: 12.5px;
+}
+.field-box input::placeholder,
+.field-box textarea::placeholder {
+  color: var(--ink-faint);
+}
+.field-box.is-area {
+  height: auto;
+  padding: 0;
+  border-radius: 14px;
+}
+.field-box textarea {
+  display: block;
+  width: 100%;
+  min-height: 84px;
+  padding: 9px 14px;
+  border: 0;
+  outline: 0;
+  border-radius: inherit;
+  background: transparent;
+  font-size: 13.5px;
+  line-height: 20px;
+  resize: vertical;
+}
+.field-box textarea.mono {
+  font-size: 12.5px;
+}
+.field-icon {
+  color: var(--ink-soft);
+}
+.field-suffix {
+  padding-right: 10px;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.field-trailing {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  color: var(--ink-soft);
+  transition: background-color var(--dur-hover) ease;
+}
+.field-trailing:hover {
+  background: var(--tint);
+  color: var(--ink);
+}
+.field-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  color: var(--ink-soft);
+}
+.field-mark.is-ok,
+.field-ok {
+  color: var(--ok);
+}
+
+/* The error goes under the field, at its width, never beside it. */
+.field-error {
+  padding: 0 2px;
+  color: var(--err);
+  font-size: 12px;
+  line-height: 16px;
+}
+.error-line {
+  color: var(--err);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+.error-line .hint {
+  color: var(--ink-soft);
+}
+
+/* The one search field: a filled pill with the magnifier at its left edge. */
+.search {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 240px;
+  max-width: 100%;
+  height: var(--control-h);
+  padding: 0 4px 0 11px;
+  border-radius: 999px;
+  background: var(--tint);
+  color: var(--ink);
+  transition: background-color var(--dur-hover) ease;
+}
+.search:hover {
+  background: var(--tint-hover);
+}
+.search:focus-within {
+  background: var(--tint-hover);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+.search-icon {
+  color: var(--ink-soft);
+}
+.search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-size: 13px;
+}
+.search input::placeholder {
+  color: var(--ink-soft);
+}
+.search .kbd {
+  margin-right: 4px;
+}
+
+/* Dropdown trigger: visible fill at rest, chevron turns when open. */
+.picker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: var(--field-h);
+  padding: 0 12px 0 14px;
+  border-radius: 999px;
+  background: var(--tint);
+  text-align: left;
+  transition: background-color var(--dur-hover) ease;
+}
+.picker.is-compact {
+  width: auto;
+  height: var(--control-h);
+  padding: 0 10px 0 12px;
+  font-size: 13px;
+}
+.picker:not(:disabled):hover,
+.picker.is-open {
+  background: var(--tint-hover);
+}
+.picker:disabled {
+  opacity: 0.5;
+}
+.picker-value {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.picker-value > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.picker-icon {
+  display: inline-flex;
+  color: var(--ink-soft);
+}
+.picker-chev {
+  color: var(--ink-soft);
+  transition: transform var(--dur-slide) var(--ease);
+}
+.picker.is-open .picker-chev {
+  transform: rotate(180deg);
+}
+
+/* ------------------------------------------------------------------ Segmented and tabs */
+
+/* One pill slides to the chosen option and morphs to its width. */
+.segmented {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+  gap: 2px;
+  height: var(--control-h);
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--tint);
+  isolation: isolate;
+}
+.segmented-pill {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 0;
+  z-index: -1;
+  width: var(--w, 0);
+  border-radius: 999px;
+  background: var(--ink);
+  transform: translateX(var(--x, 0));
+  transition:
+    transform var(--dur-slide) var(--ease),
+    width var(--dur-slide) var(--ease);
+}
+.segmented.is-quiet .segmented-pill {
+  background: var(--card);
+  box-shadow: 0 0 0 0.5px var(--line);
+}
+.segmented.is-fresh .segmented-pill {
+  transition: none;
+}
+.segmented-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 11px;
+  border-radius: 999px;
+  color: color-mix(in srgb, var(--ink) 70%, transparent);
+  font-size: 12.5px;
+  line-height: 16px;
+  white-space: nowrap;
+  transition: color var(--dur-slide) var(--ease);
+}
+.segmented-tab:not(.is-active):hover {
+  color: var(--ink);
+}
+.segmented-tab.is-active {
+  color: var(--on-ink);
+}
+.segmented.is-quiet .segmented-tab.is-active {
+  color: var(--ink);
+}
+.segmented-count {
+  color: inherit;
+  opacity: 0.6;
+}
+.segmented.is-block {
+  display: flex;
+}
+.segmented.is-block .segmented-tab {
+  flex: 1;
+}
+
+/* A view switch settles in: a short fade and a 4px rise. */
+.settle {
+  animation: settle 220ms var(--ease) both;
+}
+@keyframes settle {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+/* ------------------------------------------------------------------ Switch and checkbox */
+
+.switch {
+  position: relative;
+  flex-shrink: 0;
+  width: 34px;
+  height: 20px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 16%, transparent);
+  transition: background-color var(--dur-micro) var(--ease-out);
+}
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.18);
+  transition: transform var(--dur-slide) var(--ease);
+}
+.switch[aria-checked="true"] {
+  background: var(--ink);
+}
+.switch[aria-checked="true"]::after {
+  transform: translateX(14px);
+  background: var(--on-ink);
+}
+.switch:disabled {
+  opacity: 0.45;
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 28px;
+  border-radius: 8px;
+  font-size: 13.5px;
+  text-align: left;
+}
+.check-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 17px;
+  height: 17px;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 5px;
+  background: var(--card);
+  color: var(--on-ink);
+  transition:
+    background-color var(--dur-micro) ease,
+    border-color var(--dur-micro) ease;
+}
+.check:hover .check-box {
+  border-color: color-mix(in srgb, var(--ink) 40%, transparent);
+}
+.check[aria-checked="true"] .check-box {
+  border-color: var(--ink);
+  background: var(--ink);
+}
+.check-text {
+  display: flex;
+  flex-direction: column;
+}
+.check-desc {
+  color: var(--ink-soft);
+  font-size: 12px;
+  line-height: 16px;
+}
+.check:disabled {
+  opacity: 0.5;
+}
