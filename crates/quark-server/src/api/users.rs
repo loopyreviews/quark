@@ -433,22 +433,26 @@ async fn update(
     if !violations.is_empty() {
         return Err(ApiError::validation(violations).into());
     }
-    // With email on, a new address of one's own takes effect only from the link mailed to it.
-    if is_self
-        && state.mail.is_on()
-        && let Some(Some(new)) = &email
-        && !auth
-            .user
-            .email
-            .as_deref()
-            .is_some_and(|old| old.eq_ignore_ascii_case(new))
-    {
-        return Err(ApiError::conflict(
-            "A new address of your own is confirmed by email before it takes effect.",
-        )
-        .hint("POST /api/v1/auth/email with the address and your password, then open the link it mails.")
-        .into());
-    }
+    // With email on, profile edits leave one's own address alone, even when a client
+    // includes the current address alongside a display name.
+    let email = match email {
+        Some(requested) if is_self && state.mail.is_on() => {
+            let unchanged = match (requested.as_deref(), auth.user.email.as_deref()) {
+                (Some(new), Some(old)) => new.eq_ignore_ascii_case(old),
+                (None, None) => true,
+                _ => false,
+            };
+            if !unchanged {
+                return Err(ApiError::conflict(
+                    "A new address of your own is confirmed by email before it takes effect.",
+                )
+                .hint("POST /api/v1/auth/email with the address and your password, then open the link it mails.")
+                .into());
+            }
+            None
+        }
+        other => other,
+    };
 
     let now = state.now();
     let actor = auth.actor();

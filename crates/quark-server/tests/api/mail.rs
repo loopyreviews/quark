@@ -335,6 +335,19 @@ async fn a_reset_link_works_once_ends_sessions_and_says_so() {
         .json(json!({"email": "grace@example.com"}))
         .send()
         .await;
+    let pending = s
+        .post("/api/v1/auth/email")
+        .session(&grace)
+        .json(json!({"email": "linus@example.com", "password": PASSWORD}))
+        .send()
+        .await;
+    assert_eq!(pending.status, 202);
+    assert_eq!(
+        me(&s, &grace).await["pending_email"]["email"],
+        "linus@example.com"
+    );
+    outbox.take();
+
     assert_eq!(forgot(&s, "grace").await.0, 202);
     let sent = wait_for(&outbox, 1).await;
     let link = link_in(&sent[0], "/reset/");
@@ -352,6 +365,7 @@ async fn a_reset_link_works_once_ends_sessions_and_says_so() {
         .send()
         .await;
     assert_eq!(r.status, 200, "{}", r.text());
+    assert!(me(&s, &r.session()).await.get("pending_email").is_none());
     assert_eq!(
         s.get("/api/v1/auth/me").session(&grace).send().await.status,
         401,
@@ -463,14 +477,25 @@ async fn a_new_address_takes_effect_from_its_link_and_the_old_one_is_told() {
     let link = link_in(&sent[0], "/confirm-email/");
     assert!(link.starts_with(&s.state.config.link("/confirm-email/")));
 
-    // PATCH cannot get round it.
+    // A profile edit must leave the existing address in place until confirmation.
     let r = s
         .req(Method::PATCH, "/api/v1/users/grace")
         .session(&grace)
-        .json(json!({"email": "grace@other.example.com"}))
+        .json(json!({"email": "GRACE@example.com", "display_name": "Grace"}))
         .send()
         .await;
-    assert_eq!(r.status, 409);
+    assert_eq!(r.status, 200);
+    assert_eq!(r.json()["email"], "grace@example.com");
+    assert_eq!(r.json()["display_name"], "Grace");
+    for email in ["linus@example.com", ""] {
+        let r = s
+            .req(Method::PATCH, "/api/v1/users/grace")
+            .session(&grace)
+            .json(json!({"email": email}))
+            .send()
+            .await;
+        assert_eq!(r.status, 409);
+    }
 
     let r = s
         .post("/api/v1/auth/email/confirm")
@@ -489,6 +514,10 @@ async fn a_new_address_takes_effect_from_its_link_and_the_old_one_is_told() {
     let sent = wait_for(&outbox, 2).await;
     assert_eq!(sent[1].to, "grace@example.com", "the old address is told");
     assert_eq!(sent[1].subject, "Your Quark email changed");
+    for body in [&sent[1].text, &sent[1].html] {
+        assert!(!body.contains(&token_of(&link)));
+        assert!(!body.contains("/confirm-email/"));
+    }
 
     let r = s
         .post("/api/v1/auth/email/confirm")

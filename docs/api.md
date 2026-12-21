@@ -127,7 +127,7 @@ service as the patch would leave it, counted against what it already holds.
 | `GET /users` | admin | | `Page<User>` |
 | `POST /users` | admin | `CreateUser` | `CreatedUser`: with no password, an invite link valid for 7 days, and `invite_email`, how emailing it went (`send_email: false` asks for none) |
 | `GET /users/{username}` | read | | `User`. Their own, or any for an admin. |
-| `PATCH /users/{username}` | admin | `UpdateUser` | `User`. Role, status, and the policy overrides. An admin's change of address is immediate and confirmed. A person changing their own address while email is on gets `conflict`: they use `POST /auth/email`. |
+| `PATCH /users/{username}` | write (own profile) or admin | `UpdateUser` | `User`. People can edit their display name. With email on, changing or clearing their own address returns `conflict`. Use `POST /auth/email` to confirm a new address. With email off, an address they set for themselves is unconfirmed. Only admins may edit another account or change roles, status and policy overrides. An address an admin sets for someone else is confirmed immediately. |
 | `POST /users/{username}/invite` | admin | | `Invite`: a fresh link, ending earlier ones, with `email`, how emailing it went. `?send_email=false` asks for none. For someone who has a password the link's `kind` is `reset` and its path `/reset/{token}`. |
 | `DELETE /users/{username}` | admin | | 204. Refused with `conflict` while they have unfinished jobs or live services, unless `?force=true`, which cancels and removes those first. |
 | `GET /users/{username}/avatar` | read | | The picture's bytes. 404 when they have none. |
@@ -196,7 +196,8 @@ as `user.avatar_delete`; someone else's refused is an `access.denied`.
 - `smtp`: `from`, `host`, `port`, `security` (`tls`, `starttls` (default) or `none`), `username`
   (optional), `password` (optional).
 
-`from` may carry a name: `Quark <noreply@example.com>`. Every email links to `QUARK_BASE_URL`.
+`from` may carry a name like `Quark <noreply@example.com>`. Email links use `QUARK_LINK_URL`,
+which defaults to `QUARK_BASE_URL`.
 
 ## Jobs
 

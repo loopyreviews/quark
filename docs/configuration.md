@@ -112,6 +112,6 @@ with an error naming the variable that is missing or wrong.
 | `QUARK_MAIL_DIR` | | Development: write each email as an `.eml` file in this directory instead of sending it |
 | `QUARK_MAIL_HELO` | host of `QUARK_BASE_URL` | The name the server gives itself to the mail server |
 
-Links in email are built from `QUARK_BASE_URL`, so set it to the address people open. TLS is
+Links in email use `QUARK_LINK_URL` when set and `QUARK_BASE_URL` otherwise. TLS is
 checked against the operating system's certificate roots. Each step of a send has 10 seconds
 and a whole send 30. An error gives the mail server's answer in one line and never the password.
