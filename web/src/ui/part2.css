@@ -73,6 +73,15 @@
 .chart-grid-24 > .card > .chart-end {
   margin-top: auto;
 }
+/* The same card with nothing to show: its line takes the middle of the height the row gives it,
+   as it does in a line chart beside it, not a strip under the title with a gap below. */
+.chart-grid-24 > .card:has(> .chart-empty) {
+  display: flex;
+  flex-direction: column;
+}
+.chart-grid-24 > .card > .chart-empty {
+  flex: 1 0 auto;
+}
 
 /* ------------------------------------------------------------------ Frame */
 
