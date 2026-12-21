@@ -100,3 +100,34 @@ hello-screen handwriting, published on GitHub as *Macintosh-Skeletal-Filled*. It
 allows personal, non-commercial use only and forbids redistribution, so the font file is not
 in this repository (`brand/.gitignore` keeps font files out). The repository holds only the
 outlines of the one word.
+
+## Renders
+
+Photographic art for pages and mail: thick frosted glass tiles, each with a dot-matrix screen
+showing the Quark star or one of the parts Quark is made of, and two header banners. They are
+drawn by a three.js scene and an HTML page in `tools/renders/`, captured with headless Chrome at
+twice their CSS size, and saved as progressive JPEGs in `renders/`.
+
+| File | Size (px) | What it is for |
+|---|---|---|
+| `renders/tiles-wide-dark.jpg`, `-light.jpg` | 3200 × 1800 (1600 × 900 at 2x) | A wide hero: tiles gathered to the right and top, clear floor at the lower left for a headline. |
+| `renders/tiles-tall-dark.jpg`, `-light.jpg` | 1520 × 1920 (760 × 960 at 2x) | The art panel of the sign-in page: tiles across the whole frame. |
+| `renders/social.jpg` | 1200 × 630 | Link previews: the tiles behind, the white lockup in front. It holds up at 600 px wide. |
+| `renders/header-dark.jpg` | 2240 × 576 (1120 × 288 at 2x) | Mail header on dark: an aurora with a few stars, the white lockup centred. |
+| `renders/header-light.jpg` | 2240 × 576 (1120 × 288 at 2x) | Mail header on light: a pastel wash, the icon tile and the word in ink. |
+
+The floor of the dark renders is night (`#10120f`) and of the light ones a warm grey near
+`#f2f2f1`. The colour lives in the glass. The tile icons are Tabler Icons (MIT, see
+`tools/renders/icons/LICENSE.md`); the star is `quark-mark.svg`.
+
+Regenerate them all with one command from the repository root. It needs Python 3.10 or later
+with Pillow, Google Chrome, and a network connection: the pages load three.js 0.170.0 and the
+Geist font, pinned, from cdn.jsdelivr.net.
+
+```sh
+python3 brand/tools/renders/render.py
+```
+
+Pass names to render only some (`render.py social header`), and `--seed N` for another scatter
+of tiles. The same seed gives the same images, byte for byte. `CHROME=/path/to/chrome` points it
+at another Chrome or Chromium.
