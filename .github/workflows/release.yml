@@ -1,0 +1,308 @@
+# Releases the quark command.
+#
+# Pushing a tag vX.Y.Z builds quark for macOS and Linux, publishes the tarballs with SHA256SUMS
+# and latest.json (the feed `quark update` reads) as a GitHub Release, and points the formula in
+# the Homebrew tap at them. Started by hand it is a rehearsal: everything is built and kept as
+# workflow artifacts, and nothing is published, whatever it is started from.
+#
+# docs/releasing.md is the guide for the people who cut a release.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+# Each job asks for what it needs. Only `publish` may write, and only releases.
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # The tap `brew install loopyreviews/quark/quark` reads: the repository homebrew-quark.
+  TAP: loopyreviews/homebrew-quark
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      # The version is the workspace's, in Cargo.toml. A pushed tag has to be v + that version,
+      # so a release is never built from a tree that calls itself something else.
+      - name: Read the version and hold the tag to it
+        id: version
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if [ "$EVENT" = push ]; then
+            version=$(deploy/release/version.sh "$TAG")
+          else
+            version=$(deploy/release/version.sh)
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "quark $version" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    name: Build ${{ matrix.target }}
+    needs: version
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            runner: macos-26
+          # Built on Apple silicon too: Apple's toolchain compiles and links for both.
+          - target: x86_64-apple-darwin
+            runner: macos-26
+          # Static builds against musl, each on a runner of its own architecture.
+          - target: x86_64-unknown-linux-musl
+            runner: ubuntu-24.04
+          - target: aarch64-unknown-linux-musl
+            runner: ubuntu-24.04-arm
+    env:
+      TARGET: ${{ matrix.target }}
+      VERSION: ${{ needs.version.outputs.version }}
+      CARGO_INCREMENTAL: 0
+      # The oldest macOS the macOS builds run on, whichever macOS the runner has.
+      MACOSX_DEPLOYMENT_TARGET: "11.0"
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --target "$TARGET" && rustup default stable
+      # ring, the one dependency with C and assembly in it, needs a C compiler that targets musl.
+      - name: Install the musl C compiler
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends musl-tools
+      - name: Build
+        env:
+          CC_x86_64_unknown_linux_musl: musl-gcc
+          CC_aarch64_unknown_linux_musl: musl-gcc
+        run: cargo build --locked --release --package quark-cli --target "$TARGET"
+      - name: Check the executable
+        run: |
+          exe="target/$TARGET/release/quark"
+          case "$TARGET" in
+            *-linux-musl)
+              # Static: it asks for no interpreter and no shared library, so it runs on any Linux.
+              headers=$(readelf --program-headers --dynamic "$exe")
+              if grep -Eq 'INTERP|NEEDED' <<< "$headers"; then
+                echo "::error::$exe is not statically linked."
+                exit 1
+              fi
+              ;;
+            aarch64-apple-darwin) test "$(lipo -archs "$exe")" = arm64 ;;
+            x86_64-apple-darwin) test "$(lipo -archs "$exe")" = x86_64 ;;
+          esac
+          # It runs and knows its version. The Intel build runs here only where Rosetta is.
+          said=$("$exe" --version 2> /dev/null) || said=
+          if [ -z "$said" ] && [ "$TARGET" = x86_64-apple-darwin ]; then
+            echo "::notice::The x86_64-apple-darwin build was not run: this runner has no Rosetta."
+          elif [ "$said" != "quark $VERSION" ]; then
+            echo "::error::$exe says \"$said\", not \"quark $VERSION\"."
+            exit 1
+          fi
+      - name: Package
+        env:
+          # macOS: keep tar from adding a ._quark of extended attributes beside quark.
+          COPYFILE_DISABLE: "1"
+        run: |
+          # Owned by root in the archive, not by this runner's user: unpacked with sudo, the
+          # file must not end up belonging to whoever has that user's number on the machine.
+          case "$RUNNER_OS" in
+            macOS) owner=(--uid 0 --gid 0 --numeric-owner) ;;
+            *) owner=(--owner=0 --group=0 --numeric-owner) ;;
+          esac
+          mkdir dist
+          tar "${owner[@]}" -czf "dist/quark-$VERSION-$TARGET.tar.gz" -C "target/$TARGET/release" quark
+          tar -tvzf "dist/quark-$VERSION-$TARGET.tar.gz"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: quark-${{ matrix.target }}
+          path: dist/*.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  assemble:
+    name: Checksums, feed and formula
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: quark-*
+          path: dist
+          merge-multiple: true
+      - name: Write SHA256SUMS, latest.json and the Homebrew formula
+        run: |
+          deploy/release/assemble.sh dist
+          mkdir formula
+          deploy/homebrew/formula.sh "$VERSION" dist/SHA256SUMS > formula/quark.rb
+          ruby -c formula/quark.rb
+          {
+            echo '```text'
+            cat dist/SHA256SUMS
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: |
+            dist/SHA256SUMS
+            dist/latest.json
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: formula
+          path: formula/quark.rb
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish the release
+    # Only a pushed tag publishes. A run started by hand stops before this job.
+    if: github.event_name == 'push'
+    needs: [version, assemble]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # creates the GitHub Release and uploads its files
+    outputs:
+      latest: ${{ steps.create.outputs.latest }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: quark-*
+          path: dist
+          merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: dist
+      - name: Create the GitHub Release
+        id: create
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          (cd dist && sha256sum --check --strict SHA256SUMS)
+
+          # A published release is never replaced: installed copies have its checksums. A draft
+          # is what a run that failed half way left behind, and is made again.
+          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2> /dev/null); then
+            if [ "$draft" != true ]; then
+              echo "::error::$tag is already published. Releases are not replaced: cut a new version."
+              exit 1
+            fi
+            gh release delete "$tag" --yes
+          fi
+
+          # `releases/latest` is the address of the feed, so the release GitHub calls the latest
+          # is the one installed copies update to. Only the highest version may be that.
+          newest=$({
+            gh release list --exclude-drafts --exclude-pre-releases --limit 200 --json tagName --jq '.[].tagName'
+            echo "$tag"
+          } | sort --version-sort | tail -n 1)
+          if [[ "$VERSION" == *-* ]]; then
+            # A pre-release is never the latest release, so no installed copy updates to it.
+            flags=(--prerelease)
+            latest=false
+          elif [ "$newest" = "$tag" ]; then
+            flags=(--latest)
+            latest=true
+          else
+            # A fix for an older line, with a higher version already out: the feed stays there.
+            flags=(--latest=false)
+            latest=false
+          fi
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+
+          # gh uploads the files to a draft and publishes it when all of them are there, so the
+          # feed never names a tarball that is not up yet.
+          gh release create "$tag" dist/* --verify-tag --title "quark $VERSION" --generate-notes "${flags[@]}"
+          echo "Published $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$tag" >> "$GITHUB_STEP_SUMMARY"
+
+  tap:
+    name: Update the Homebrew tap
+    # After the release, since the formula points at its files, and only for the release the
+    # feed names: a pre-release or a fix for an older line must not become what Homebrew installs.
+    if: github.event_name == 'push' && needs.publish.outputs.latest == 'true'
+    needs: [version, publish]
+    runs-on: ubuntu-24.04
+    # Nothing of this repository's: the tap is written with its own deploy key.
+    permissions: {}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - name: Look for the tap's deploy key
+        id: key
+        env:
+          KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+        run: |
+          if [ -n "$KEY" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Homebrew tap not updated::The secret HOMEBREW_TAP_DEPLOY_KEY is not set, so the formula in $TAP still names the release before quark $VERSION. docs/releasing.md says how to set the key up."
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.key.outputs.present == 'true'
+        with:
+          name: formula
+          path: formula
+      - name: Push the formula to the tap
+        if: steps.key.outputs.present == 'true'
+        env:
+          KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s\n' "$KEY" > "$RUNNER_TEMP/tap-key"
+          # GitHub's SSH host keys, from https://api.github.com/meta, so the push goes to GitHub
+          # and to nothing that answers in its place.
+          cat > "$RUNNER_TEMP/known_hosts" << 'EOF'
+          github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl
+          github.com ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBEmKSENjQEezOmxkZMy7opKgwFB9nkt5YRrYMjNuG5N87uRgg6CLrbo5wAdT/y6v0mKV0U2w0WZ2YB/++Tpockg=
+          github.com ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABgQCj7ndNxQowgcQnjshcLrqPEiiphnt+VTTvDP6mHBL9j1aNUkY4Ue1gvwnGLVlOhGeYrnZaMgRK6+PKCUXaDbC7qtbW8gIkhL7aGCsOr/C56SJMy/BCZfxd1nWzAOxSDPgVsmerOBYfNqltV9/hWCqBywINIR+5dIg6JTJ72pcEpEjcYgXkE2YEFXV1JHnsKgbLWNlhScqb2UmyRkQyytRLtL+38TGxkxCflmO+5Z8CSSNY7GidjMIZ7Q4zMjA2n1nGrlTDkzwDCsw+wqFPGQA179cnfGWOWRVruj16z6XyvxvjJwbz0wQZ75XK5tKSb7FNyeIEs4TT4jk+S4dhPeAUC5y+bDYirYgM4GC7uEnztnZyaVWQ7B381AK4Qdrwt51ZqExKbQpTUNn+EjqoTwvqNj4kqx5QUCI0ThS/YkOxJCXmPUWZbhjpCg56i+2aB6CmK2JGhn57K5mj0MNdBXA4/WnwH6XoPWJzK5Nyu2zB3nAZp+S5hpQs+p1vN1/wsjk=
+          EOF
+          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/tap-key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$RUNNER_TEMP/known_hosts"
+
+          git clone --quiet --depth 1 "git@github.com:$TAP.git" tap
+          mkdir -p tap/Formula
+          cp formula/quark.rb tap/Formula/quark.rb
+          cd tap
+          git add Formula/quark.rb
+          if git diff --cached --quiet; then
+            echo "The tap already has the formula of quark $VERSION." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          # The commit is the workflow's own, under the name of GitHub's Actions bot.
+          bot="github-actions[bot]"
+          git -c user.name="$bot" -c user.email="$bot@users.noreply.github.com" commit --quiet -m "quark $VERSION"
+          git push --quiet origin HEAD
+          echo "Pushed the formula of quark $VERSION to $TAP." >> "$GITHUB_STEP_SUMMARY"
+      - name: Forget the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/tap-key"

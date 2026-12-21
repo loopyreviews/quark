@@ -10,13 +10,15 @@ wrong, dry runs, and retries that cannot create anything twice. The
 The [quickstart](getting-started.md) installs the command and signs in. In short:
 
 ```sh
-cargo install --locked --git https://github.com/loopyreviews/quark quark-cli
+brew install loopyreviews/quark/quark
 quark auth login --server https://quark.example.com
 quark doctor
 ```
 
-`quark doctor` checks the configuration, the server, your token, the clock, that the command and
-the server are versions that work together, and the registry login.
+The quickstart has the other ways to install it: from a release, from source, or out of the
+server's image. `quark doctor` checks the configuration, the server, your token, the clock, that
+the command and the server are versions that work together, and the registry login, and says when
+a newer release of the command is out. The command [updates itself](#updating).
 
 ## Profiles
 
@@ -175,6 +177,51 @@ Every command also takes `--help`, with examples.
 The server's own docs are there for agents too: `/docs/llms.txt` lists every page,
 `/docs/llms-full.txt` is all of them in one file, and any page comes back as Markdown when asked
 for with `Accept: text/markdown`.
+
+## Updating
+
+A copy installed with Homebrew or from a release keeps itself up to date. At most once a day, a
+command starts a check in the background, which reads the feed of the newest release and
+installs it when it is newer than this copy. The check never delays the command that started it
+and never prints into its output. After an update, the next command on a terminal says so once,
+on stderr:
+
+```text
+quark updated itself: 0.2.0 -> 0.2.1.
+```
+
+To look, to update now, or to stop the automatic updates:
+
+```sh
+quark update --check      # this version, the newest, and how this copy is updated
+quark update              # update now
+quark update --auto off   # only update when asked; --auto on turns it back on
+```
+
+How a copy is updated depends on how it was installed, which `quark update --check` shows:
+
+| this copy | `quark update` |
+|---|---|
+| installed with Homebrew | runs `brew update`, then `brew upgrade loopyreviews/quark/quark` |
+| a release's executable, in a directory you can write to | downloads the release for this system, checks its size and SHA-256 against what the release names, and puts it in place of the old one in one step |
+| a release's executable, anywhere else | changes nothing, and prints the command that replaces it |
+| built from source, with `cargo install` or in a build directory | changes nothing, and says how to build the new version |
+
+Only the first two update by themselves. Automatic updates are also off when `QUARK_NO_UPDATE`
+or `CI` is set, after `quark update --auto off`, and for a Homebrew copy when Homebrew's own
+`HOMEBREW_NO_AUTO_UPDATE` is set. `quark update` works by hand in every one of these cases, and
+`quark version` and `quark doctor` say when a newer release is known.
+
+Nothing is installed that is not what the release names: a download of another size or with
+another SHA-256 is refused and the copy you have stays. A release is never replaced by an older
+one. The checks guard against a damaged or swapped download; they are not a signature.
+
+Behind a mirror of the releases, set `QUARK_UPDATE_FEED` to the address of its `latest.json`.
+
+> [!NOTE]
+> An update moves the command to the newest release, whatever version your server runs.
+> `quark doctor` warns when the command and the server differ in more than the patch version. To
+> stay on the version of a server that is upgraded later, turn automatic updates off.
 
 ## More
 

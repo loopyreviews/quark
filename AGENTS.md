@@ -43,7 +43,7 @@ values live outside the repository and are passed in at deploy time.
 | `web/` | The dashboard (React, Vite, TypeScript, plain CSS). The UI kit is `web/src/ui`. |
 | `web/docs-site` | The generator for the docs site the server serves at `/docs`, built from `docs/`. |
 | `skills/` | Agent skills shipped with the CLI. |
-| `deploy/` | Container image and Helm chart. |
+| `deploy/` | Container image and Helm chart, plus the release scripts and the Homebrew formula template for the `quark` command. |
 | `taste/` | Taste canvases the UI is built from. |
 | `docs/` | The documentation, readable on GitHub and served at `/docs`: guides, architecture, API and CLI reference. `docs/nav.yaml` lists its pages; `docs/images` holds its screenshots. |
 

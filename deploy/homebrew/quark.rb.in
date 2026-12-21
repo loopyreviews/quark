@@ -1,0 +1,40 @@
+# Written by the release workflow of @REPOSITORY@ from
+# deploy/homebrew/quark.rb.in, for each release. A change made here is lost with the next one:
+# change the template there.
+class Quark < Formula
+  desc "Queue jobs, run services and push images on a Quark cluster"
+  homepage "@REPOSITORY@"
+  version "@VERSION@"
+  license "MIT"
+
+  on_macos do
+    on_arm do
+      url "@REPOSITORY@/releases/download/v@VERSION@/quark-@VERSION@-aarch64-apple-darwin.tar.gz"
+      sha256 "@SHA256:aarch64-apple-darwin@"
+    end
+    on_intel do
+      url "@REPOSITORY@/releases/download/v@VERSION@/quark-@VERSION@-x86_64-apple-darwin.tar.gz"
+      sha256 "@SHA256:x86_64-apple-darwin@"
+    end
+  end
+
+  on_linux do
+    on_arm do
+      url "@REPOSITORY@/releases/download/v@VERSION@/quark-@VERSION@-aarch64-unknown-linux-musl.tar.gz"
+      sha256 "@SHA256:aarch64-unknown-linux-musl@"
+    end
+    on_intel do
+      url "@REPOSITORY@/releases/download/v@VERSION@/quark-@VERSION@-x86_64-unknown-linux-musl.tar.gz"
+      sha256 "@SHA256:x86_64-unknown-linux-musl@"
+    end
+  end
+
+  def install
+    bin.install "quark"
+    generate_completions_from_executable(bin/"quark", "completion")
+  end
+
+  test do
+    assert_match "quark #{version}", shell_output("#{bin}/quark --version")
+  end
+end

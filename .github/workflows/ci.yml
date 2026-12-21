@@ -83,6 +83,17 @@ jobs:
         working-directory: web
         run: npm ci && npm run typecheck && npm test && npm run build
 
+  # What a release would publish, from made-up tarballs: the checksums, the feed quark update
+  # reads, and the Homebrew formula, which has to be Ruby and name the right tarball per system.
+  release:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Check the release feed and the Homebrew formula
+        run: deploy/release/check.sh
+
   chart:
     runs-on: ubuntu-24.04
     steps:

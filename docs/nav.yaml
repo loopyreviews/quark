@@ -135,3 +135,7 @@ groups:
         slug: architecture
         icon: sitemap
         description: How the pieces fit together, the decisions behind them, and the controllers.
+      - file: docs/releasing.md
+        slug: releasing
+        icon: tag
+        description: How a release of the quark command is cut, what it publishes, and the Homebrew tap.

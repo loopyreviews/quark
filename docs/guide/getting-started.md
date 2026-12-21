@@ -6,10 +6,27 @@ gives you an invite link.
 
 <!-- steps -->
 
-1. **Install the command.** Build it from source, or on Linux copy it out of the server's image,
-   and put `quark` on your `PATH`:
+1. **Install the command.** Homebrew installs it on macOS and Linux. Without Homebrew, unpack a
+   release, build it from source, or on Linux copy it out of the server's image, and put `quark`
+   on your `PATH`:
 
    <!-- tabs -->
+
+   ```sh title="Homebrew"
+   brew install loopyreviews/quark/quark
+   ```
+
+   ```sh title="From a release"
+   # The newest version is at https://github.com/loopyreviews/quark/releases/latest
+   version=0.2.0
+   # Or x86_64-apple-darwin, aarch64-unknown-linux-musl, x86_64-unknown-linux-musl.
+   target=aarch64-apple-darwin
+   # Any directory of yours that is on your PATH.
+   dir=~/.local/bin
+   mkdir -p "$dir"
+   curl -fsSL "https://github.com/loopyreviews/quark/releases/download/v$version/quark-$version-$target.tar.gz" \
+       | tar -xzf - -C "$dir" quark
+   ```
 
    ```sh title="From source"
    cargo install --locked --git https://github.com/loopyreviews/quark quark-cli
@@ -26,6 +43,9 @@ gives you an invite link.
    ```sh
    quark version --client
    ```
+
+   Installed with Homebrew or from a release, the command
+   [keeps itself up to date](cli.md#updating).
 
 2. **Sign in.** Open your invite link to set a password, then sign in from the command:
 

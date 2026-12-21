@@ -47,6 +47,7 @@ quark service create --name demo --image ada/demo:1 --port 8080 --cpu 1 --memory
 [Quickstart](docs/guide/getting-started.md):
 
 ```sh
+brew install loopyreviews/quark/quark
 quark auth login --server https://quark.example.com
 quark doctor
 quark whoami
@@ -76,6 +77,7 @@ every setting.
 | [Architecture](docs/architecture.md) | How the pieces fit: the one server, its crates, the decisions behind them, and its controllers. |
 | [API](docs/api.md) | Every route and the types it takes and returns. |
 | [CLI reference](docs/cli.md) | Every command and flag of `quark`, from its own help. |
+| [Releasing](docs/releasing.md) | Cutting a release of the command: the tag, what it publishes, and the Homebrew tap. |
 | [Dashboard](web/README.md) | Developing the web dashboard. |
 | [Brand](brand/README.md) | The mark, the lockup, their colours, and the renders. |
 | [AGENTS.md](AGENTS.md) | The map of the repository and the working agreements. |
