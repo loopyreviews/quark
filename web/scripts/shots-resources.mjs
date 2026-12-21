@@ -4,6 +4,9 @@
 //
 //   node scripts/shots-resources.mjs <output-dir> [name-filter]
 //
+// Before each shot it lists anything that runs outside the window or out of its card; set
+// SHOTS_CHECK_ONLY=1 to run only that check, without writing images.
+//
 // Needs Google Chrome; set CHROME to its binary if it is not at the macOS default path.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -96,8 +99,50 @@ async function ids(page) {
   });
 }
 
+/**
+ * Elements that run outside the window or out of their card, unless something between them
+ * scrolls or clips on purpose. Each comes back as a short description for the problems list.
+ */
+function findOverflow() {
+  const vw = document.documentElement.clientWidth;
+  const clipped = (el, stop) => {
+    for (let p = el.parentElement; p && p !== stop; p = p.parentElement) {
+      if (/(auto|scroll|hidden|clip)/.test(getComputedStyle(p).overflowX)) {
+        return true;
+      }
+    }
+    return false;
+  };
+  const name = (el) => `${el.tagName.toLowerCase()}${el.className && typeof el.className === "string" ? "." + el.className.trim().split(/\s+/).join(".") : ""} "${(el.textContent ?? "").trim().slice(0, 40)}"`;
+  const out = [];
+  for (const el of document.querySelectorAll("#root *, .modal *")) {
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) {
+      continue;
+    }
+    if ((r.right > vw + 1 || r.left < -1) && !clipped(el, null)) {
+      out.push(`past the window by ${Math.round(Math.max(r.right - vw, -r.left))}px: ${name(el)}`);
+      continue;
+    }
+    const card = el.parentElement?.closest(".card, .modal");
+    if (card) {
+      const c = card.getBoundingClientRect();
+      if ((r.right > c.right + 1 || r.left < c.left - 1) && !clipped(el, card)) {
+        out.push(`out of its card by ${Math.round(Math.max(r.right - c.right, c.left - r.left))}px: ${name(el)}`);
+      }
+    }
+  }
+  return out.slice(0, 6);
+}
+
 async function shot(page, file, opts = {}) {
   await sleep(opts.wait ?? 700);
+  for (const o of await page.evaluate(findOverflow).catch(() => [])) {
+    problems.push(`${file}: ${o}`);
+  }
+  if (process.env.SHOTS_CHECK_ONLY) {
+    return;
+  }
   if (opts.full ?? true) {
     // A page scrolled by the steps before would draw its sticky header mid-way down the shot.
     await page.evaluate(() => window.scrollTo(0, 0));
@@ -217,7 +262,7 @@ try {
       await visit(page, `/services/${id.failed}`, `service-failed-${tag}`);
       await visit(page, `/services/${id.notebook}`, `service-events-${tag}`, { act: async (p) => (await p.$$("[role=tab]"))[1]?.click() });
       await visit(page, `/services/${id.notebook}`, `service-spec-${tag}`, { act: async (p) => (await p.$$("[role=tab]"))[2]?.click() });
-      await visit(page, `/services/${id.notebook}`, `service-addtime-${tag}`, { full: false, wait: 1200, act: async (p) => clickText(p, ".page-actions button", "Add time") });
+      await visit(page, `/services/${id.notebook}`, `service-addtime-${tag}`, { full: false, wait: 1200, act: async (p) => clickText(p, ".card button", "Add time") });
       await visit(page, `/services/${id.modelApi}`, `service-scale-${tag}`, {
         full: false,
         wait: 1200,
