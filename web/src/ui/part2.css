@@ -303,3 +303,63 @@
   gap: 4px 8px;
   min-width: 0;
 }
+
+/* ------------------------------------------------------------------ Dashboards */
+
+.figure.is-small {
+  font-size: 22px;
+  line-height: 28px;
+}
+.stat-list {
+  margin-top: 4px;
+}
+/* A table chart reaches the card's edges, like the kit's tables in a clipped card. */
+.chart-table {
+  margin: 4px -16px -16px;
+  max-height: 320px;
+  overflow: auto;
+}
+
+/* A chart in the dashboard editor: its fields on the left, its live preview on the right. */
+.chart-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 20px;
+}
+.chart-form-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.chart-form-line {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.chart-form-line > .field {
+  flex: 1;
+  min-width: 0;
+}
+.chart-form-tools {
+  display: inline-flex;
+  gap: 2px;
+  padding-bottom: 6px;
+}
+.chart-form-preview {
+  min-width: 0;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--pane);
+}
+.preview-empty {
+  height: 200px;
+}
+.grid-2.is-tight {
+  gap: 12px;
+}
+@media (max-width: 900px) {
+  .chart-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
