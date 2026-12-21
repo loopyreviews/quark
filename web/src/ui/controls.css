@@ -39,6 +39,15 @@
 .btn-block {
   width: 100%;
 }
+/* Actions that share a row equally, as at the foot of a card: Deny beside Approve. */
+.btn-row {
+  display: flex;
+  gap: 8px;
+}
+.btn-row .btn {
+  flex: 1 1 0;
+  min-width: 0;
+}
 .btn:disabled {
   opacity: 0.4;
 }
