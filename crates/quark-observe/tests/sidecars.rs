@@ -145,12 +145,15 @@ async fn pushed(State(m): State<Arc<Mock>>, h: HeaderMap) -> Result<String, Stat
     Ok(m.pushed.clone())
 }
 
-async fn pod(h: HeaderMap) -> &'static str {
+/// A workload as people write them: a script behind a file server, which sends the text format
+/// and no Content-Type to say so. Prometheus 3 refuses that unless the scrape job names what
+/// to assume.
+async fn pod(h: HeaderMap) -> axum::response::Response {
     assert!(h.get(header::AUTHORIZATION).is_none());
-    concat!(
+    axum::response::Response::new(axum::body::Body::from(concat!(
         "loss{quark_owner=\"grace\",quark_id=\"bad\",quark_fake=\"bad\",",
         "quark_pipeline=\"bad\",job=\"bad\",instance=\"bad\"} 7\n"
-    )
+    )))
 }
 
 async fn resource() -> &'static str {

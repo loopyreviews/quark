@@ -211,6 +211,32 @@ async fn distribution_checks_every_credential_and_live_permission() {
 }
 
 #[tokio::test]
+async fn what_the_registry_stores_shows_in_the_servers_own_metrics() {
+    let scrape = "metrics-token-for-tests-0123456789";
+    let s = Server::start_with(|c| {
+        c.metrics.token = Some(quark_server::config::Secret::new(scrape));
+    })
+    .await;
+    let admin = s.setup().await;
+    s.user(&admin, "grace", "member").await;
+    let key = s.token(&admin, "push", &["registry"]).await;
+    let stored = |text: String| -> Option<u64> {
+        text.lines()
+            .find_map(|l| l.strip_prefix("quark_registry_bytes "))
+            .and_then(|v| v.trim().parse::<f64>().ok())
+            .map(|v| v as u64)
+    };
+    let r = s.get("/metrics").bearer(scrape).send().await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(stored(r.text()), Some(0), "{}", r.text());
+    let data = vec![7; 300_000];
+    let r = blob(&s, &key, &data).await;
+    assert_eq!(r.status, 201, "{}", r.text());
+    let r = s.get("/metrics").bearer(scrape).send().await;
+    assert_eq!(stored(r.text()), Some(300_000), "{}", r.text());
+}
+
+#[tokio::test]
 async fn quota_is_owner_wide_and_deduplicated_even_for_an_admin_push() {
     let s = Server::start().await;
     let admin = s.setup().await;

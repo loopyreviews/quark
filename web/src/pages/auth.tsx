@@ -9,7 +9,7 @@ import { displayNameError, newPasswordError, optionalEmailError, usernameError }
 import { navigate, paths, safeNext } from "../router.ts";
 import { useSession } from "../session.tsx";
 import { Standalone, useTitle } from "../shell/frame.tsx";
-import { Button, Chips, Spinner } from "../ui/controls.tsx";
+import { Button, Spinner } from "../ui/controls.tsx";
 import { PasswordField, TextField } from "../ui/fields.tsx";
 import { useForm } from "../ui/form.ts";
 import { Icon } from "../ui/icons/Icon.tsx";
@@ -28,7 +28,7 @@ export function SignIn() {
     required: { login: "Enter your username or email.", password: "Enter your password." },
   });
   return (
-    <Standalone>
+    <Standalone art>
       <form
         className="standalone-card"
         noValidate
@@ -71,7 +71,7 @@ export function Setup() {
     },
   });
   return (
-    <Standalone>
+    <Standalone art>
       <form
         className="standalone-card is-wide"
         noValidate
@@ -120,7 +120,7 @@ export function AcceptInvite({ token }: { token: string }) {
 
   if (invite.loading) {
     return (
-      <Standalone>
+      <Standalone art>
         <div className="standalone-card" aria-busy="true">
           <Spinner size={16} />
         </div>
@@ -130,7 +130,7 @@ export function AcceptInvite({ token }: { token: string }) {
   if (invite.error || !invite.data) {
     const gone = invite.error instanceof ApiError && (invite.error.status === 404 || invite.error.status === 410 || invite.error.status === 401);
     return (
-      <Standalone>
+      <Standalone art>
         <div className="standalone-card">
           <h1 className="standalone-title">{gone ? "This invite has ended" : "This invite didn't load"}</h1>
           <div className="standalone-line">
@@ -147,7 +147,7 @@ export function AcceptInvite({ token }: { token: string }) {
   }
   const inv = invite.data;
   return (
-    <Standalone>
+    <Standalone art>
       <form
         className="standalone-card"
         noValidate
@@ -284,18 +284,13 @@ export function Device() {
         <p className="standalone-line">
           {r.client_name} wants to act as you with {r.scopes.map((s) => SCOPE_NAME[s]).join(", ")} access. Only approve a code your own terminal shows.
         </p>
-        <div className="setting-value" style={{ justifyContent: "space-between" }}>
-          <span className="mono" style={{ fontSize: 18, letterSpacing: "0.08em" }}>
-            {r.user_code}
-          </span>
-          <Chips items={r.scopes} />
-        </div>
+        <p className="standalone-code">{r.user_code}</p>
         <ErrorLine error={error} />
-        <div style={{ display: "flex", gap: 8 }}>
-          <Button size="pill" block busy={busy === "deny"} disabled={busy !== null} onClick={() => void decide(false)}>
+        <div className="btn-row">
+          <Button size="pill" busy={busy === "deny"} disabled={busy !== null} onClick={() => void decide(false)}>
             Deny
           </Button>
-          <Button tone="primary" size="pill" block busy={busy === "approve"} disabled={busy !== null} onClick={() => void decide(true)}>
+          <Button tone="primary" size="pill" busy={busy === "approve"} disabled={busy !== null} onClick={() => void decide(true)}>
             Approve
           </Button>
         </div>

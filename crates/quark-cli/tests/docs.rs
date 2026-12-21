@@ -485,53 +485,73 @@ fn the_tokenizer_reads_shell_like_a_shell() {
     assert_eq!(cmds, want);
 }
 
-/// Commands that build a whole spec from flags refuse one without a name and an image, which
-/// the parser cannot see (they are optional so `-f` can supply them). Returns what is missing.
-fn missing_spec_flags(args: &[String]) -> Option<String> {
-    let words: Vec<&str> = args
-        .iter()
-        .map(String::as_str)
-        .filter(|a| !a.starts_with('-'))
-        .take(2)
-        .collect();
-    let builds_spec = matches!(
-        words.as_slice(),
-        ["estimate", ..] | ["job", "submit"] | ["submit", ..] | ["service", "create"]
-    );
-    let has = |flag: &str| {
-        args.iter()
-            .any(|a| a == flag || a.starts_with(&format!("{flag}=")))
+/// Commands that build a whole spec from flags refuse one that is missing a part, which the
+/// parser cannot see: every part is optional so that `-f` can supply it. This builds the spec
+/// with the command's own code and returns what it would refuse the command for.
+///
+/// A command that reads a file (`-f`, `--env-file`) is left alone: the file is the reader's.
+fn spec_refusal(argv: &[String]) -> Option<String> {
+    use clap::FromArgMatches;
+    use quark_cli::cli::{Cli, Command, JobSub, ServiceSub};
+
+    let matches = quark_cli::cli::command().try_get_matches_from(argv).ok()?;
+    let cli = Cli::from_arg_matches(&matches).ok()?;
+    let job = |a: &quark_cli::cli::JobSpecArgs| {
+        (a.file.is_none() && a.env_file.is_empty())
+            .then(|| quark_cli::spec::job_spec(a).err())
+            .flatten()
     };
-    if !builds_spec || has("-f") || has("--file") || has("--help") || has("-h") {
-        return None;
-    }
-    let missing: Vec<&str> = ["--name", "--image"]
-        .into_iter()
-        .filter(|f| !has(f))
+    let refused = match &cli.command {
+        Command::Estimate(a) => job(&a.spec),
+        Command::Job(j) => match &j.command {
+            JobSub::Submit(a) => job(&a.spec),
+            _ => None,
+        },
+        Command::Service(s) => match &s.command {
+            ServiceSub::Create(a) if a.spec.file.is_none() && a.spec.env_file.is_empty() => {
+                quark_cli::spec::service_spec(&a.spec).err()
+            }
+            _ => None,
+        },
+        _ => None,
+    }?;
+    let mut said: Vec<String> = refused
+        .violations
+        .iter()
+        .map(|v| v.message.clone())
         .collect();
-    (!missing.is_empty()).then(|| missing.join(" and "))
+    if said.is_empty() {
+        said.push(refused.message.clone());
+    }
+    Some(said.join(" "))
 }
 
 #[test]
-fn a_spec_command_needs_a_name_and_an_image() {
-    let words = |s: &str| s.split(' ').map(String::from).collect::<Vec<_>>();
-    assert_eq!(
-        missing_spec_flags(&words("estimate --cpu 4 --memory 2Gi")).as_deref(),
-        Some("--name and --image")
+fn a_spec_command_is_checked_by_the_code_that_runs_it() {
+    let refusal = |s: &str| {
+        let mut argv = vec!["quark".to_string()];
+        argv.extend(s.split(' ').map(String::from));
+        spec_refusal(&argv)
+    };
+    let said = refusal("estimate --cpu 4 --memory 2Gi").unwrap();
+    assert!(said.contains("--name"), "{said}");
+    let said = refusal("service create --name demo --port 80").unwrap();
+    assert!(
+        said.contains("--image") && said.contains("--cpu and --memory"),
+        "{said}"
     );
+    let said = refusal("job submit --name a --image b").unwrap();
+    assert!(said.contains("--cpu and --memory"), "{said}");
+    assert_eq!(refusal("estimate -f train.yaml --compare cpu=2"), None);
     assert_eq!(
-        missing_spec_flags(&words("service create --name demo --port 80")).as_deref(),
-        Some("--image")
-    );
-    assert_eq!(
-        missing_spec_flags(&words("estimate -f train.yaml --compare cpu=2")),
+        refusal("job submit --name a --image b --cpu 1 --memory 1Gi"),
         None
     );
     assert_eq!(
-        missing_spec_flags(&words("job submit --name a --image b --cpu 1")),
+        refusal("service create --name a --image b --port 80 --cpu 1 --memory 1Gi --ttl 1h"),
         None
     );
-    assert_eq!(missing_spec_flags(&words("job list --name a")), None);
+    assert_eq!(refusal("job list --name a"), None);
 }
 
 #[test]
@@ -550,12 +570,10 @@ fn every_documented_command_parses() {
         argv.extend(f.args.iter().cloned());
         match quark_cli::cli::command().try_get_matches_from(&argv) {
             Ok(_) => {
-                // Inline spans name a command rather than run it. The README's opening example
-                // belongs to the project overview, not to these docs; it is reported instead.
-                let runnable = !f.inline && !f.place.starts_with("README.md");
-                if let Some(missing) = missing_spec_flags(&f.args).filter(|_| runnable) {
+                // Inline spans name a command rather than run it.
+                if let Some(why) = spec_refusal(&argv).filter(|_| !f.inline) {
                     bad.push(format!(
-                        "{}: quark {}\n    parses, but is refused without {missing}",
+                        "{}: quark {}\n    parses, but is refused: {why}",
                         f.place,
                         f.args.join(" ")
                     ));

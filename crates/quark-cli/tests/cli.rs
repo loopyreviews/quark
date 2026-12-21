@@ -901,6 +901,50 @@ fn followed_logs_stream_as_they_come() {
     );
 }
 
+/// `quark job logs -f | head -1`: once the reader has its line and leaves, the command stops.
+/// It used to take a closed stdout for the end of the stream, see that the job still ran, and
+/// reconnect every two seconds for as long as the job lived.
+#[test]
+fn following_logs_stops_when_nobody_reads_them() {
+    use std::io::{BufRead, BufReader};
+
+    let fake = Fake::start();
+    let lines: Vec<(Duration, &str)> = std::iter::once((Duration::ZERO, "one\n"))
+        .chain(std::iter::repeat_n(
+            (Duration::from_millis(150), "more\n"),
+            80,
+        ))
+        .collect();
+    fake.on(
+        "GET",
+        &format!("/jobs/{JOB}/logs"),
+        vec![Reply::stream(200, lines)],
+    );
+    fake.ok("GET", &format!("/jobs/{JOB}"), job(JOB, "train", "running"));
+    let mut child = Quark::new(&fake).spawn(&["job", "logs", JOB, "--follow"]);
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    let mut first = String::new();
+    stdout.read_line(&mut first).unwrap();
+    assert_eq!(first, "one\n");
+    // The reader leaves, as `head` does.
+    drop(stdout);
+
+    let deadline = std::time::Instant::now() + Duration::from_secs(6);
+    let status = loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            break status;
+        }
+        if std::time::Instant::now() > deadline {
+            let _ = child.kill();
+            let _ = child.wait();
+            panic!("the command kept following logs nobody reads");
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert_eq!(status.code(), Some(0));
+    assert_eq!(fake.requests("GET", &format!("/jobs/{JOB}/logs")).len(), 1);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Contexts, sign-in
 // ---------------------------------------------------------------------------------------------
@@ -1187,6 +1231,90 @@ fn password_login_turns_the_session_into_a_token() {
     assert_eq!(mint.header("x-quark-csrf"), Some("csrf456"));
     assert_eq!(mint.header("authorization"), None);
     assert_eq!(config(&q)["contexts"]["default"]["token"], "qk_minted");
+}
+
+/// A second sign-in from the same machine finds the first one's token still there under the
+/// default name. It takes the next free name instead of stopping.
+#[test]
+fn signing_in_again_from_one_machine_takes_the_next_token_name() {
+    let fake = Fake::start();
+    fake.on(
+        "POST",
+        "/auth/login",
+        vec![
+            Reply::ok(me("ada", &[]))
+                .header("set-cookie", "quark_session=sess123; HttpOnly; Path=/")
+                .header("set-cookie", "quark_csrf=csrf456; Path=/"),
+        ],
+    );
+    let taken = || Reply::error(409, "conflict", "You already have a token called that.");
+    fake.on(
+        "POST",
+        "/tokens",
+        vec![
+            taken(),
+            taken(),
+            Reply::ok(json!({"id": "t-4kz7n2qf8m", "name": "quark on test-3", "prefix": "qk_pw", "scopes": ["read", "write", "registry"], "created_at": "2026-01-05T09:00:00Z", "secret": "qk_minted"})),
+        ],
+    );
+    fake.ok("GET", "/auth/me", me("ada", &["read", "write", "registry"]));
+    let login = |q: &Quark, extra: &[&str]| {
+        let url = fake.url();
+        let mut args = vec![
+            "auth",
+            "login",
+            "--server",
+            url.as_str(),
+            "--username",
+            "ada",
+            "--password-stdin",
+        ];
+        args.extend_from_slice(extra);
+        q.run_with_stdin(&args, "correct horse battery\n")
+    };
+    let q = Quark::bare();
+    let r = login(&q, &[]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let names: Vec<String> = fake
+        .requests("POST", "/tokens")
+        .iter()
+        .map(|m| m.json()["name"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(names.len(), 3, "{names:?}");
+    assert_eq!(names[1], format!("{}-2", names[0]));
+    assert_eq!(names[2], format!("{}-3", names[0]));
+    assert_eq!(config(&q)["contexts"]["default"]["token"], "qk_minted");
+
+    // A name the person chose is theirs to change: that conflict is reported.
+    let fake = Fake::start();
+    fake.on(
+        "POST",
+        "/auth/login",
+        vec![
+            Reply::ok(me("ada", &[]))
+                .header("set-cookie", "quark_session=sess123; HttpOnly; Path=/")
+                .header("set-cookie", "quark_csrf=csrf456; Path=/"),
+        ],
+    );
+    fake.on("POST", "/tokens", vec![taken()]);
+    let q = Quark::bare();
+    let url = fake.url();
+    let r = q.run_with_stdin(
+        &[
+            "auth",
+            "login",
+            "--server",
+            url.as_str(),
+            "--username",
+            "ada",
+            "--password-stdin",
+            "--client-name",
+            "laptop",
+        ],
+        "correct horse battery\n",
+    );
+    assert_eq!(r.code, exit::CONFLICT, "{}", r.stderr);
+    assert_eq!(fake.requests("POST", "/tokens").len(), 1);
 }
 
 #[test]
@@ -2106,6 +2234,48 @@ fn a_domain_made_outside_quark_needs_no_token_and_takes_one_only_off_argv() {
     let empty = q.run_with_stdin(&[&base[..], &["--tunnel-token-stdin"]].concat(), "  \n");
     assert_eq!(empty.code, exit::USAGE);
     assert_eq!(fake.requests("POST", "/integrations/domain").len(), 3);
+}
+
+#[test]
+fn a_query_names_what_its_placeholders_stand_for() {
+    let fake = Fake::start();
+    fake.ok("POST", "/metrics/query", json!({"series": []}));
+    let q = Quark::new(&fake);
+    let r = q.run(&[
+        "metrics",
+        "query",
+        r#"pod_memory_working_set_bytes{quark_id="$job"}"#,
+        "--job",
+        "train",
+        "--json",
+    ]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let seen = fake.requests("POST", "/metrics/query");
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].param("job").as_deref(), Some("train"));
+    assert_eq!(seen[0].param("service"), None);
+    assert_eq!(seen[0].param("pipeline"), None);
+    // The query goes as written: the server puts the id in, not the shell and not the CLI.
+    assert_eq!(
+        seen[0].json()["query"],
+        r#"pod_memory_working_set_bytes{quark_id="$job"}"#
+    );
+
+    let r = q.run(&[
+        "metrics",
+        "query",
+        "up",
+        "--service",
+        "api",
+        "--pipeline",
+        "nightly",
+        "--json",
+    ]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let seen = fake.requests("POST", "/metrics/query");
+    assert_eq!(seen[1].param("service").as_deref(), Some("api"));
+    assert_eq!(seen[1].param("pipeline").as_deref(), Some("nightly"));
+    assert_eq!(seen[1].param("job"), None);
 }
 
 #[test]

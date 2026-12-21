@@ -61,18 +61,35 @@ Name metrics in lowercase with underscores and a unit suffix where there is one
 
 ## Labels and queries
 
-Every series carries `quark_owner`, `quark_kind` (`job` or `service`), `quark_id`, `quark_name`
-and `quark_pipeline`. Select by them; your queries only ever see your own series.
+Every series a workload serves or pushes carries `quark_owner`, `quark_kind` (`job` or
+`service`), `quark_id`, `quark_name` and `quark_pipeline`. Select by them; your queries only
+ever see your own series.
 
 ```sh
 quark metrics query 'train_loss{quark_name="train"}' --json                 # instant
 quark metrics query 'train_loss{quark_pipeline="moons"}' --since 1h --json  # range
-quark metrics query 'rate(pod_cpu_usage_seconds_total{quark_name="train"}[5m])' --since 30m
 ```
 
-The platform adds per pod `pod_cpu_usage_seconds_total` (use `rate(...[5m])` for cores in use)
-and `pod_memory_working_set_bytes`, and per owner `quark_owner_cu_rate` (CU per hour held now).
-An empty result right after starting is normal: wait for the first push or scrape.
+The platform adds figures about the work itself:
+
+- `pod_cpu_usage_seconds_total` (use `rate(...[5m])` for cores in use) and
+  `pod_memory_working_set_bytes`, per pod, measured by the node. **These carry `quark_id` and
+  `pod` but not `quark_name` or `quark_pipeline`: select them by `quark_id`.** A selector on the
+  name or pipeline returns nothing for them.
+- `quark_workload_cu_used`: compute units a running workload has used so far, with every label.
+- `quark_owner_cu_rate` (CU per hour held now) and `quark_cu_used{window="week"|"month"}`.
+
+`--job`, `--service` and `--pipeline` take a name (or an id) and let the query say `$job`,
+`$service` (the id, for `quark_id`) and `$pipeline`, so no id needs looking up:
+
+```sh
+quark metrics query 'rate(pod_cpu_usage_seconds_total{quark_id="$job"}[5m])' --job train --since 30m --json
+quark metrics query 'quark_workload_cu_used{quark_pipeline="$pipeline"}' --pipeline moons --json
+```
+
+An empty result right after starting is normal: wait for the first push or scrape. If a
+scraped workload stays empty, ask whether the scrape works: `up{quark_id="$job"}` with
+`--job <name>` is 1 when it does and 0 when the port, the path or the format is wrong.
 
 ## Dashboards
 
@@ -96,8 +113,9 @@ dashboards:
       - {title: Learning rate, query: 'train_learning_rate{quark_id="$job"}'}
       - {title: Throughput, query: 'train_samples_per_second{quark_id="$job"}'}
       - {title: Held-out accuracy, query: 'eval_accuracy{quark_pipeline="$pipeline"}', kind: stat, unit: percentunit, width: 6}
-      - {title: CPU, query: 'rate(pod_cpu_usage_seconds_total{quark_pipeline="$pipeline"}[5m])', legend: '{{quark_name}}'}
-      - {title: Memory, query: 'pod_memory_working_set_bytes{quark_pipeline="$pipeline"}', unit: bytes, legend: '{{quark_name}}'}
+      - {title: CPU, query: 'rate(pod_cpu_usage_seconds_total{quark_id="$job"}[5m])', legend: '{{pod}}'}
+      - {title: Memory, query: 'pod_memory_working_set_bytes{quark_id="$job"}', unit: bytes, legend: '{{pod}}'}
+      - {title: Compute units used, query: 'quark_workload_cu_used{quark_id="$job"}', kind: stat, width: 6}
       - {title: Compute units per hour held, query: quark_owner_cu_rate, kind: stat, width: 6}
 ```
 

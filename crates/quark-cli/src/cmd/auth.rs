@@ -107,10 +107,10 @@ fn login(ctx: &Ctx, a: LoginArgs) -> Result<i32> {
                 .json(json!({"login": username, "password": password}))
                 .action("sign in"),
         )?;
-        let created = mint_token(
+        let created = mint_named(
             &anon,
             &reply,
-            client_name(a.client_name.clone()),
+            a.client_name.clone(),
             scopes(a.scopes.clone()),
         )?;
         (created.secret, Some(created.token.id))
@@ -160,6 +160,33 @@ fn finish_login(
         me.user.username
     ));
     show(ctx, &v, render::me)
+}
+
+/// Creates the token a password sign-in ends with. Signing in again from the same machine must
+/// not trip over the token the last sign-in left there: the default name gets a number when it
+/// is taken, as the server does for a sign-in approved in a browser. A name the person chose
+/// with `--client-name` is theirs to change, so that conflict is reported.
+fn mint_named(
+    c: &Client,
+    session: &Reply,
+    explicit: Option<String>,
+    scopes: Vec<Scope>,
+) -> Result<CreatedToken> {
+    let base = client_name(explicit.clone());
+    let mut n = 1;
+    loop {
+        let name = if n == 1 {
+            base.clone()
+        } else {
+            format!("{base}-{n}")
+        };
+        match mint_token(c, session, name, scopes.clone()) {
+            Err(e) if explicit.is_none() && n < 50 && e.code == ErrorCode::Conflict.as_str() => {
+                n += 1;
+            }
+            other => return other,
+        }
+    }
 }
 
 /// Turns a browser session into an API token: the session cookie authenticates `POST /tokens`

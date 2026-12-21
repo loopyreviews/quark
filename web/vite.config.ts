@@ -11,11 +11,14 @@ import { mockApi } from "./mock/plugin.ts";
 
 const BRAND = fileURLToPath(new URL("../brand/", import.meta.url));
 
-/** The files the browser asks for by URL, served from `brand/` rather than copied into `web/`. */
-const BRAND_FILES: Record<string, string> = {
-  "favicon.svg": "image/svg+xml",
-  "apple-touch-icon.png": "image/png",
-  "og.png": "image/png",
+/**
+ * The files the browser asks for by URL, served from `brand/` rather than copied into `web/`:
+ * the name under `/brand/`, then where it lives in `brand/` and its type.
+ */
+const BRAND_FILES: Record<string, { from: string; type: string }> = {
+  "favicon.svg": { from: "favicon.svg", type: "image/svg+xml" },
+  "apple-touch-icon.png": { from: "apple-touch-icon.png", type: "image/png" },
+  "social.jpg": { from: "renders/social.jpg", type: "image/jpeg" },
 };
 
 /**
@@ -28,18 +31,18 @@ function brandAssets(): Plugin {
     configureServer(server) {
       server.middlewares.use("/brand", (req, res, next) => {
         const name = (req.url ?? "").replace(/^\//, "").split("?")[0];
-        const type = BRAND_FILES[name];
-        if (!type) {
+        const file = BRAND_FILES[name];
+        if (!file) {
           next();
           return;
         }
-        res.setHeader("Content-Type", type);
-        res.end(readFileSync(BRAND + name));
+        res.setHeader("Content-Type", file.type);
+        res.end(readFileSync(BRAND + file.from));
       });
     },
     generateBundle() {
-      for (const name of Object.keys(BRAND_FILES)) {
-        this.emitFile({ type: "asset", fileName: `brand/${name}`, source: readFileSync(BRAND + name) });
+      for (const [name, file] of Object.entries(BRAND_FILES)) {
+        this.emitFile({ type: "asset", fileName: `brand/${name}`, source: readFileSync(BRAND + file.from) });
       }
     },
   };
