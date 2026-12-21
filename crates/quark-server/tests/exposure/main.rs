@@ -12,6 +12,7 @@ mod gateway;
 mod integrations;
 mod metrics;
 mod own_address;
+mod same_site;
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -539,6 +540,20 @@ pub async fn upstream() -> SocketAddr {
                 }
             };
             return axum::body::Body::from_stream(s).into_response();
+        }
+        if path == "/set-cookie" {
+            let names = req
+                .uri()
+                .query()
+                .and_then(|q| q.strip_prefix("c="))
+                .unwrap_or("")
+                .to_string();
+            let mut resp = "set".into_response();
+            for name in names.split(',').filter(|n| !n.is_empty()) {
+                resp.headers_mut()
+                    .append("set-cookie", format!("{name}=1; Path=/").parse().unwrap());
+            }
+            return resp;
         }
         let mut headers = serde_json::Map::new();
         for (k, v) in req.headers() {
