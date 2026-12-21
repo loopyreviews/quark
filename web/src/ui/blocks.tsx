@@ -1,39 +1,9 @@
-// Pieces the resource pages share, kept in the kit so no page styles its own: the state for a part
-// of the server that is switched off, a list of cards that makes one clear choice, code annotated
-// line by line, a chain of stages, and a value that must be copied whole on its own line.
+// Pieces the resource pages share, kept in the kit so no page styles its own: a list of cards that
+// makes one clear choice, code annotated line by line, a chain of stages, and a value that must be copied whole on its own line.
 import { useRef, type CSSProperties, type ReactNode } from "react";
-import { ApiError } from "../api/client.ts";
 import { Avatar } from "./controls.tsx";
 import { Icon, type IconName } from "./icons/Icon.tsx";
 import "./blocks.css";
-
-// ------------------------------------------------------------------------------- PartOff
-
-/** The server runs without the part that serves this route (`not_configured`, 501). */
-export function isPartOff(e: unknown): e is ApiError {
-  return e instanceof ApiError && e.code === "not_configured";
-}
-
-/**
- * A part of the server that is switched off. It is a state the server is allowed to be in, not a
- * failure: no red and no retry. It says what is missing in the server's own words, and the hint
- * (who can switch it on) as the server wrote it.
- */
-export function PartOff({ title, error, compact }: { title: string; error: unknown; compact?: boolean }) {
-  const message = error instanceof ApiError ? error.message : "This server does not offer this part.";
-  const hint = error instanceof ApiError && error.hint ? error.hint : "Whoever runs the server switches its parts on in its configuration.";
-  return (
-    <div className={`part-off ${compact ? "is-compact" : ""}`} role="status">
-      <span className="part-off-icon" aria-hidden="true">
-        <Icon name="plug-off" size={19} />
-      </span>
-      <div className="part-off-title">{title}</div>
-      <div className="part-off-line">
-        {message} {hint}
-      </div>
-    </div>
-  );
-}
 
 // ------------------------------------------------------------------------------- Notice
 

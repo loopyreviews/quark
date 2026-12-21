@@ -175,8 +175,9 @@ interface Account extends User {
   password: string;
 }
 
-/** `parts-off`: the default world on a server run without the registry, integrations and control pages. */
-export type Scenario = "default" | "setup" | "empty" | "down" | "slow" | "parts-off";
+/** `parts-off`: the default world on a server run without the registry, integrations and control pages.
+ * `off` runs without metrics, Grafana and dashboards (see part2.ts). */
+export type Scenario = "default" | "setup" | "empty" | "down" | "slow" | "parts-off" | "off";
 
 export class World {
   readonly t0 = Date.now();

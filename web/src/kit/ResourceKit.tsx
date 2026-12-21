@@ -1,17 +1,10 @@
 // The kit's blocks for the resource pages (ui/blocks.tsx), in every state, for the kit page.
 import { useState } from "react";
-import { ApiError } from "../api/client.ts";
-import { AnnotatedCode, Chain, ChoiceList, Notice, PartOff, PersonChips, ValueLine, ValueLines, type Choice } from "../ui/blocks.tsx";
+import { AnnotatedCode, Chain, ChoiceList, Notice, PersonChips, ValueLine, ValueLines, type Choice } from "../ui/blocks.tsx";
 import { Button, CopyButton, StatePill } from "../ui/controls.tsx";
 import { TextField } from "../ui/fields.tsx";
 import { Icon } from "../ui/icons/Icon.tsx";
 import { Card, Row, Rows, Section } from "../ui/page.tsx";
-
-const OFF = new ApiError(501, {
-  code: "not_configured",
-  message: "This server does not offer control pages.",
-  hint: "Whoever runs it switches them on in its configuration.",
-});
 
 const MANIFEST = `pipeline: moons
 jobs:
@@ -36,16 +29,6 @@ export function ResourceBlocks() {
   ];
   return (
     <>
-      <Section title="A part that is off">
-        <div className="grid-2 is-top">
-          <Card>
-            <PartOff title="Control pages are off" error={OFF} />
-          </Card>
-          <Card>
-            <PartOff compact title="Integrations are off" error={null} />
-          </Card>
-        </div>
-      </Section>
       <Section title="One clear choice">
         <Card pad>
           <ChoiceList label="Who can open it" value={choice} options={options} onChange={setChoice}>

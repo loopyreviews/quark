@@ -1,42 +1,5 @@
-/* Pieces added for the resource pages: a part of the server that is switched off, a list of
-   cards that makes one clear choice, code annotated line by line, a chain of jobs in dependency
-   order, and a value that must be copied on its own line. Tokens only; both themes come from them. */
-
-/* ------------------------------------------------------------------ A part that is off */
-
-/* Not an error: no red, no retry. The plug is drawn in the soft ink, the words in the server's. */
-.part-off {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 6px;
-  padding: 44px 16px;
-  text-align: center;
-}
-.part-off-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  margin-bottom: 6px;
-  border-radius: 50%;
-  background: var(--tint);
-  color: var(--ink-soft);
-}
-.part-off-title {
-  font-size: 15px;
-  line-height: 20px;
-}
-.part-off-line {
-  max-width: 440px;
-  color: var(--ink-soft);
-  font-size: 13px;
-  line-height: 18px;
-}
-.part-off.is-compact {
-  padding: 26px 16px;
-}
+/* Pieces added for the resource pages: a list of cards that makes one clear choice, code annotated
+   line by line, a chain of jobs in dependency order, and a value that must be copied on its own line. Tokens only; both themes come from them. */
 
 /* ------------------------------------------------------------------ One clear choice */
 

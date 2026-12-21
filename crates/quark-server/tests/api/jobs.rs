@@ -441,3 +441,270 @@ async fn logs_are_live_then_archived_and_follow_ends_with_the_job() {
         r.text()
     );
 }
+
+/// Opens a followed read of a job's log.
+async fn follow(s: &Server, who: &Session, id: &str) -> Stream {
+    let stream = s
+        .get(&format!("/api/v1/jobs/{id}/logs?follow=true"))
+        .session(who)
+        .stream()
+        .await;
+    assert_eq!(stream.status, 200);
+    stream
+}
+
+#[tokio::test]
+async fn a_log_followed_before_the_container_starts_begins_when_it_does() {
+    let s = Server::start().await;
+    let ada = s.setup().await;
+    let grace = s.user(&ada, "grace", "member").await;
+    let job = submit(&s, &grace, train("short")).await;
+    let id = job["id"].as_str().unwrap().to_string();
+    s.settle().await;
+    let pod = format!("{id}-1-0");
+
+    // The pod is there and its container is not: the node refuses to read a log.
+    let mut stream = follow(&s, &grace, &id).await;
+    assert!(!stream.ends_within(Duration::from_millis(1200)).await);
+
+    s.run_pods("grace", &id).await;
+    s.cluster.log("quark-grace", &pod, "step 1\n").unwrap();
+    let text = stream.read_until("step 1", Duration::from_secs(5)).await;
+    assert_eq!(text, "step 1\n");
+    s.finish_pods("grace", &id, 0).await;
+    s.settle().await;
+    assert!(stream.ends_within(Duration::from_secs(10)).await);
+}
+
+#[tokio::test]
+async fn a_job_over_before_its_follower_looks_again_still_hands_over_its_log() {
+    let s = Server::start().await;
+    let ada = s.setup().await;
+    let grace = s.user(&ada, "grace", "member").await;
+    let job = submit(&s, &grace, train("blink")).await;
+    let id = job["id"].as_str().unwrap().to_string();
+    s.settle().await;
+    let pod = format!("{id}-1-0");
+    let mut stream = follow(&s, &grace, &id).await;
+
+    // It runs, writes and ends, and its log is archived and its pod deleted, between two looks.
+    s.run_pods("grace", &id).await;
+    s.cluster.log("quark-grace", &pod, "only line\n").unwrap();
+    s.finish_pods("grace", &id, 0).await;
+    s.settle().await;
+    let r = s
+        .get(&format!("/api/v1/jobs/{id}"))
+        .session(&grace)
+        .send()
+        .await;
+    assert_eq!(r.json()["state"], "succeeded");
+
+    let text = stream.read_until("only line", Duration::from_secs(5)).await;
+    assert_eq!(text, "only line\n");
+    assert!(stream.ends_within(Duration::from_secs(10)).await);
+}
+
+#[tokio::test]
+async fn a_follower_of_a_pod_that_never_starts_is_let_go_with_it() {
+    let s = Server::start().await;
+    let ada = s.setup().await;
+    let grace = s.user(&ada, "grace", "member").await;
+    let job = submit(&s, &grace, train("stuck")).await;
+    let id = job["id"].as_str().unwrap().to_string();
+    s.settle().await;
+    let mut stream = follow(&s, &grace, &id).await;
+    assert!(!stream.ends_within(Duration::from_millis(700)).await);
+
+    let r = s
+        .post(&format!("/api/v1/jobs/{id}/cancel"))
+        .session(&grace)
+        .send()
+        .await;
+    assert!(r.status < 300, "{}", r.text());
+    s.settle().await;
+    assert!(stream.ends_within(Duration::from_secs(10)).await);
+}
+
+#[tokio::test]
+async fn a_node_that_fails_to_read_a_log_is_waited_out_or_reported_without_its_words() {
+    use quark_kube::{ClusterError, Operation};
+    let s = Server::start().await;
+    let ada = s.setup().await;
+    let grace = s.user(&ada, "grace", "member").await;
+    let job = submit(&s, &grace, train("quiet")).await;
+    let id = job["id"].as_str().unwrap().to_string();
+    s.settle().await;
+    let pod = format!("{id}-1-0");
+    let words = "open /var/node-a/pods/logs/main.log: no such file or directory";
+
+    // Before the container starts, some nodes answer a failure of their own instead of a
+    // refusal. Nothing is wrong yet: the reader waits, and reads nothing about it.
+    s.cluster
+        .fail_next(Operation::Logs, ClusterError::Unavailable(words.into()));
+    let r = s
+        .get(&format!("/api/v1/jobs/{id}/logs"))
+        .session(&grace)
+        .send()
+        .await;
+    assert_eq!(r.status, 200);
+    assert_eq!(r.text(), "");
+    s.cluster
+        .fail_next(Operation::Logs, ClusterError::Unavailable(words.into()));
+    let mut stream = follow(&s, &grace, &id).await;
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    s.run_pods("grace", &id).await;
+    s.cluster.log("quark-grace", &pod, "step 1\n").unwrap();
+    let text = stream.read_until("step 1", Duration::from_secs(5)).await;
+    assert_eq!(text, "step 1\n");
+
+    // Once it runs, a failed read is said to have failed, in Quark's words and not the node's.
+    s.cluster
+        .fail_next(Operation::Logs, ClusterError::Unavailable(words.into()));
+    let r = s
+        .get(&format!("/api/v1/jobs/{id}/logs"))
+        .session(&grace)
+        .send()
+        .await;
+    assert_eq!(
+        r.text(),
+        format!("[quark] The log of {pod} cannot be read right now.\n")
+    );
+}
+
+#[tokio::test]
+async fn a_followed_job_is_sent_each_attempt_in_turn() {
+    let s = Server::start().await;
+    let ada = s.setup().await;
+    let grace = s.user(&ada, "grace", "member").await;
+    let mut spec = train("flaky");
+    spec["retries"] = json!(1);
+    let job = submit(&s, &grace, spec).await;
+    let id = job["id"].as_str().unwrap().to_string();
+    s.settle().await;
+    let mut stream = follow(&s, &grace, &id).await;
+
+    s.run_pods("grace", &id).await;
+    s.cluster
+        .log("quark-grace", &format!("{id}-1-0"), "try 1\n")
+        .unwrap();
+    let text = stream.read_until("try 1", Duration::from_secs(5)).await;
+    assert_eq!(text, "try 1\n");
+    s.finish_pods("grace", &id, 3).await;
+    s.settle().await;
+    let r = s
+        .get(&format!("/api/v1/jobs/{id}"))
+        .session(&grace)
+        .send()
+        .await;
+    assert_eq!(r.json()["state"], "queued", "{}", r.text());
+
+    // The retry is admitted a while later. Its log comes on the stream the reader has open.
+    assert!(!stream.ends_within(Duration::from_millis(1500)).await);
+    s.settle().await;
+    s.run_pods("grace", &id).await;
+    s.cluster
+        .log("quark-grace", &format!("{id}-2-0"), "try 2\n")
+        .unwrap();
+    let text = stream.read_until("try 2", Duration::from_secs(5)).await;
+    assert_eq!(text, "try 1\ntry 2\n");
+    s.finish_pods("grace", &id, 0).await;
+    s.settle().await;
+    assert!(stream.ends_within(Duration::from_secs(10)).await);
+
+    // Naming an attempt reads that one alone, and following it ends with it.
+    let mut first = s
+        .get(&format!("/api/v1/jobs/{id}/logs?follow=true&attempt=1"))
+        .session(&grace)
+        .stream()
+        .await;
+    let text = first.read_until("try 2", Duration::from_secs(3)).await;
+    assert_eq!(text, "try 1\n");
+}
+
+#[tokio::test]
+async fn a_followed_log_the_cluster_cuts_short_is_read_on_without_a_gap() {
+    let s = Server::start().await;
+    let ada = s.setup().await;
+    let grace = s.user(&ada, "grace", "member").await;
+    let job = submit(&s, &grace, train("long")).await;
+    let id = job["id"].as_str().unwrap().to_string();
+    s.settle().await;
+    s.run_pods("grace", &id).await;
+    let pod = format!("{id}-1-0");
+    s.cluster.log("quark-grace", &pod, "a\n").unwrap();
+    let mut stream = follow(&s, &grace, &id).await;
+    assert_eq!(stream.read_until("a", Duration::from_secs(5)).await, "a\n");
+
+    // The node ends the stream while the container runs, and the container writes on.
+    s.cluster.cut_logs("quark-grace", &pod, false).unwrap();
+    s.cluster.log("quark-grace", &pod, "b\n").unwrap();
+    assert_eq!(
+        stream.read_until("b", Duration::from_secs(5)).await,
+        "a\nb\n"
+    );
+    // The same when the stream breaks off with an error.
+    s.cluster.cut_logs("quark-grace", &pod, true).unwrap();
+    s.cluster.log("quark-grace", &pod, "c\n").unwrap();
+    assert_eq!(
+        stream.read_until("c", Duration::from_secs(5)).await,
+        "a\nb\nc\n"
+    );
+    s.cluster.log("quark-grace", &pod, "d\n").unwrap();
+    assert_eq!(
+        stream.read_until("d", Duration::from_secs(5)).await,
+        "a\nb\nc\nd\n"
+    );
+    s.finish_pods("grace", &id, 0).await;
+    s.settle().await;
+    assert!(stream.ends_within(Duration::from_secs(10)).await);
+}
+
+#[tokio::test]
+async fn a_log_that_breaks_off_as_the_job_ends_is_finished_from_what_was_kept() {
+    let s = Server::start().await;
+    let ada = s.setup().await;
+    let grace = s.user(&ada, "grace", "member").await;
+    let job = submit(&s, &grace, train("last-words")).await;
+    let id = job["id"].as_str().unwrap().to_string();
+    s.settle().await;
+    s.run_pods("grace", &id).await;
+    let pod = format!("{id}-1-0");
+    s.cluster.log("quark-grace", &pod, "a\n").unwrap();
+    let mut stream = follow(&s, &grace, &id).await;
+    assert_eq!(stream.read_until("a", Duration::from_secs(5)).await, "a\n");
+
+    s.cluster.cut_logs("quark-grace", &pod, true).unwrap();
+    s.cluster.log("quark-grace", &pod, "b\n").unwrap();
+    s.finish_pods("grace", &id, 0).await;
+    s.settle().await;
+    assert_eq!(
+        stream.read_until("b", Duration::from_secs(5)).await,
+        "a\nb\n"
+    );
+    assert!(stream.ends_within(Duration::from_secs(10)).await);
+}
+
+#[tokio::test]
+async fn a_follower_is_told_once_that_a_log_cannot_be_read_and_reads_on_when_it_can() {
+    use quark_kube::{ClusterError, Operation};
+    let s = Server::start().await;
+    let ada = s.setup().await;
+    let grace = s.user(&ada, "grace", "member").await;
+    let job = submit(&s, &grace, train("patchy")).await;
+    let id = job["id"].as_str().unwrap().to_string();
+    s.settle().await;
+    s.run_pods("grace", &id).await;
+    let pod = format!("{id}-1-0");
+    s.cluster.log("quark-grace", &pod, "a\n").unwrap();
+    for _ in 0..2 {
+        s.cluster.fail_next(
+            Operation::Logs,
+            ClusterError::Unavailable("dial tcp node-a:10250: connection refused".into()),
+        );
+    }
+    let mut stream = follow(&s, &grace, &id).await;
+    assert_eq!(
+        stream.read_until("a\n", Duration::from_secs(10)).await,
+        format!("[quark] The log of {pod} cannot be read right now.\na\n")
+    );
+}

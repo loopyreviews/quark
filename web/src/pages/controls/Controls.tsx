@@ -10,7 +10,7 @@ import { exposureOf } from "../../lib/services.ts";
 import { navigate, paths } from "../../router.ts";
 import { useMe } from "../../session.tsx";
 import { useTitle } from "../../shell/frame.tsx";
-import { PartOff, isPartOff } from "../../ui/blocks.tsx";
+import { PartOff, isOff } from "../../ui/PartOff.tsx";
 import { Button, CopyButton, IconButton, copyText } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/icons/Icon.tsx";
 import { Menu, MenuRow, MenuSeparator, Modal, useMenu } from "../../ui/overlay.tsx";
@@ -109,7 +109,7 @@ export function Controls() {
         New control
       </Button>
     );
-  if (isPartOff(list.error)) {
+  if (isOff(list.error)) {
     return (
       <Page>
         <PageHeader title="Controls" />

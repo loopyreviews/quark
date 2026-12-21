@@ -5,7 +5,10 @@ use std::time::Duration;
 use quark_model::{Estimate, Job, JobState, exit, job::reason};
 use serde_json::{Map, Value, json};
 
-use super::{done, job_path, list_limit, pipe_stream, poll, resolve_job, resolve_jobs, show};
+use super::{
+    Piped, copy_stream, done, job_path, list_limit, pipe_stream, poll, resolve_job, resolve_jobs,
+    show,
+};
 use crate::Ctx;
 use crate::cli::{
     EstimateArgs, JobListArgs, JobSub, JobSubmitArgs, JobWaitTarget, QueueArgs, check_job_states,
@@ -320,7 +323,7 @@ fn to_value<T: serde::Serialize>(v: &T) -> Result<Value> {
 /// Prints logs once (no follow).
 fn stream_once(c: &Client, call: Call) -> Result<i32> {
     let resp = c.stream(call)?;
-    if !pipe_stream(resp)? {
+    if pipe_stream(resp)? == Piped::Broke {
         return Err(
             CliError::unavailable("The log stream broke off before it ended.")
                 .hint("Run the command again; --tail limits how much is sent."),
@@ -331,6 +334,10 @@ fn stream_once(c: &Client, call: Call) -> Result<i32> {
 
 /// Streams logs until the job ends, reconnecting if the stream breaks while it still runs, then
 /// exits with the job's outcome.
+///
+/// The server sends a followed job each attempt in turn, from the first line of each, and
+/// picks a log up where the cluster cut it. What is left to do here is to come back when the
+/// connection to the server itself is lost.
 fn follow_logs(
     ctx: &Ctx,
     c: &Client,
@@ -339,17 +346,51 @@ fn follow_logs(
     timeout: Option<Duration>,
 ) -> Result<i32> {
     let start = std::time::Instant::now();
+    // The attempt the reader named, if any: its log alone is read, and following ends with it.
+    let named: Option<u32> = call
+        .query
+        .iter()
+        .find(|(k, _)| k == "attempt")
+        .and_then(|(_, v)| v.parse().ok());
+    let first = call.clone();
     let mut call = call;
+    let mut written = 0u64;
     loop {
         let resp = c.stream(call.clone());
         let ended_cleanly = match resp {
-            Ok(r) => pipe_stream(r)?,
+            Ok(r) => {
+                let (how, n) = copy_stream(r)?;
+                written += n;
+                match how {
+                    Piped::Ended => true,
+                    Piped::Broke => false,
+                    // The reader left, as `head` does after its lines. The job is not ours to
+                    // judge any more: stop without waiting for it.
+                    Piped::Unread => return Ok(exit::OK),
+                }
+            }
             Err(e) if e.exit == exit::UNAVAILABLE => false,
             Err(e) => return Err(e),
         };
         let job: Job = parse(&c.get(&job_path(id))?)?;
         if job.state.is_terminal() {
+            // A job can be over before a line of it was followed. Its log is kept: read it
+            // once, so following a job that has ended shows what it wrote.
+            if written == 0 {
+                let mut once = first.clone();
+                once.query.retain(|(k, _)| k != "follow");
+                if let Ok(r) = c.stream(once)
+                    && copy_stream(r)?.0 == Piped::Unread
+                {
+                    return Ok(exit::OK);
+                }
+            }
             return finish_job(ctx, &job, false);
+        }
+        // The named attempt is over and the job has gone on to another: nothing more of it
+        // will be written.
+        if ended_cleanly && named.is_some_and(|n| job.attempt > n) {
+            return Ok(exit::OK);
         }
         if let Some(t) = timeout
             && start.elapsed() >= t
@@ -368,11 +409,13 @@ fn follow_logs(
                 "The log stream broke off; reconnecting. Lines written in between may be missing.",
             );
         }
-        // The job has not started writing logs yet, or the stream closed early: wait a moment,
-        // then pick up only new lines.
+        // The stream closed early: wait a moment and come back. Lines already printed are not
+        // asked for again; with none printed, the first question still stands.
         std::thread::sleep(Duration::from_secs(2));
-        call.query.retain(|(k, _)| k != "tail" && k != "since");
-        call = call.query("tail", 0);
+        if written > 0 {
+            call.query.retain(|(k, _)| k != "tail" && k != "since");
+            call = call.query("tail", 0);
+        }
     }
 }
 

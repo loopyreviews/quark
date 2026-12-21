@@ -13,7 +13,8 @@ import { nameError } from "../../lib/validation.ts";
 import { navigate, paths } from "../../router.ts";
 import { useInfo, useMe } from "../../session.tsx";
 import { useTitle } from "../../shell/frame.tsx";
-import { ChoiceList, PartOff, ValueLine, ValueLines, isPartOff, type Choice } from "../../ui/blocks.tsx";
+import { ChoiceList, ValueLine, ValueLines, type Choice } from "../../ui/blocks.tsx";
+import { PartOff, isOff } from "../../ui/PartOff.tsx";
 import { Button, CopyButton } from "../../ui/controls.tsx";
 import { CheckRow, SearchField, TextField } from "../../ui/fields.tsx";
 import { useForm } from "../../ui/form.ts";
@@ -158,7 +159,7 @@ export function NewControl() {
   const [refused, setOff] = useState<unknown>(null);
   // Ask first, so nobody fills in a form for a part the server doesn't have.
   const probe = useResource((signal) => listControls({ signal }), []);
-  const off = refused ?? (isPartOff(probe.error) ? probe.error : null);
+  const off = refused ?? (isOff(probe.error) ? probe.error : null);
   const rules = useMemo(
     () => ({
       name: (v: string) => nameError("Name", v.trim()),
@@ -279,7 +280,7 @@ export function NewControl() {
             try {
               setMade(await createControl(spec, keyFor(JSON.stringify(spec))));
             } catch (err) {
-              if (isPartOff(err)) {
+              if (isOff(err)) {
                 setOff(err);
                 return;
               }

@@ -11,7 +11,7 @@ import { retentionLine, toRetention, toValues, type RetentionValues } from "../.
 import { navigate, paths } from "../../router.ts";
 import { useMe } from "../../session.tsx";
 import { useTitle } from "../../shell/frame.tsx";
-import { PartOff, isPartOff } from "../../ui/blocks.tsx";
+import { PartOff, isOff } from "../../ui/PartOff.tsx";
 import { Avatar, Badge, Button, Chip, IconButton, copyText } from "../../ui/controls.tsx";
 import { TextField } from "../../ui/fields.tsx";
 import { Menu, MenuRow, MenuSeparator, Modal, useMenu } from "../../ui/overlay.tsx";
@@ -228,7 +228,7 @@ export function RepositoryPage({ repo }: { repo: string }) {
       <Page>
         <PageHeader title={repo} back={back} />
         <Card>
-          {isPartOff(info.error) ? (
+          {isOff(info.error) ? (
             <PartOff title="The image registry is off" error={info.error} />
           ) : missing ? (
             <EmptyState icon="search" title="No such repository" line={`Nothing has been pushed to ${repo}.`} action={<Button onClick={() => navigate(paths.images())}>All images</Button>} />

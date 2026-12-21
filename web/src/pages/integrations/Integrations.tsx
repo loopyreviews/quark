@@ -7,7 +7,8 @@ import { useResource } from "../../lib/resource.ts";
 import { navigate, paths } from "../../router.ts";
 import { useMe } from "../../session.tsx";
 import { useTitle } from "../../shell/frame.tsx";
-import { Notice, PartOff, isPartOff } from "../../ui/blocks.tsx";
+import { Notice } from "../../ui/blocks.tsx";
+import { PartOff, isOff } from "../../ui/PartOff.tsx";
 import { Button } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/icons/Icon.tsx";
 import { Card, EmptyState, ErrorState, Page, PageHeader, Row, Rows, RowsSkeleton, Section } from "../../ui/page.tsx";
@@ -50,7 +51,7 @@ export function Integrations() {
     </Button>
   ) : null;
 
-  if (isPartOff(list.error)) {
+  if (isOff(list.error)) {
     return (
       <Page>
         <PageHeader title="Integrations" />

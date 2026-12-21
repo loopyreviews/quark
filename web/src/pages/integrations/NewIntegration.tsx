@@ -11,7 +11,8 @@ import { nameError } from "../../lib/validation.ts";
 import { navigate, paths } from "../../router.ts";
 import { useMe } from "../../session.tsx";
 import { useTitle } from "../../shell/frame.tsx";
-import { ChoiceList, PartOff, isPartOff, type Choice } from "../../ui/blocks.tsx";
+import { ChoiceList, type Choice } from "../../ui/blocks.tsx";
+import { PartOff, isOff } from "../../ui/PartOff.tsx";
 import { Button } from "../../ui/controls.tsx";
 import { PasswordField, TextField } from "../../ui/fields.tsx";
 import { useForm } from "../../ui/form.ts";
@@ -88,7 +89,7 @@ export function NewIntegration() {
     return keys.current.get(k)!;
   };
   const back = { href: paths.integrations(), label: "Integrations" };
-  const off = refused ?? (isPartOff(probe.error) ? probe.error : null);
+  const off = refused ?? (isOff(probe.error) ? probe.error : null);
 
   if (off) {
     return (
@@ -166,7 +167,7 @@ export function NewIntegration() {
                   : await createDomain({ name, domain: x.domain.trim().toLowerCase(), tunnel_token: x.tunnel_token.trim() || null }, x.scope, keyFor(`${x.scope}:domain:${name}:${x.domain}`));
               navigate(paths.integration(made.id));
             } catch (err) {
-              if (isPartOff(err)) {
+              if (isOff(err)) {
                 setRefused(err);
                 return;
               }

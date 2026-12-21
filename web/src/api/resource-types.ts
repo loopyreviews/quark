@@ -2,7 +2,7 @@
 // integrations, mirrored by hand from `crates/quark-model` (service.rs and platform.rs). They sit
 // beside types.ts rather than in it so the dashboard's two halves could be built side by side; the
 // same rule holds: when a type changes in the crate, change it here in the same commit.
-import type { CuInfo, Estimate, Expose, Job, Memory, Resources, Seconds, Service, Timestamp, Violation } from "./types.ts";
+import type { CuInfo, Dashboard, DashboardSpec, Estimate, Expose, Job, Memory, Resources, Seconds, Service, Timestamp, Violation } from "./types.ts";
 
 // ---------------------------------------------------------------------------- service.rs
 
@@ -132,42 +132,7 @@ export interface Volume {
   used_by?: string[];
 }
 
-// ---------------------------------------------------------------------------- platform.rs: dashboards
-
-export type ChartKind = "timeseries" | "stat" | "gauge" | "bar" | "table";
-
-export interface Chart {
-  title: string;
-  query: string;
-  kind?: ChartKind;
-  unit?: string;
-  legend?: string;
-  width?: number;
-}
-
-export interface DashboardTarget {
-  job?: string;
-  service?: string;
-  pipeline?: string;
-}
-
-export interface DashboardSpec {
-  name: string;
-  title?: string;
-  target?: DashboardTarget;
-  charts: Chart[];
-}
-
-export interface Dashboard {
-  id: string;
-  owner: string;
-  spec: DashboardSpec;
-  builtin: boolean;
-  url: string;
-  embed_path: string;
-  created_at: Timestamp;
-  updated_at: Timestamp;
-}
+// Dashboards (Dashboard, DashboardSpec, Chart) are in types.ts.
 
 // ---------------------------------------------------------------------------- platform.rs: integrations
 

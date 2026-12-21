@@ -10,6 +10,7 @@ import { randomBytes } from "node:crypto";
 import type { Plugin } from "vite";
 import type { ApiErrorBody, ErrorCode, JobSpec, Priority, Scope, Token, Violation } from "../src/api/types.ts";
 import { resourceRoutes } from "./resources.ts";
+import { grafanaStandIn, part2Route } from "./part2.ts";
 import { DEVICE_CODE, INVITE_TOKEN, PASSWORD, SETUP_TOKEN, World, endLines, iso, linesSoFar, logLines, type Scenario } from "./world.ts";
 
 const PREFIX = "/api/v1";
@@ -147,6 +148,12 @@ export function mockApi(): Plugin {
     };
     let m: RegExpExecArray | null;
 
+    const fail = (code: ErrorCode, message: string, extra?: Partial<ApiErrorBody>): never => {
+      throw new Fail(code, message, extra);
+    };
+    if (part2Route({ world, method, path, query, body, me, admin, send: (status, b) => send(res, status, b), fail })) {
+      return;
+    }
     if (path === "/info" && method === "GET") {
       return send(res, 200, world.info());
     }
@@ -531,6 +538,9 @@ export function mockApi(): Plugin {
           streams.clear();
           world = new World(name);
           return send(res, 200, { scenario: name });
+        }
+        if (grafanaStandIn(url.pathname, res, req)) {
+          return;
         }
         if (!url.pathname.startsWith(PREFIX)) {
           return next();

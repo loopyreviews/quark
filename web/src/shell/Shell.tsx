@@ -64,7 +64,7 @@ export function navGroups(admin: boolean): NavGroup[] {
     groups.push({
       title: "Admin",
       items: [
-        { key: "users", label: "Users", icon: "users", href: paths.later("users") },
+        { key: "users", label: "People", icon: "users", href: paths.later("users") },
         { key: "settings", label: "Settings", icon: "settings", href: paths.later("settings") },
         { key: "audit", label: "Audit log", icon: "history", href: paths.later("audit") },
       ],

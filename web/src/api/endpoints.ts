@@ -3,6 +3,19 @@
 import { api, newIdempotencyKey, type RequestOptions } from "./client.ts";
 import type {
   AcceptInvite,
+  AuditEvent,
+  CreatedUser,
+  CreateUser,
+  Dashboard,
+  DashboardSpec,
+  DashboardTarget,
+  MetricQuery,
+  MetricResult,
+  NodePatch,
+  NodeUsage,
+  UpdateUser,
+  User,
+  UserUsage,
   Capacity,
   ChangePassword,
   CreatedToken,
@@ -40,6 +53,19 @@ const enc = encodeURIComponent;
 
 export const getInfo = (o: Signal = {}) => api<ServerInfo>("/info", o);
 export const getSettings = (o: Signal = {}) => api<Settings>("/settings", o);
+export const putSettings = (body: Settings) => api<Settings>("/settings", { method: "PUT", body });
+
+export interface AuditFilter {
+  actor?: string;
+  action?: string;
+  target?: string;
+  since?: string;
+  until?: string;
+  limit?: number;
+  cursor?: string;
+}
+
+export const listAudit = (f: AuditFilter = {}, o: Signal = {}) => api<Page<AuditEvent>>("/audit", { ...o, query: { ...f } });
 
 // ------------------------------------------------------------------------------ Accounts
 
@@ -59,6 +85,13 @@ export const createToken = (body: CreateToken, idempotencyKey = newIdempotencyKe
 export const revokeToken = (id: string) => api<null>(`/tokens/${enc(id)}`, { method: "DELETE" });
 
 export const getDirectory = (o: Signal = {}) => api<UserRef[]>("/directory", o);
+
+export const listUsers = (q: { limit?: number; cursor?: string } = {}, o: Signal = {}) => api<Page<User>>("/users", { ...o, query: q });
+export const getUser = (username: string, o: Signal = {}) => api<User>(`/users/${enc(username)}`, o);
+export const createUser = (body: CreateUser, idempotencyKey = newIdempotencyKey()) => api<CreatedUser>("/users", { method: "POST", body, idempotencyKey });
+export const updateUser = (username: string, body: UpdateUser) => api<User>(`/users/${enc(username)}`, { method: "PATCH", body });
+export const inviteUser = (username: string) => api<Invite>(`/users/${enc(username)}/invite`, { method: "POST" });
+export const deleteUser = (username: string, force = false) => api<null>(`/users/${enc(username)}`, { method: "DELETE", query: { force } });
 
 // ------------------------------------------------------------------------------ Jobs
 
@@ -107,6 +140,21 @@ export const listServices = (o: Signal & { all?: boolean } = {}) => api<Page<Ser
 
 export const listNodes = (o: Signal = {}) => api<Node[]>("/nodes", o);
 export const getCapacity = (o: Signal = {}) => api<Capacity>("/capacity", o);
-export const getUsage = (o: Signal = {}) => api<UsageSummary>("/usage", o);
-export const getUsageSeries = (q: { group?: UsageGroup; from?: string; to?: string; step?: number }, o: Signal = {}) =>
+export const getUsage = (o: Signal & { user?: string } = {}) => api<UsageSummary>("/usage", { signal: o.signal, query: { user: o.user } });
+export const getUsageSeries = (q: { group?: UsageGroup; from?: string; to?: string; step?: number; user?: string }, o: Signal = {}) =>
   api<UsageSeries>("/usage/series", { ...o, query: q });
+export const getNode = (name: string, o: Signal = {}) => api<Node>(`/nodes/${enc(name)}`, o);
+export const patchNode = (name: string, body: NodePatch) => api<Node>(`/nodes/${enc(name)}`, { method: "PATCH", body });
+export const listUserUsage = (o: Signal = {}) => api<UserUsage[]>("/usage/users", o);
+export const listNodeUsage = (o: Signal = {}) => api<NodeUsage[]>("/usage/nodes", o);
+
+// ------------------------------------------------------------------------------ Dashboards and metrics
+
+export const listDashboards = (o: Signal = {}) => api<Dashboard[]>("/dashboards", o);
+export const getDashboard = (id: string, o: Signal = {}) => api<Dashboard>(`/dashboards/${enc(id)}`, o);
+export const createDashboard = (body: DashboardSpec, idempotencyKey = newIdempotencyKey()) => api<Dashboard>("/dashboards", { method: "POST", body, idempotencyKey });
+export const putDashboard = (id: string, body: DashboardSpec) => api<Dashboard>(`/dashboards/${enc(id)}`, { method: "PUT", body });
+export const deleteDashboard = (id: string) => api<null>(`/dashboards/${enc(id)}`, { method: "DELETE" });
+/** `target` fills `$job`, `$service` and `$pipeline` in the query on the server. */
+export const queryMetrics = (body: MetricQuery, target: DashboardTarget = {}, o: Signal = {}) =>
+  api<MetricResult>("/metrics/query", { ...o, method: "POST", body, query: { job: target.job, service: target.service, pipeline: target.pipeline } });

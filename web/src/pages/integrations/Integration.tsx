@@ -9,7 +9,7 @@ import { useResource } from "../../lib/resource.ts";
 import { navigate, paths } from "../../router.ts";
 import { useMe } from "../../session.tsx";
 import { useTitle } from "../../shell/frame.tsx";
-import { PartOff, isPartOff } from "../../ui/blocks.tsx";
+import { PartOff, isOff } from "../../ui/PartOff.tsx";
 import { Badge, Button, IconButton, copyText } from "../../ui/controls.tsx";
 import { Icon } from "../../ui/icons/Icon.tsx";
 import { Menu, MenuRow, MenuSeparator, Modal, useMenu } from "../../ui/overlay.tsx";
@@ -49,7 +49,7 @@ export function IntegrationPage({ id }: { id: string }) {
       <Page>
         <PageHeader title="Integration" back={back} />
         <Card>
-          {isPartOff(res.error) ? (
+          {isOff(res.error) ? (
             <PartOff title="Integrations are off" error={res.error} />
           ) : missing ? (
             <EmptyState

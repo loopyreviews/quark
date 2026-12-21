@@ -257,24 +257,42 @@ impl Progress {
     }
 }
 
-/// Copies a text stream (logs) to stdout as it arrives. A closed stdout ends it quietly.
-pub(crate) fn pipe_stream(mut resp: reqwest::blocking::Response) -> Result<bool> {
+/// How copying a stream to stdout ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Piped {
+    /// The server closed the stream: there is no more to read.
+    Ended,
+    /// The connection broke off part way; the caller decides whether to reconnect.
+    Broke,
+    /// Nobody reads stdout any more (`quark job logs -f | head`). Nothing is left to do: a
+    /// caller that follows must stop here, or it reconnects for a reader that is gone.
+    Unread,
+}
+
+/// Copies a text stream (logs) to stdout as it arrives.
+pub(crate) fn pipe_stream(resp: reqwest::blocking::Response) -> Result<Piped> {
+    copy_stream(resp).map(|(how, _)| how)
+}
+
+/// [`pipe_stream`], and how many bytes it wrote.
+pub(crate) fn copy_stream(mut resp: reqwest::blocking::Response) -> Result<(Piped, u64)> {
     let mut out = std::io::stdout().lock();
     let mut buf = [0u8; 16 * 1024];
+    let mut written = 0u64;
     loop {
         use std::io::Read;
         match resp.read(&mut buf) {
-            Ok(0) => return Ok(true),
+            Ok(0) => return Ok((Piped::Ended, written)),
             Ok(n) => {
                 if let Err(e) = out.write_all(&buf[..n]).and_then(|()| out.flush()) {
                     if e.kind() == std::io::ErrorKind::BrokenPipe {
-                        return Ok(true);
+                        return Ok((Piped::Unread, written));
                     }
                     return Err(CliError::local(format!("Could not write to stdout: {e}.")));
                 }
+                written += n as u64;
             }
-            // The stream broke off; the caller decides whether to reconnect.
-            Err(_) => return Ok(false),
+            Err(_) => return Ok((Piped::Broke, written)),
         }
     }
 }

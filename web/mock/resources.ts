@@ -8,13 +8,11 @@
 // `not_configured`, as a server run without those parts does.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomBytes } from "node:crypto";
-import type { ApiErrorBody, ErrorCode, Estimate, Expose, Job, JobSpec, Resources, Service, ServiceSpec, User, Violation, WorkloadEvent } from "../src/api/types.ts";
+import type { ApiErrorBody, Dashboard, DashboardSpec, ErrorCode, Estimate, Expose, Job, JobSpec, Resources, Service, ServiceSpec, User, Violation, WorkloadEvent } from "../src/api/types.ts";
 import type {
   CloudflareSetup,
   Control,
   ControlSpec,
-  Dashboard,
-  DashboardSpec,
   DomainSetup,
   ImageTag,
   Integration,
@@ -28,6 +26,7 @@ import type {
   ServicePatch,
   Volume,
 } from "../src/api/resource-types.ts";
+import { addDashboards } from "./part2.ts";
 import { iso, rateOf, type World } from "./world.ts";
 
 const MIN = 60_000;
@@ -436,16 +435,18 @@ function seed(world: World): Store {
   });
   s.pipelines.set("ada/lr-sweep", { name: "lr-sweep", owner: "ada", created_at: iso(t - 1500 * MIN) });
 
-  s.dashboards.push({
+  const moons: Dashboard = {
     id: "d-moons",
     owner: "ada",
     spec: { name: "moons", title: "Moons training", target: { job: train.id, pipeline: "moons" }, charts: [{ title: "Training loss", query: 'train_loss{quark_id="$job"}' }] },
     builtin: false,
-    url: "/dashboards/d-moons",
-    embed_path: "/grafana/d/moons",
+    url: `${world.info().base_url}/dashboards/d-moons`,
+    embed_path: world.info().features.grafana ? "/grafana/d/d-moons/moons?kiosk" : "",
     created_at: iso(t - 44 * MIN),
     updated_at: iso(t - 44 * MIN),
-  });
+  };
+  s.dashboards.push(moons);
+  addDashboards(world, moons);
 
   // ------------------------------------------------------------------------------- Secrets and volumes
   const sec = (owner: string, name: string, created: number, updated: number, used: string[] = []): Secret => ({
@@ -788,7 +789,7 @@ function serviceLine(s: Service, i: number, replica: number): string {
   const status = i % 37 === 0 ? 500 : i % 13 === 0 ? 404 : 200;
   const tone = status >= 500 ? `${ESC}[31m${status}${ESC}[0m` : status >= 400 ? `${ESC}[33m${status}${ESC}[0m` : `${ESC}[32m${status}${ESC}[0m`;
   if (i === 0) {
-    return `${ESC}[2mquark${ESC}[0m starting ${ESC}[1m${s.spec.name}${ESC}[0m replica ${replica} on ${s.nodes?.[replica % (s.nodes?.length || 1)] ?? "the cluster"}`;
+    return `[quark] Replica ${replica} of ${s.spec.name} started on ${s.nodes?.[replica % (s.nodes?.length || 1)] ?? "the cluster"}.`;
   }
   if (i === 1) {
     return `Listening on 0.0.0.0:${s.spec.port}`;
@@ -1293,8 +1294,9 @@ export async function resourceRoutes(ctx: ResourceCtx): Promise<boolean> {
           created_at: iso(Date.now()),
           updated_at: iso(Date.now()),
         };
-        dash.url = `/dashboards/${dash.id}`;
+        dash.url = `${world.info().base_url}/dashboards/${dash.id}`;
         st.dashboards.push(dash);
+        addDashboards(world, dash);
         return dash;
       });
       const controls = (manifest.controls ?? []).map((c: ControlSpec) => {

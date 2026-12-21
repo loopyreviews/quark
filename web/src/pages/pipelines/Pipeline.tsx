@@ -240,7 +240,7 @@ export function PipelinePage({ name }: { name: string }) {
               {p.dashboards.map((d) => (
                 <Row
                   key={d.id}
-                  href={`/dashboards/${encodeURIComponent(d.id)}`}
+                  href={paths.dashboard(d.id)}
                   lead={
                     <span className="row-icon" aria-hidden="true">
                       <Icon name="layout-dashboard" size={15} />

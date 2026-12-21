@@ -9,7 +9,7 @@ import { useResource } from "../../lib/resource.ts";
 import { paths } from "../../router.ts";
 import { useInfo, useMe } from "../../session.tsx";
 import { useTitle } from "../../shell/frame.tsx";
-import { PartOff, isPartOff } from "../../ui/blocks.tsx";
+import { PartOff, isOff } from "../../ui/PartOff.tsx";
 import { Avatar, Button } from "../../ui/controls.tsx";
 import { Segmented } from "../../ui/fields.tsx";
 import { Icon } from "../../ui/icons/Icon.tsx";
@@ -40,7 +40,7 @@ function Storage({ admin }: { admin: boolean }) {
     );
   }
   if (usage.error) {
-    return isPartOff(usage.error) ? null : (
+    return isOff(usage.error) ? null : (
       <Card>
         <ErrorState compact error={usage.error} onRetry={() => void usage.reload()} />
       </Card>
@@ -98,7 +98,7 @@ export function Images() {
   const [push, setPush] = useState(false);
   const list = useResource((signal) => listRepositories({ user: whose === "mine" ? me.user.username : undefined, limit: 500 }, { signal }), [whose], { live: { topics: ["image"] } });
   const items = list.data?.items ?? [];
-  const off = isPartOff(list.error);
+  const off = isOff(list.error);
   const canPush = me.user.policy.push_images || admin;
 
   if (off) {

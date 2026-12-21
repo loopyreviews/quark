@@ -134,7 +134,7 @@ applied. The last admin cannot be demoted, disabled or deleted.
 | `POST /jobs/{job}/cancel` | write | | `Job`. Idempotent: cancelling a finished job returns it unchanged. |
 | `POST /jobs/{job}/retry` | write | | 201 `Job`: a new job with the same spec |
 | `DELETE /jobs/{job}` | write | | 204. Finished jobs only; removes the record and its logs. |
-| `GET /jobs/{job}/logs` | read | | `text/plain`, streamed. `worker` (index, default all, each line prefixed `[w0] ` when the job has more than one), `attempt` (default latest), `tail` (lines), `since` (duration), `timestamps=true`, `follow=true` (stays open until the job ends). |
+| `GET /jobs/{job}/logs` | read | | `text/plain`, streamed. `worker` (index, default all, each line prefixed `[w0] ` when the job has more than one), `attempt` (default latest), `tail` (lines), `since` (duration), `timestamps=true`, `follow=true` (stays open until the job ends; see below). |
 | `GET /jobs/{job}/events` | read | | `[WorkloadEvent]`, oldest first |
 | `GET /queue` | read | | `Queue`: what is running and what waits, in the order it will start, with the reason each one waits. `pool` filters. |
 
@@ -164,6 +164,21 @@ The workers of a job with `workers` above 1 start together and find each other b
 path also find the short form `w<i>.<job id>`). Each worker gets `QUARK_WORKER_INDEX` and `QUARK_WORKERS`; a
 rendezvous on worker 0, port 29500, is the usual arrangement.
 
+A log is read live while its pod exists and from Quark's archive afterwards, so the same request
+works before, during and after a run. With `follow=true` the stream:
+
+- waits while the job is queued, and begins when its container starts;
+- sends each attempt in turn, a retry's log after the failed attempt's, unless `attempt` names
+  one;
+- is read on from the next line when the cluster cuts it short (a node that restarts, a
+  connection that drops), so no line is lost and none comes twice;
+- ends when the job has finished.
+
+`tail` and `since` choose among the lines written before the request. Everything written after
+it is sent. A line that starts with `[quark]` is from Quark and not from the job: the archive of
+a long log keeps its start and its end and says how much it left out, and a log the cluster
+cannot read is said to be unreadable.
+
 ## Services
 
 | Route | Auth | Body | Returns |
@@ -176,7 +191,7 @@ rendezvous on worker 0, port 29500, is the usual arrangement.
 | `POST /services/{service}/start` | write | | `Service` |
 | `POST /services/{service}/restart` | write | | `Service` |
 | `DELETE /services/{service}` | write | | 204 |
-| `GET /services/{service}/logs` | read | | `text/plain`, streamed. `replica`, `tail`, `since`, `timestamps`, `follow`. |
+| `GET /services/{service}/logs` | read | | `text/plain`, streamed. `replica`, `tail`, `since`, `timestamps`, `follow` (the replicas it has when asked, through their restarts, until each is removed). |
 | `GET /services/{service}/events` | read | | `[WorkloadEvent]` |
 
 A temporary service (the default) has a `ttl` and is removed when it runs out; `extend` in

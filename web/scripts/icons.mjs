@@ -16,6 +16,9 @@ const NAMES = [
   // Services, pipelines, images, secrets, volumes, controls and integrations.
   "adjustments", "arrows-vertical", "clock-plus", "cloud", "cube", "link", "lock-access", "lock-open",
   "password", "pencil", "player-stop", "plug-off", "tag", "upload", "users-group", "world-www",
+  // Part 2: nodes, usage, dashboards and admin.
+  "arrow-back-up", "arrow-narrow-down", "arrow-narrow-up", "chart-area-line", "chart-dots", "gauge",
+  "infinity", "number", "robot", "table", "user-off", "user-plus",
 ];
 
 const dir = new URL("../node_modules/@tabler/icons/icons/outline/", import.meta.url);

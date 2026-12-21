@@ -78,7 +78,8 @@ struct Pod {
     observation: PodObservation,
     lines: VecDeque<Line>,
     previous: VecDeque<Line>,
-    output: Option<broadcast::Sender<Line>>,
+    /// Open log streams. `None` on it tells them the connection broke.
+    output: Option<broadcast::Sender<Option<Line>>>,
 }
 
 impl Pod {
@@ -89,7 +90,7 @@ impl Pod {
         }
         self.lines.push_back(line.clone());
         if let Some(out) = &self.output {
-            let _ = out.send(line);
+            let _ = out.send(Some(line));
         }
     }
 
@@ -380,6 +381,22 @@ impl FakeCluster {
         self.update(ns, name, |p, _| p.waiting("ImagePullBackOff"))
     }
 
+    /// End the open log streams of a pod that goes on running, as a node that restarts does:
+    /// at a clean end, or `broken` off with an error.
+    pub fn cut_logs(&self, ns: &str, name: &str, broken: bool) -> Result<()> {
+        let mut s = self.lock();
+        let k = key(ns, name);
+        let p = s.pods.get_mut(&k).ok_or_else(|| missing(&k))?;
+        // A container that is not running has no stream to cut.
+        if let Some(out) = p.output.as_mut() {
+            let cut = std::mem::replace(out, broadcast::channel(256).0);
+            if broken {
+                let _ = cut.send(None);
+            }
+        }
+        Ok(())
+    }
+
     /// Append a line, including any desired newline, to this pod's log.
     pub fn log(&self, ns: &str, name: &str, line: impl Into<Bytes>) -> Result<()> {
         let mut s = self.lock();
@@ -590,6 +607,17 @@ impl Cluster for FakeCluster {
                 "No previous container exists.".into(),
             ));
         }
+        // A node refuses to read the log of a container it has not started.
+        if p.observation.restart_count == 0
+            && matches!(
+                p.observation.state,
+                ContainerState::Unknown | ContainerState::Waiting { .. }
+            )
+        {
+            return Err(ClusterError::Invalid(format!(
+                "Container \"main\" in pod \"{name}\" is waiting to start."
+            )));
+        }
         let lines = if opts.previous { &p.previous } else { &p.lines };
         let skip = opts
             .tail_lines
@@ -615,7 +643,10 @@ impl Cluster for FakeCluster {
             if let Some(mut rx) = follow {
                 loop {
                     match rx.recv().await {
-                        Ok(line) => yield line.bytes(opts.timestamps),
+                        Ok(Some(line)) => yield line.bytes(opts.timestamps),
+                        Ok(None) => {
+                            Err(ClusterError::Unavailable("The log stream broke off.".into()))?;
+                        }
                         Err(broadcast::error::RecvError::Closed) => break,
                         Err(broadcast::error::RecvError::Lagged(_)) => {
                             Err(ClusterError::Unavailable(
@@ -981,6 +1012,44 @@ mod tests {
             .await;
         assert_eq!(history, [Ok(Bytes::from_static(b"next\n"))]);
         assert_eq!(fake.get_pod(NS, &p.name).await.unwrap().restart_count, 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_log_is_refused_before_its_container_starts_and_can_be_cut_while_it_runs() {
+        let fake = FakeCluster::scripted();
+        let p = setup(&fake).await;
+        fake.create_pod(&p).await.unwrap();
+        let follow = LogOptions {
+            follow: true,
+            ..Default::default()
+        };
+        assert!(matches!(
+            fake.logs(NS, &p.name, follow).await,
+            Err(ClusterError::Invalid(_))
+        ));
+        fake.set_running(NS, &p.name).unwrap();
+        fake.log(NS, &p.name, "one\n").unwrap();
+
+        // A clean cut ends the stream, and a new one reads the same log on.
+        let mut first = fake.logs(NS, &p.name, follow).await.unwrap();
+        assert_eq!(first.next().await.unwrap().unwrap(), "one\n");
+        fake.cut_logs(NS, &p.name, false).unwrap();
+        assert!(first.next().await.is_none());
+        let mut second = fake.logs(NS, &p.name, follow).await.unwrap();
+        fake.log(NS, &p.name, "two\n").unwrap();
+        assert_eq!(second.next().await.unwrap().unwrap(), "one\n");
+        assert_eq!(second.next().await.unwrap().unwrap(), "two\n");
+
+        // A broken one ends it with an error.
+        fake.cut_logs(NS, &p.name, true).unwrap();
+        assert!(matches!(
+            second.next().await,
+            Some(Err(ClusterError::Unavailable(_)))
+        ));
+        assert!(second.next().await.is_none());
+        fake.finish(NS, &p.name, 0).unwrap();
+        fake.cut_logs(NS, &p.name, true).unwrap();
+        assert_eq!(fake.get_pod(NS, &p.name).await.unwrap().restart_count, 0);
     }
 
     #[tokio::test(start_paused = true)]

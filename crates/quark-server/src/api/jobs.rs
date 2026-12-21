@@ -451,51 +451,72 @@ async fn job_logs(
     let st = state.clone();
     let stream = async_stream::stream! {
         let mut job = job;
-        // Following a job that has not started waits for it to start, or to end.
-        if how.follow {
-            let mut stop = st.shutdown_signal();
-            while job.attempt == 0 && !job.state.is_terminal() {
-                tokio::select! {
-                    _ = tokio::time::sleep(Duration::from_secs(1)) => {}
-                    _ = crate::state::AppState::stopping(&mut stop) => return,
-                }
-                match st.store.job_by_id(&job.id).await {
-                    Ok(Some(j)) => job = j,
-                    _ => return,
+        let mut how = how;
+        // The last attempt whose log was sent. A reader who follows a job, and names no
+        // attempt, is sent each attempt in turn: a retry's log follows the failed attempt's.
+        let mut sent = 0;
+        let in_turn = how.follow && q.attempt.is_none();
+        loop {
+            if in_turn {
+                // Wait for an attempt to read: the first, or the one a retry brings.
+                let mut stop = st.shutdown_signal();
+                while job.attempt <= sent && !job.state.is_terminal() {
+                    tokio::select! {
+                        _ = tokio::time::sleep(Duration::from_secs(1)) => {}
+                        _ = crate::state::AppState::stopping(&mut stop) => return,
+                    }
+                    match st.store.job_by_id(&job.id).await {
+                        Ok(Some(j)) => job = j,
+                        _ => return,
+                    }
                 }
             }
-        }
-        let attempt = q.attempt.unwrap_or(job.attempt);
-        if attempt == 0 {
-            return;
-        }
-        let ns = ids::user_namespace(&job.owner);
-        let workers: Vec<u32> = match q.worker {
-            Some(w) => vec![w],
-            None => (0..job.spec.workers).collect(),
-        };
-        let prefix = q.worker.is_none() && job.spec.workers > 1;
-        let sources = workers
-            .into_iter()
-            .map(|w| logs::Source {
-                workload: job.id.clone(),
-                namespace: ns.clone(),
-                pod: format!("{}-{attempt}-{w}", job.id),
-                prefix: prefix.then(|| format!("[w{w}] ")),
-            })
-            .collect();
-        let inner = logs::read(&st, sources, how).await;
-        let mut inner = inner.take_until(Box::pin(job_done(st.clone(), job.id.clone(), how.follow)));
-        while let Some(item) = inner.next().await {
-            yield item;
+            let attempt = q.attempt.unwrap_or(job.attempt);
+            if attempt <= sent {
+                return;
+            }
+            let ns = ids::user_namespace(&job.owner);
+            let workers: Vec<u32> = match q.worker {
+                Some(w) => vec![w],
+                None => (0..job.spec.workers).collect(),
+            };
+            let prefix = q.worker.is_none() && job.spec.workers > 1;
+            let sources = workers
+                .into_iter()
+                .map(|w| logs::Source {
+                    workload: job.id.clone(),
+                    namespace: ns.clone(),
+                    pod: format!("{}-{attempt}-{w}", job.id),
+                    prefix: prefix.then(|| format!("[w{w}] ")),
+                })
+                .collect();
+            let inner = logs::read(&st, sources, how).await;
+            let over = attempt_over(st.clone(), job.id.clone(), attempt, how.follow);
+            let mut inner = inner.take_until(Box::pin(over));
+            while let Some(item) = inner.next().await {
+                yield item;
+            }
+            if !in_turn {
+                return;
+            }
+            sent = attempt;
+            // `tail` and `since` are about what was written before the reader came. A later
+            // attempt starts after that, so all of it is new.
+            how.tail = None;
+            how.since = None;
+            match st.store.job_by_id(&job.id).await {
+                Ok(Some(j)) => job = j,
+                _ => return,
+            }
         }
     };
     Ok(text_stream(Box::pin(stream)))
 }
 
-/// Resolves a moment after the job has finished (so its last lines arrive), or when the server
-/// stops. Without `follow`, never.
-async fn job_done(state: AppState, id: String, follow: bool) {
+/// Resolves a moment after `attempt` of the job is over (so its last lines arrive): the job
+/// has finished or moved on to a later attempt. Also when the server stops. Without `follow`,
+/// never.
+async fn attempt_over(state: AppState, id: String, attempt: u32, follow: bool) {
     if !follow {
         return std::future::pending().await;
     }
@@ -506,7 +527,7 @@ async fn job_done(state: AppState, id: String, follow: bool) {
             _ = AppState::stopping(&mut stop) => return,
         }
         match state.store.job_by_id(&id).await {
-            Ok(Some(j)) if !j.state.is_terminal() => {}
+            Ok(Some(j)) if !j.state.is_terminal() && j.attempt <= attempt => {}
             _ => break,
         }
     }

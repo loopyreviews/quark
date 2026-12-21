@@ -20,6 +20,7 @@ import { Menu, MenuHeading, MenuOption, MenuRow, MenuSeparator, Modal, Submenu, 
 import { Card, EmptyState, ErrorLine, ErrorState, Kv, Page, PageHeader, Row, Rows, RowsSkeleton, Section, SettingRow, Settings, Stat, Stats, StatsSkeleton } from "../ui/page.tsx";
 import { Elapsed, RelativeTime } from "../ui/RelativeTime.tsx";
 import { ResourceBlocks } from "./ResourceKit.tsx";
+import { KitPart2 } from "./KitPart2.tsx";
 
 function Block({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -692,6 +693,7 @@ export default function Kit() {
         <Code />
       </Section>
       <Times />
+      <KitPart2 />
     </Page>
   );
 }
