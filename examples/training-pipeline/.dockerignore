@@ -1,0 +1,4 @@
+*
+!Dockerfile
+!train.py
+!quarkmetrics.py

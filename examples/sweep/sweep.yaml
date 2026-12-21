@@ -1,0 +1,78 @@
+# A sweep: one preparation job, then four trainings with different settings that all wait for it.
+# It uses the image of ../training-pipeline (replace `ada` with your username).
+#
+#   quark apply -f sweep.yaml --dry-run
+#   quark apply -f sweep.yaml
+#   quark queue                  # which trainings run, which wait, and why
+#
+# All five jobs mount the volume moons-sweep. A volume lives on one node once it is created, so
+# every job that mounts it runs on that node: the trainings compete for one node's room and the
+# queue decides the order. Priority first: lr-high is high and goes first; lr-low is low and goes
+# last. Within one priority, first submitted goes first. Each training's rate is 2 CU/h, held to
+# 30 minutes: at most 1 CU each, 4 CU for the four.
+pipeline: moons-sweep
+
+jobs:
+  - name: prepare
+    image: ada/moons:1
+    args: [prepare]
+    resources: {cpu: "1", memory: 512Mi}
+    max_runtime: 10m
+    volumes:
+      - {name: moons-sweep, path: /data, size: 1Gi}
+
+  - name: lr-high
+    image: ada/moons:1
+    args: [train]
+    after: [prepare]
+    priority: high
+    resources: {cpu: "2", memory: 1Gi}
+    max_runtime: 30m
+    retries: 1
+    env: {LR: "0.6", CHECKPOINT_DIR: /data/checkpoints/lr-high}
+    volumes:
+      - {name: moons-sweep, path: /data}
+
+  - name: lr-mid
+    image: ada/moons:1
+    args: [train]
+    after: [prepare]
+    resources: {cpu: "2", memory: 1Gi}
+    max_runtime: 30m
+    retries: 1
+    env: {LR: "0.3", CHECKPOINT_DIR: /data/checkpoints/lr-mid}
+    volumes:
+      - {name: moons-sweep, path: /data}
+
+  - name: wide
+    image: ada/moons:1
+    args: [train]
+    after: [prepare]
+    resources: {cpu: "2", memory: 1Gi}
+    max_runtime: 30m
+    retries: 1
+    env: {LR: "0.3", HIDDEN: "64", CHECKPOINT_DIR: /data/checkpoints/wide}
+    volumes:
+      - {name: moons-sweep, path: /data}
+
+  - name: lr-low
+    image: ada/moons:1
+    args: [train]
+    after: [prepare]
+    priority: low
+    resources: {cpu: "2", memory: 1Gi}
+    max_runtime: 30m
+    retries: 1
+    env: {LR: "0.1", CHECKPOINT_DIR: /data/checkpoints/lr-low}
+    volumes:
+      - {name: moons-sweep, path: /data}
+
+dashboards:
+  - name: moons-sweep
+    title: Moons sweep
+    target: {pipeline: moons-sweep}
+    charts:
+      - {title: Training loss, query: 'train_loss{quark_pipeline="$pipeline"}', legend: '{{quark_name}}'}
+      - {title: Batch accuracy, query: 'train_accuracy{quark_pipeline="$pipeline"}', unit: percentunit, legend: '{{quark_name}}'}
+      - {title: Throughput, query: 'train_samples_per_second{quark_pipeline="$pipeline"}', legend: '{{quark_name}}'}
+      - {title: Steps done, query: 'train_step{quark_pipeline="$pipeline"}', kind: bar, legend: '{{quark_name}}'}

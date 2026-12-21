@@ -1,0 +1,95 @@
+# The training pipeline at high priority: prepare data, train, evaluate, with a dashboard for the
+# run, a status page and a password-protected control page to stop, start and restart it.
+#
+# Replace `ada` with your username (quark whoami --json | jq -r .user.username) in the three
+# images. Before applying, create the control page's password secret (see README.md), then:
+#
+#   quark apply -f pipeline.yaml --dry-run      # the plan: what it can cost, nothing created
+#   quark apply -f pipeline.yaml
+#
+# Sized for a cluster of three 10-core, 16 GiB arm64 nodes with no GPU. Compute units: by
+# default a worker's rate is the larger of its cores x 1 and its GiB x 0.5, per hour.
+pipeline: moons
+
+jobs:
+  # Writes the dataset to the volume. Rate 1 CU/h, at most 10 minutes: at most 0.17 CU.
+  - name: prepare
+    image: ada/moons:1
+    args: [prepare]
+    priority: high
+    resources: {cpu: "1", memory: 512Mi}
+    max_runtime: 10m
+    volumes:
+      - {name: moons, path: /data, size: 1Gi}
+
+  # Trains on 4 cores: the gradient of each batch is split across 4 processes. Rate 4 CU/h, held
+  # to 30 minutes: at most 2 CU reserved, about 0.2 CU used. Checkpoints go to the volume, so a
+  # retry (or start on the control page) resumes from the last one.
+  - name: train
+    image: ada/moons:1
+    args: [train]
+    after: [prepare]
+    priority: high
+    resources: {cpu: "4", memory: 2Gi}
+    max_runtime: 30m
+    retries: 2
+    env:
+      STEPS: "3000"
+      BATCH: "512"
+      LR: "0.3"
+    volumes:
+      - {name: moons, path: /data}
+
+  # Scores the final checkpoint on held-out data; fails below MIN_ACCURACY.
+  - name: evaluate
+    image: ada/moons:1
+    args: [evaluate]
+    after: [train]
+    priority: high
+    resources: {cpu: "1", memory: 512Mi}
+    max_runtime: 10m
+    env:
+      MIN_ACCURACY: "0.85"
+    volumes:
+      - {name: moons, path: /data, read_only: true}
+
+services:
+  # A status page for the run, read from the volume. Rate 0.25 CU/h for at most 4 hours: 1 CU.
+  - name: moons-status
+    image: ada/moons:1
+    args: [serve]
+    port: 8080
+    resources: {cpu: 250m, memory: 256Mi}
+    ttl: 4h
+    health: {path: /healthz}
+    metrics: {port: 8080, path: /metrics}
+    volumes:
+      - {name: moons, path: /data, read_only: true}
+
+dashboards:
+  - name: moons
+    title: Moons training
+    target: {job: train, pipeline: moons}
+    charts:
+      - {title: Training loss, query: 'train_loss{quark_id="$job"}', legend: loss}
+      - {title: Batch accuracy, query: 'train_accuracy{quark_id="$job"}', unit: percentunit, legend: accuracy}
+      - {title: Learning rate, query: 'train_learning_rate{quark_id="$job"}', legend: lr}
+      - {title: Throughput, query: 'train_samples_per_second{quark_id="$job"}', legend: samples/s}
+      - {title: Held-out accuracy, query: 'eval_accuracy{quark_pipeline="$pipeline"}', kind: stat, unit: percentunit, width: 6}
+      - {title: Steps done, query: 'train_step{quark_id="$job"}', kind: stat, width: 6}
+      - {title: CPU, query: 'rate(pod_cpu_usage_seconds_total{quark_pipeline="$pipeline"}[5m])', legend: '{{quark_name}}'}
+      - {title: Memory, query: 'pod_memory_working_set_bytes{quark_pipeline="$pipeline"}', unit: bytes, legend: '{{quark_name}}'}
+      - {title: Compute units per hour held (all your work), query: quark_owner_cu_rate, kind: stat, width: 12}
+      - {title: Compute units used, query: quark_cu_used, kind: stat, legend: '{{window}}', width: 12}
+
+controls:
+  # Stop cancels the training job (it checkpoints first); start submits it again and it resumes;
+  # restart restarts the status page. Behind a password kept in a secret, never in this file.
+  - name: moons
+    title: Moons training
+    jobs: [train]
+    services: [moons-status]
+    actions: [start, stop, restart, logs]
+    expose:
+      access: {mode: password, secret: moons-control-password}
+    ttl: 1d
