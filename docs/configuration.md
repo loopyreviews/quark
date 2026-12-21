@@ -52,9 +52,9 @@ User workloads run in one namespace per user, `quark-<username>`, which Quark cr
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `QUARK_PROMETHEUS_URL` | off | Prometheus, as the server reaches it: `http://127.0.0.1:9090` when it runs beside the server |
-| `QUARK_GRAFANA_URL` | off | Grafana, as the server reaches it: `http://127.0.0.1:3000` |
-| `QUARK_METRICS_TOKEN` | generated | The bearer token Prometheus presents to `/metrics` and the scrape-target routes. Give Prometheus the same value. |
+| `QUARK_PROMETHEUS_URL` | off | Private Prometheus URL. Enables confined queries and dashboard definitions. The readiness probe controls `features.metrics`. Example `http://127.0.0.1:9090` when it runs beside the server |
+| `QUARK_GRAFANA_URL` | off | Private Grafana HTTP origin without a path. Use with Prometheus. Grafana must reach `QUARK_API_INTERNAL_URL` for its provisioned data source. Example `http://127.0.0.1:3000` |
+| `QUARK_METRICS_TOKEN` | generated | The bearer token Prometheus presents to `/metrics`, `/internal/prometheus/sd` and `/internal/metrics/pushed`. Give Prometheus the same value. |
 
 The chart runs Prometheus and Grafana as containers in the server's pod, listening on localhost
 only. Nothing but the server can reach them, which is what makes the embedded Grafana safe: it

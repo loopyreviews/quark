@@ -32,11 +32,14 @@ hkdf = "0.12"
 hmac.workspace = true
 http.workspace = true
 http-body-util.workspace = true
+quark-gateway.workspace = true
+quark-observe.workspace = true
 quark-kube.workspace = true
 quark-model.workspace = true
 quark-sched.workspace = true
 quark-store.workspace = true
 rand.workspace = true
+rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -50,6 +53,8 @@ tracing-subscriber.workspace = true
 url.workspace = true
 
 [dev-dependencies]
+reqwest.workspace = true
+serde_yaml.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 hyper.workspace = true
 hyper-util.workspace = true

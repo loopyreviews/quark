@@ -130,8 +130,8 @@ async fn info(
         },
         // Configured is not enough: the module that serves the feature must be mounted too.
         features: Features {
-            metrics: c.metrics.prometheus_url.is_some() && state.has_module("metrics"),
-            grafana: c.metrics.grafana_url.is_some() && state.has_module("metrics"),
+            metrics: crate::observability::prometheus_ready(&state),
+            grafana: crate::observability::grafana_ready(&state),
             public_services,
             native_runtime,
         },
