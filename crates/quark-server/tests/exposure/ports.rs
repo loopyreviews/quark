@@ -5,10 +5,27 @@
 use super::*;
 use quark_server::config::PortRange;
 
-/// `n` consecutive ports free on 127.0.0.1 just now.
+/// `n` consecutive ports free on 127.0.0.1, and no other test's.
+///
+/// The server takes them a moment after this look, and meanwhile every other test here listens
+/// on ports the system picks: from 32768 up on Linux, from 49152 up on macOS. A range from among
+/// those was now and then taken in between, and the test failed with "address already in use".
+/// These come from below both, dealt in turn so that no two tests are given the same one.
 fn free_ports(n: u16) -> PortRange {
+    use std::sync::OnceLock;
+    use std::sync::atomic::{AtomicU16, Ordering};
+    const FIRST: u16 = 20000;
+    const SPAN: u16 = 10000;
+    static NEXT: OnceLock<AtomicU16> = OnceLock::new();
+    // A new place to start each run, so a port a run before left busy is not met again at once.
+    let next = NEXT.get_or_init(|| AtomicU16::new(rand::random::<u16>() % SPAN));
     for _ in 0..200 {
-        let first = 40000 + rand::random::<u16>() % 20000;
+        let offset = next.fetch_add(n, Ordering::Relaxed) % SPAN;
+        if offset > SPAN - n {
+            // It would run past the end of the span: take the next.
+            continue;
+        }
+        let first = FIRST + offset;
         let last = first + n - 1;
         if (first..=last).all(|p| std::net::TcpListener::bind(("127.0.0.1", p)).is_ok()) {
             return PortRange { first, last };
