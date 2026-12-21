@@ -327,16 +327,15 @@
 
 /* ------------------------------------------------------------------ A row's leading icon */
 
-/* For rows of things that have no avatar or state: a key, a disk, a plug. */
+/* For rows of things that have no avatar or state: a key, a disk, a plug. The mark stands bare on
+   the row, in the soft ink: no tile behind it. */
 .row-icon {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  background: var(--tint);
+  width: 22px;
+  height: 22px;
   color: var(--ink-soft);
 }
 
