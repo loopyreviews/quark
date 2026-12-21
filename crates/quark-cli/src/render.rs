@@ -559,39 +559,50 @@ pub fn plan(color: bool, v: &Value) -> Result<String> {
         }
     }
     let mut s = t.render();
-    let address = |urls: &[quark_model::ServiceUrl]| {
-        if urls.is_empty() {
-            return "no gateway address".to_string();
-        }
-        urls.iter()
-            .map(|u| format!("{} {}", if u.public { "public" } else { "private" }, u.url))
+    // What the manifest would make besides jobs, and where each service and page would answer.
+    let address = |urls: &Option<Vec<quark_model::ServiceUrl>>| match urls.as_deref() {
+        None => String::new(),
+        Some([]) => "none".to_string(),
+        Some(urls) => urls
+            .iter()
+            .map(|u| {
+                if u.public {
+                    format!("{} (public)", u.url)
+                } else {
+                    u.url.clone()
+                }
+            })
             .collect::<Vec<_>>()
-            .join(", ")
+            .join(", "),
     };
-    for item in &p.services {
-        if let Some(urls) = &item.urls {
-            s.push_str(&format!("Service {} — {}\n", item.name, address(urls)));
-        }
+    let mut pages = Table::new(color, &["KIND", "NAME", "ACTION", "ADDRESS"]);
+    let mut any = false;
+    for item in p.services.iter().filter(|i| i.urls.is_some()) {
+        any = true;
+        pages.row(vec![
+            "service".into(),
+            item.name.clone(),
+            String::new(),
+            address(&item.urls),
+        ]);
     }
     for (kind, items) in [("dashboard", &p.dashboards), ("control", &p.controls)] {
         for item in items {
-            let action = match item.action {
-                quark_model::PlanAction::Create => "Create",
-                quark_model::PlanAction::Replace => "Replace",
-            };
-            let suffix = item
-                .urls
-                .as_ref()
-                .map(|u| format!(" — {}", address(u)))
-                .unwrap_or_default();
-            s.push_str(&format!("{action} {kind} {}{suffix}\n", item.name));
+            any = true;
+            pages.row(vec![
+                kind.into(),
+                item.name.clone(),
+                match item.action {
+                    quark_model::PlanAction::Create => "create".into(),
+                    quark_model::PlanAction::Replace => "replace".into(),
+                },
+                address(&item.urls),
+            ]);
         }
     }
-    if !p.missing_secrets.is_empty() {
-        s.push_str(&format!(
-            "Missing secrets — {}\n",
-            p.missing_secrets.join(", ")
-        ));
+    if any {
+        s.push('\n');
+        s.push_str(&pages.render());
     }
     s.push_str(&format!(
         "\nJobs can cost at most {}; services hold {} while they run.\n",
@@ -603,6 +614,12 @@ pub fn plan(color: bool, v: &Value) -> Result<String> {
     } else {
         paint(color, Style::Red, "This manifest would be refused.\n")
     });
+    s.push_str(&list_section(
+        color,
+        "Missing secrets",
+        p.missing_secrets.iter().cloned(),
+        Style::Red,
+    ));
     s.push_str(&list_section(
         color,
         "Violations",

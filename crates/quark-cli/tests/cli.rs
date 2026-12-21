@@ -2793,15 +2793,26 @@ dashboards:
         "table",
     ]);
     assert_eq!(r.code, exit::USAGE, "{}", r.stderr);
-    for line in [
-        "public https://report.example.com",
-        "Replace control buttons",
-        "no gateway address",
-        "Create dashboard loss",
-        "Missing secrets",
-        "demo-password",
+    // One row per service and page: what would be done, and where it would answer.
+    let rows: Vec<Vec<&str>> = r
+        .stdout
+        .lines()
+        .map(|l| l.split_whitespace().collect())
+        .collect();
+    for row in [
+        vec!["KIND", "NAME", "ACTION", "ADDRESS"],
+        vec![
+            "service",
+            "report",
+            "https://report.example.com",
+            "(public)",
+        ],
+        vec!["dashboard", "loss", "create"],
+        vec!["control", "buttons", "replace", "none"],
+        vec!["Missing", "secrets"],
+        vec!["-", "demo-password"],
     ] {
-        assert!(r.stdout.contains(line), "{}", r.stdout);
+        assert!(rows.contains(&row), "{row:?} in\n{}", r.stdout);
     }
     let body = fake.requests("POST", "/apply")[0].json();
     assert_eq!(body["jobs"][0]["after"], json!([JOB]));
