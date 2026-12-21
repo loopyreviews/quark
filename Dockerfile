@@ -1,10 +1,11 @@
 # syntax=docker/dockerfile:1
 FROM node:24-bookworm-slim AS dashboard
-WORKDIR /web
+WORKDIR /src/web
+# The dashboard reads the logo and icons from brand/, beside it, so both keep their places.
 # A bind mount also works in source distributions without the dashboard.
 RUN --mount=type=bind,target=/source --mount=type=cache,target=/root/.npm \
     if [ -f /source/web/package.json ]; then \
-        cp -a /source/web/. . && npm ci && npm run build; \
+        cp -a /source/web/. . && cp -a /source/brand /src/brand && npm ci && npm run build; \
     else mkdir dist; fi
 
 # Separate the workspace manifests so a source edit keeps the dependency layer.
@@ -26,7 +27,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     cargo build --locked --release -p quark-server -p quark-cli && \
     for package in crates/*; do cargo clean --release -p "${package##*/}" || exit 1; done
 COPY . .
-COPY --from=dashboard /web/dist/ web/dist/
+COPY --from=dashboard /src/web/dist/ web/dist/
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
     cargo build --locked --release -p quark-server -p quark-cli && \
