@@ -420,6 +420,7 @@ pub fn text_stream(stream: logs::LogBytes) -> Response {
         [
             (header::CONTENT_TYPE, "text/plain; charset=utf-8"),
             (header::CACHE_CONTROL, "no-cache"),
+            crate::api::platform::UNBUFFERED,
         ],
         HttpBody::from_stream(stream),
     )

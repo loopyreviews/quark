@@ -6,11 +6,12 @@ use std::time::Duration;
 use axum::Json;
 use axum::Router;
 use axum::extract::State;
+use axum::http::HeaderName;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use chrono::{DateTime, Utc};
-use futures::Stream;
+use futures::StreamExt;
 use quark_model::{
     ApiError, AuditEvent, AuditOutcome, Change, Features, GatewayInfo, Page, RegistryInfo,
     ServerInfo, Settings,
@@ -26,6 +27,9 @@ use crate::state::AppState;
 
 /// How often an event stream sends a comment line to keep proxies from closing it.
 pub const KEEPALIVE: Duration = Duration::from_secs(20);
+/// On a response that is read as it is written (the event stream, a followed log): tells nginx,
+/// and the ingress controllers built on it, to pass each piece on instead of collecting them.
+pub const UNBUFFERED: (HeaderName, &str) = (HeaderName::from_static("x-accel-buffering"), "no");
 /// How often an event stream checks that its credential still works.
 const RECHECK: Duration = Duration::from_secs(30);
 
@@ -287,10 +291,7 @@ fn event(change: &Change) -> Event {
     Event::default().data(serde_json::to_string(change).unwrap_or_else(|_| "{}".into()))
 }
 
-async fn events(
-    State(state): State<AppState>,
-    Reader(auth): Reader,
-) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+async fn events(State(state): State<AppState>, Reader(auth): Reader) -> impl IntoResponse {
     struct Listen {
         state: AppState,
         auth: Auth,
@@ -339,5 +340,15 @@ async fn events(
             }
         }
     });
-    Sse::new(stream).keep_alive(KeepAlive::new().interval(KEEPALIVE).text("keepalive"))
+    // A proxy in front may hold a response's headers back until its body's first bytes (a
+    // Cloudflare tunnel does), and a browser's `EventSource` is not open until it has them: with
+    // nothing sent before the first change, a quiet platform would look disconnected for as long
+    // as the keepalive interval. A comment at once opens the stream.
+    let open =
+        futures::stream::once(async { Ok::<_, Infallible>(Event::default().comment("open")) });
+    (
+        [UNBUFFERED],
+        Sse::new(open.chain(stream))
+            .keep_alive(KeepAlive::new().interval(KEEPALIVE).text("keepalive")),
+    )
 }

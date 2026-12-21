@@ -59,6 +59,32 @@ async fn admins_hear_everything_members_their_own_and_the_platforms() {
 }
 
 #[tokio::test]
+async fn the_stream_opens_with_a_comment_before_anything_changes() {
+    // A proxy that holds a response's headers until its first bytes would otherwise keep a browser
+    // waiting for the first change or the keepalive before it counts the stream as open.
+    let s = Server::start().await;
+    let ada = s.setup().await;
+    let mut stream = s.get("/api/v1/events").session(&ada).stream().await;
+    assert_eq!(stream.status, 200);
+    // And one that collects a response before passing it on (nginx) is told not to.
+    assert_eq!(stream.headers["x-accel-buffering"], "no");
+    let text = stream.read_until("\n\n", WAIT).await;
+    assert_eq!(text, ": open\n\n");
+    // It is a comment, not a change: a listener hears nothing until something changes.
+    assert!(stream.next_event(QUIET).await.is_none());
+
+    s.req(Method::PUT, "/api/v1/settings")
+        .session(&ada)
+        .json(json!({}))
+        .send()
+        .await;
+    assert_eq!(
+        stream.next_event(WAIT).await.unwrap(),
+        json!({"topic": "settings"})
+    );
+}
+
+#[tokio::test]
 async fn disabling_someone_ends_their_stream() {
     let s = Server::start().await;
     let ada = s.setup().await;

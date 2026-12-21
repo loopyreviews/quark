@@ -319,6 +319,7 @@ impl Req<'_> {
         let resp = client.request(req).await.unwrap();
         Stream {
             status: resp.status(),
+            headers: resp.headers().clone(),
             body: resp.into_body(),
             buffer: String::new(),
         }
@@ -397,6 +398,7 @@ impl Resp {
 /// An open server-sent events response.
 pub struct Stream {
     pub status: StatusCode,
+    pub headers: HeaderMap,
     body: hyper::body::Incoming,
     buffer: String,
 }

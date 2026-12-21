@@ -450,6 +450,8 @@ async fn follow(s: &Server, who: &Session, id: &str) -> Stream {
         .stream()
         .await;
     assert_eq!(stream.status, 200);
+    // Read as it is written: a proxy that would collect it first is told not to.
+    assert_eq!(stream.headers["x-accel-buffering"], "no");
     stream
 }
 

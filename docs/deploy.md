@@ -73,7 +73,7 @@ file, set `VALUES` to its path, and pass the same `-f "$VALUES"` argument to ins
 | `retain`, `maintenance` | Retain generated Secret and claims by default. Maintenance sets replicas to zero for an offline restore. |
 | `existingSecret`, `kubeconfigSecret` | External credentials as above, and optionally a Secret mounted at `/etc/quark/kube`. |
 | `nodePort.enabled`, `nodePort.api`, `nodePort.gateway` | Off by default. Expose the API and registry on 30080 and the private gateway on 30081. Choose distinct free ports in the cluster's NodePort range. |
-| `ingress.enabled`, `ingress.className`, `ingress.host`, `ingress.tlsSecret`, `ingress.annotations` | Off by default. Provide a host when enabled. Routes all paths to port 8080. Configure TLS, large registry uploads, streaming and timeouts at the ingress controller. |
+| `ingress.enabled`, `ingress.className`, `ingress.host`, `ingress.tlsSecret`, `ingress.annotations` | Off by default. Provide a host when enabled. Routes all paths to port 8080. Configure TLS, large registry uploads, streaming and timeouts at the ingress controller. The event stream and followed logs are marked `X-Accel-Buffering: no`, so nginx passes them on as they are written without an annotation. |
 | `mail.provider`, `mail.from`, `mail.ses.*`, `mail.secretName`, `mail.secretKey`, `mail.helo` | Off by default, which leaves email to the dashboard. See [Email](#email). |
 
 All non-secret [server settings](configuration.md) use their exact names under `config`.
