@@ -16,7 +16,7 @@ import { Icon } from "../../ui/icons/Icon.tsx";
 import { Menu, MenuRow, MenuSeparator, Modal, useMenu } from "../../ui/overlay.tsx";
 import { Card, EmptyState, ErrorLine, ErrorState, Page, PageHeader, Row, Rows, RowsSkeleton } from "../../ui/page.tsx";
 import { RelativeTime } from "../../ui/RelativeTime.tsx";
-import { UsedBy, useWorkNames, type WorkName } from "./usedBy.tsx";
+import { UsedBy, useWorkNames, type WorkNames } from "./usedBy.tsx";
 
 export function secretValueError(v: string): string | null {
   if (!v) {
@@ -88,7 +88,7 @@ function SetDialog({ open, onClose, name: fixed, existing, onSaved }: { open: bo
       }
     >
       <form
-        style={{ display: "flex", flexDirection: "column", gap: 12 }}
+        className="stack gap-12"
         onSubmit={(e) => {
           e.preventDefault();
           void save();
@@ -103,7 +103,7 @@ function SetDialog({ open, onClose, name: fixed, existing, onSaved }: { open: bo
   );
 }
 
-function DeleteDialog({ secret, open, onClose, onDeleted, names }: { secret: Secret | null; open: boolean; onClose: () => void; onDeleted: (name: string) => void; names: Map<string, WorkName> }) {
+function DeleteDialog({ secret, open, onClose, onDeleted, names }: { secret: Secret | null; open: boolean; onClose: () => void; onDeleted: (name: string) => void; names: WorkNames }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const used = secret?.used_by ?? [];
@@ -164,7 +164,7 @@ function DeleteDialog({ secret, open, onClose, onDeleted, names }: { secret: Sec
   );
 }
 
-function SecretRow({ secret, names, canWrite, onReplace, onDelete }: { secret: Secret; names: Map<string, WorkName>; canWrite: boolean; onReplace: () => void; onDelete: () => void }) {
+function SecretRow({ secret, names, canWrite, onReplace, onDelete }: { secret: Secret; names: WorkNames; canWrite: boolean; onReplace: () => void; onDelete: () => void }) {
   const menu = useMenu();
   const used = secret.used_by ?? [];
   return (

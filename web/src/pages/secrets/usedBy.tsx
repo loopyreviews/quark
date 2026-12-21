@@ -3,6 +3,7 @@
 import { Fragment, useMemo } from "react";
 import { listJobs } from "../../api/endpoints.ts";
 import { listControls, listServicesBy } from "../../api/resource-endpoints.ts";
+import { plural } from "../../lib/format.ts";
 import { useResource } from "../../lib/resource.ts";
 import { linkClick, paths } from "../../router.ts";
 
@@ -12,8 +13,11 @@ export interface WorkName {
   kind: "job" | "service" | "control" | "other";
 }
 
+/** Names by id; null while the first lists are still on their way. */
+export type WorkNames = Map<string, WorkName> | null;
+
 /** Names for the ids of unfinished work. Failing to load one list leaves those ids as they are. */
-export function useWorkNames(ids: string[]): Map<string, WorkName> {
+export function useWorkNames(ids: string[]): WorkNames {
   const want = ids.length > 0;
   const loaded = useResource(
     want
@@ -30,7 +34,11 @@ export function useWorkNames(ids: string[]): Map<string, WorkName> {
     [want],
     { live: want ? { topics: ["service", "job"] } : null },
   );
+  const waiting = want && loaded.loading && !loaded.data;
   return useMemo(() => {
+    if (waiting) {
+      return null;
+    }
     const m = new Map<string, WorkName>();
     for (const s of loaded.data?.svcs ?? []) {
       m.set(s.id, { name: s.spec.name, href: paths.service(s.id), kind: "service" });
@@ -42,13 +50,16 @@ export function useWorkNames(ids: string[]): Map<string, WorkName> {
       m.set(c.id, { name: c.spec.title ?? c.spec.name, href: paths.controls(), kind: "control" });
     }
     return m;
-  }, [loaded.data]);
+  }, [loaded.data, waiting]);
 }
 
-/** "model-api, train" with links, or "Nothing" in the soft ink. */
-export function UsedBy({ ids, names, none = "Nothing uses it." }: { ids: string[] | undefined; names: Map<string, WorkName>; none?: string }) {
+/** "model-api, train" with links, or "Nothing" in the soft ink. A count until the names arrive, so ids never flash. */
+export function UsedBy({ ids, names, none = "Nothing uses it." }: { ids: string[] | undefined; names: WorkNames; none?: string }) {
   if (!ids?.length) {
     return <span className="soft">{none}</span>;
+  }
+  if (!names) {
+    return <>{plural(ids.length, "workload")}</>;
   }
   return (
     <>

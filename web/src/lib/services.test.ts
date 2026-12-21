@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { until } from "./format.ts";
 import { accessLine, exposeFor, exposureOf, hostnameError, privateUrl, publicUrl } from "./services.ts";
 
 const info = { gateway: { private_url: "https://{label}.internal.example.com", public_domains: ["example.com", "lab.example.org"] } };
@@ -40,5 +41,13 @@ describe("exposure", () => {
     expect(accessLine({ public: true, access: { mode: "password", secret: "labeling-password" } }, "ada")).toContain("labeling-password");
     expect(accessLine({ public: true, access: { mode: "quark", users: ["grace"] } }, "ada")).toBe("Public behind Quark sign-in, for ada, grace.");
     expect(accessLine(undefined, "ada")).toMatch(/^Private/);
+  });
+});
+
+describe("until", () => {
+  it("never reads 60 minutes", () => {
+    const now = Date.parse("2026-01-01T00:00:00Z");
+    expect(until(new Date(now + (5 * 3600 - 20) * 1000).toISOString(), now)).toBe("in 5h");
+    expect(until(new Date(now + (3 * 3600 + 12 * 60) * 1000).toISOString(), now)).toBe("in 3h 12m");
   });
 });

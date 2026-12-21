@@ -98,7 +98,7 @@ export function IntegrationPage({ id }: { id: string }) {
         lead={
           <>
             <IntegrationState i={i} />
-            {i.scope === "platform" ? <Badge tone="grey">PLATFORM</Badge> : null}
+            {i.scope === "platform" ? <Badge tone="grey">Platform</Badge> : null}
           </>
         }
       >
@@ -152,12 +152,12 @@ export function IntegrationPage({ id }: { id: string }) {
       </PageHeader>
 
       <Card pad>
-        <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-          <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
-            <span style={{ display: "inline-flex", marginTop: 2, color: bad ? "var(--err)" : i.status === "ready" ? "var(--ok)" : "var(--ink-soft)" }}>
+        <div className="stack">
+          <div className="icon-line is-roomy">
+            <span className={`icon-line-icon${bad ? " tone-err" : i.status === "ready" ? " tone-ok" : ""}`}>
               <Icon name={bad ? "alert-triangle" : i.status === "ready" ? "circle-check" : "hourglass"} size={16} />
             </span>
-            <span style={bad ? { color: "var(--err)" } : undefined}>{statusLine(i)}</span>
+            <span className={bad ? "tone-err" : undefined}>{statusLine(i)}</span>
           </div>
           {checkError ? <ErrorLine error={checkError} /> : null}
           <Kv items={items} />

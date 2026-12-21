@@ -496,3 +496,120 @@
 .permission-list b {
   font-weight: 500;
 }
+
+/* ------------------------------------------------------------------ Layout and text helpers */
+/* Small, named pieces of layout the resource pages share, so pages carry no inline styles. */
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.stack.gap-4 {
+  gap: 4px;
+}
+.stack.gap-6 {
+  gap: 6px;
+}
+.stack.gap-8 {
+  gap: 8px;
+}
+.stack.gap-10 {
+  gap: 10px;
+}
+.stack.gap-12 {
+  gap: 12px;
+}
+.stack.is-narrow {
+  max-width: 760px;
+}
+.is-stale {
+  opacity: 0.55;
+  transition: opacity var(--dur-hover) ease;
+}
+
+/* A short line led by an icon: a warning, a check, a state. */
+.icon-line {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.icon-line.is-center {
+  align-items: center;
+}
+.icon-line.is-roomy {
+  gap: 10px;
+}
+.icon-line-icon {
+  display: inline-flex;
+  flex: none;
+  margin-top: 2px;
+  color: var(--ink-soft);
+}
+.icon-line.is-center .icon-line-icon {
+  margin-top: 0;
+}
+.tone-ok,
+.icon-line-icon.tone-ok {
+  color: var(--ok);
+}
+.tone-wait,
+.icon-line-icon.tone-wait {
+  color: var(--wait);
+}
+.tone-err,
+.icon-line-icon.tone-err {
+  color: var(--err);
+}
+.warn-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+}
+
+.text-small {
+  font-size: 12.5px;
+}
+.text-note {
+  font-size: 13px;
+}
+.text-body {
+  font-size: 15px;
+}
+.break-any {
+  overflow-wrap: anywhere;
+}
+.inline-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Buttons at the end of a form or card: Cancel and the action, at their own widths. */
+.end-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Stats inside a padded card, flush with its edges. */
+.stats.is-inset {
+  margin: 0 -16px;
+}
+.stats.is-inset .stat {
+  padding-top: 0;
+}
+.section-head.is-tight {
+  margin-bottom: 6px;
+}
+.card-pad.is-flush-top {
+  padding-top: 0;
+}
+.card-pad.is-snug-top {
+  padding-top: 4px;
+}
+.state-dot.is-info {
+  background: var(--info-dot);
+}

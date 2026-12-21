@@ -98,6 +98,11 @@ async function ids(page) {
 
 async function shot(page, file, opts = {}) {
   await sleep(opts.wait ?? 700);
+  if (opts.full ?? true) {
+    // A page scrolled by the steps before would draw its sticky header mid-way down the shot.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await sleep(150);
+  }
   await page.screenshot({ path: join(out, `${file}.png`), fullPage: opts.full ?? true });
 }
 
@@ -325,7 +330,7 @@ try {
       await visit(page, "/images/grace/evals", `repository-other-${tag}`);
 
       // Secrets and volumes
-      await visit(page, "/secrets", `secrets-${tag}`, { wait: 1000 });
+      await visit(page, "/secrets", `secrets-${tag}`, { wait: 2500 });
       await visit(page, "/secrets", `secrets-new-${tag}`, {
         full: false,
         act: async (p) => {
@@ -344,7 +349,7 @@ try {
           await clickText(p, "[role=menuitem]", "Delete");
         },
       });
-      await visit(page, "/volumes", `volumes-${tag}`, { wait: 1000 });
+      await visit(page, "/volumes", `volumes-${tag}`, { wait: 2500 });
       await visit(page, "/volumes", `volumes-delete-${tag}`, {
         full: false,
         act: async (p) => {

@@ -43,23 +43,23 @@ export function HowToPush({ info, username, canPush }: { info: ServerInfo; usern
   const c = pushCommands(info, username);
   const archs = info.registry.architectures;
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+    <div className="stack">
       {!canPush ? <Notice tone="wait">Your role can pull images but not push them. An admin can allow it.</Notice> : null}
-      <p className="soft" style={{ fontSize: 13 }}>
+      <p className="soft text-note">
         {archs?.length ? `The nodes your work runs on are ${archs.join(" and ")}, so build for ${archs.length > 1 ? "one of them, or both" : "that"}. ` : ""}
         In a job or service, write the image as <span className="mono">{username}/train:1</span>.
       </p>
-      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <div className="stack gap-6">
         <span className="stat-label">With the Quark CLI</span>
         <CodeBlock code={c.cli} lang="shell" label="Push with the Quark CLI" />
       </div>
-      <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+      <div className="stack gap-6">
         <span className="stat-label">With Docker</span>
         <CodeBlock code={c.docker} lang="shell" label="Push with Docker" />
       </div>
       {c.daemon ? (
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-          <span className="soft" style={{ fontSize: 13 }}>
+        <div className="stack gap-6">
+          <span className="soft text-note">
             This registry speaks plain HTTP, so Docker refuses it until you list it in its daemon settings (daemon.json, or Docker Desktop's Docker Engine settings) and restart Docker. The Quark CLI
             needs nothing.
           </span>

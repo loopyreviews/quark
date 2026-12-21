@@ -150,7 +150,7 @@ export function NewIntegration() {
       <PageHeader title="Connect a domain" back={back} />
       <form
         noValidate
-        style={{ display: "flex", flexDirection: "column", gap: 14, maxWidth: 760 }}
+        className="stack is-narrow"
         onSubmit={(e) => {
           e.preventDefault();
           void form.submit(async (x) => {
@@ -177,18 +177,18 @@ export function NewIntegration() {
       >
         {admin ? (
           <Card pad>
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div className="stack gap-10">
               <h2 className="card-title">Who publishes under it</h2>
               <ChoiceList row label="Who publishes under it" value={v.scope} options={scopes} onChange={(s) => form.set("scope", s)} />
             </div>
           </Card>
         ) : null}
         <Card pad>
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          <div className="stack gap-10">
             <h2 className="card-title">How the domain reaches Quark</h2>
             <ChoiceList label="How the domain reaches Quark" value={v.kind} options={kinds} onChange={(k) => form.set("kind", k)}>
               {v.kind === "cloudflare" ? (
-                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                <div className="stack gap-12">
                   <TextField label="Name" placeholder="Main zone" {...form.field("name")} />
                   <div className="grid-2 is-top">
                     <TextField label="Zone" mono placeholder="example.com" {...form.field("zone")} hint="The domain as Cloudflare lists it." />
@@ -214,7 +214,7 @@ export function NewIntegration() {
                   </div>
                 </div>
               ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                <div className="stack gap-12">
                   <TextField label="Name" placeholder="Lab domain" {...form.field("name")} />
                   <TextField label="Domain" mono placeholder="apps.example.com" {...form.field("domain")} hint="Every name under it must already reach this server's public gateway." />
                   <PasswordField
@@ -228,11 +228,11 @@ export function NewIntegration() {
             </ChoiceList>
           </div>
         </Card>
-        <p className="soft" style={{ fontSize: 12.5 }}>
+        <p className="soft text-small">
           After connecting, Quark checks it: the token, the zone and the tunnel, then that a name under the domain reaches this server. If something is wrong it says what.
         </p>
         <ErrorLine error={form.serverLine} />
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+        <div className="end-actions">
           <Button onClick={() => navigate(paths.integrations())}>Cancel</Button>
           <Button type="submit" tone="primary" icon="plug" busy={form.busy} disabled={!form.valid}>
             Connect

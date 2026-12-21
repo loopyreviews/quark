@@ -47,7 +47,7 @@ function PlanItems({ title, items, kind, problems }: { title: string; items: Pla
     return null;
   }
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+    <div className="stack gap-6">
       <span className="stat-label">{title}</span>
       <ul className="plan-items">
         {items.map((it) => (
@@ -69,7 +69,7 @@ function PlanPanel({ checked }: { checked: Checked | null }) {
   if (!checked) {
     return (
       <Card pad>
-        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+        <div className="stack gap-6">
           <h2 className="card-title">Plan</h2>
           <p className="soft">Check the manifest to see what it would run and cost, job by job, before anything starts.</p>
         </div>
@@ -89,17 +89,17 @@ function PlanPanel({ checked }: { checked: Checked | null }) {
   const hasServices = plan.services.length > 0;
   return (
     <Card pad>
-      <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <div className="stack">
         <h2 className="card-title">Plan</h2>
-        <div className="stats" style={{ "--stats-n": hasServices ? 2 : 1, margin: "0 -16px" } as React.CSSProperties}>
-          <div className="stat" style={{ paddingTop: 0 }}>
+        <div className="stats is-inset" style={{ "--stats-n": hasServices ? 2 : 1 } as React.CSSProperties}>
+          <div className="stat">
             <span className="stat-label">Jobs at most</span>
             <span className="stat-value">
               {cu(plan.max_cost)} <span className="soft">CU</span>
             </span>
           </div>
           {hasServices ? (
-            <div className="stat" style={{ paddingTop: 0 }}>
+            <div className="stat">
               <span className="stat-label">Services</span>
               <span className="stat-value">{rate(plan.service_rate)}</span>
             </div>
@@ -108,16 +108,16 @@ function PlanPanel({ checked }: { checked: Checked | null }) {
         <PlanItems title="Jobs" items={plan.jobs} kind="job" problems={bad} />
         <PlanItems title="Services" items={plan.services} kind="service" problems={bad} />
         {(plan.warnings ?? []).map((w) => (
-          <p key={w} style={{ display: "flex", gap: 8, fontSize: 12.5 }}>
-            <span style={{ color: "var(--wait)", display: "inline-flex" }}>
+          <p key={w} className="icon-line text-small">
+            <span className="icon-line-icon tone-wait">
               <Icon name="alert-triangle" size={14} />
             </span>
             <span>{w}</span>
           </p>
         ))}
         {plan.ok ? (
-          <p style={{ display: "flex", gap: 8, fontSize: 13 }}>
-            <span style={{ color: "var(--ok)", display: "inline-flex" }}>
+          <p className="icon-line text-note">
+            <span className="icon-line-icon tone-ok">
               <Icon name="circle-check" size={15} />
             </span>
             <span>Nothing is in the way. Applying starts it all as planned.</span>
@@ -215,7 +215,7 @@ export function ApplyManifest() {
     <Page>
       <PageHeader title="Apply manifest" back={{ href: paths.pipelines(), label: "Pipelines" }} />
       <div className="split">
-        <div style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 0 }}>
+        <div className="stack">
           {checked ? (
             <>
               {count ? (

@@ -5,7 +5,7 @@ import { listJobs } from "../../api/endpoints.ts";
 import { newIdempotencyKey } from "../../api/client.ts";
 import { createControl, listControls, listServicesBy, setSecret } from "../../api/resource-endpoints.ts";
 import { CONTROL_ACTIONS, SECRET_MAX_BYTES, type Control, type ControlAction, type ControlSpec } from "../../api/resource-types.ts";
-import { durationSpec } from "../../lib/format.ts";
+import { durationSpec, plural } from "../../lib/format.ts";
 import { parseDuration } from "../../lib/quantity.ts";
 import { useResource } from "../../lib/resource.ts";
 import { exposeFor, hostnameError, privateUrl, publicUrl } from "../../lib/services.ts";
@@ -15,7 +15,7 @@ import { useInfo, useMe } from "../../session.tsx";
 import { useTitle } from "../../shell/frame.tsx";
 import { ChoiceList, PartOff, ValueLine, ValueLines, isPartOff, type Choice } from "../../ui/blocks.tsx";
 import { Button, CopyButton } from "../../ui/controls.tsx";
-import { CheckRow, TextField } from "../../ui/fields.tsx";
+import { CheckRow, SearchField, TextField } from "../../ui/fields.tsx";
 import { useForm } from "../../ui/form.ts";
 import { Icon } from "../../ui/icons/Icon.tsx";
 import { Card, ErrorLine, Page, PageHeader, RowsSkeleton, SettingRow, Settings } from "../../ui/page.tsx";
@@ -54,8 +54,21 @@ const ACTION_DESC: Record<ControlAction, { title: string; desc: string }> = {
   logs: { title: "Logs", desc: "Read the newest log lines." },
 };
 
+/** Rows shown per group before the rest wait behind the search field. Picked rows always show. */
+const TARGETS_SHOWN = 6;
+
+/** The picked rows, then the first matches of the rest; and how many matches are left out. */
+function visible<T extends { id: string; spec: { name: string } }>(items: T[], picked: string[], q: string): { rows: T[]; hidden: number } {
+  const needle = q.trim().toLowerCase();
+  const match = (x: T) => !needle || x.spec.name.toLowerCase().includes(needle) || x.id.toLowerCase().includes(needle);
+  const on = items.filter((x) => picked.includes(x.id));
+  const rest = items.filter((x) => !picked.includes(x.id) && match(x));
+  return { rows: [...on, ...rest.slice(0, TARGETS_SHOWN)], hidden: Math.max(0, rest.length - TARGETS_SHOWN) };
+}
+
 function Targets({ form }: { form: ReturnType<typeof useForm<Values>> }) {
   const me = useMe();
+  const [q, setQ] = useState("");
   const data = useResource(async (signal) => {
     const [s, j] = await Promise.all([listServicesBy({ limit: 200 }, { signal }), listJobs({ limit: 50 }, { signal })]);
     return { services: s.items.filter((x) => x.owner === me.user.username), jobs: j.items.filter((x) => x.owner === me.user.username) };
@@ -72,30 +85,38 @@ function Targets({ form }: { form: ReturnType<typeof useForm<Values>> }) {
   if (!services.length && !jobs.length) {
     return <p className="soft">You have no jobs or services for it to act on yet.</p>;
   }
+  const svc = visible(services, v.services, q);
+  const job = visible(jobs, v.jobs, q);
+  const searchable = services.length + jobs.length > TARGETS_SHOWN * 2;
+  const more = (n: number, what: string) => (n ? <span className="soft text-small">{`${plural(n, `more ${what}`)}. Search by name to find ${n === 1 ? "it" : "them"}.`}</span> : null);
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      {services.length ? (
+    <div className="stack gap-12">
+      {searchable ? <SearchField value={q} onChange={setQ} label="Find a job or service" /> : null}
+      {svc.rows.length || svc.hidden ? (
         <div className="check-group">
           <span className="stat-label">Services</span>
-          {services.map((s) => (
+          {svc.rows.map((s) => (
             <div key={s.id} className="check-line">
               <CheckRow checked={v.services.includes(s.id)} onChange={(on) => toggle("services", s.id, on)} title={s.spec.name} />
               <ServiceState service={s} />
             </div>
           ))}
+          {more(svc.hidden, "service")}
         </div>
       ) : null}
-      {jobs.length ? (
+      {job.rows.length || job.hidden ? (
         <div className="check-group">
           <span className="stat-label">Jobs</span>
-          {jobs.map((j) => (
+          {job.rows.map((j) => (
             <div key={j.id} className="check-line">
               <CheckRow checked={v.jobs.includes(j.id)} onChange={(on) => toggle("jobs", j.id, on)} title={j.spec.name} desc={j.id} />
               <JobState job={j} />
             </div>
           ))}
+          {more(job.hidden, "job")}
         </div>
       ) : null}
+      {q && !svc.rows.length && !job.rows.length ? <p className="soft text-small">{`Nothing of yours is called “${q.trim()}”.`}</p> : null}
     </div>
   );
 }
@@ -103,9 +124,9 @@ function Targets({ form }: { form: ReturnType<typeof useForm<Values>> }) {
 function Made({ control }: { control: Control }) {
   return (
     <Card pad>
-      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-        <p style={{ display: "flex", gap: 8, alignItems: "center" }}>
-          <span style={{ color: "var(--ok)", display: "inline-flex" }}>
+      <div className="stack gap-12">
+        <p className="icon-line is-center">
+          <span className="icon-line-icon tone-ok">
             <Icon name="circle-check" size={16} />
           </span>
           <span>{control.spec.title ?? control.spec.name} is ready. Send its address to the people who need its buttons.</span>
@@ -117,7 +138,7 @@ function Made({ control }: { control: Control }) {
             </ValueLine>
           ))}
         </ValueLines>
-        <div style={{ display: "flex", justifyContent: "flex-end" }}>
+        <div className="end-actions">
           <Button tone="primary" onClick={() => navigate(paths.controls())}>
             Done
           </Button>
@@ -267,7 +288,7 @@ export function NewControl() {
           });
         }}
       >
-        <div style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 0 }}>
+        <div className="stack">
           <Card>
             <Settings>
               <SettingRow name="Name" why="Part of its address, so keep it short.">
@@ -282,14 +303,14 @@ export function NewControl() {
             </Settings>
           </Card>
           <Card pad>
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div className="stack gap-10">
               <h2 className="card-title">What it acts on</h2>
               <Targets form={form} />
               {targetsError ? <p className="error-line">{targetsError}</p> : null}
             </div>
           </Card>
           <Card pad>
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div className="stack gap-10">
               <h2 className="card-title">What its buttons may do</h2>
               <div className="check-group">
                 {CONTROL_ACTIONS.map((a) => (
@@ -306,28 +327,26 @@ export function NewControl() {
             </div>
           </Card>
           <Card pad>
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div className="stack gap-10">
               <h2 className="card-title">Who can open it</h2>
               <ChoiceList label="Who can open it" value={v.access} options={choices} onChange={(x) => form.set("access", x)}>
                 {v.access === "quark" ? (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                  <div className="stack gap-12">
                     <PeopleField chosen={v.users} onChange={(u) => form.set("users", u)} owner={me.user.username} />
                     <TextField label="Hostname" mono placeholder={`Default: <name>-${me.user.username}.${domains[0] ?? "example.com"}`} {...form.field("hostname")} />
                   </div>
                 ) : v.access === "password" ? (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                  <div className="stack gap-12">
                     <SecretField secret={form.field("secret")} name={form.field("secretName")} value={form.field("secretValue")} />
                     <TextField label="Hostname" mono placeholder={`Default: <name>-${me.user.username}.${domains[0] ?? "example.com"}`} {...form.field("hostname")} />
                   </div>
                 ) : null}
               </ChoiceList>
-              <p className="soft" style={{ fontSize: 12.5 }}>
-                A control is never open to everyone: its buttons change running work.
-              </p>
+              <p className="soft text-small">A control is never open to everyone: its buttons change running work.</p>
             </div>
           </Card>
           <ErrorLine error={form.serverLine} />
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+          <div className="end-actions">
             <Button onClick={() => navigate(paths.controls())}>Cancel</Button>
             <Button type="submit" tone="primary" icon="plus" busy={form.busy} disabled={!form.valid}>
               Make control
@@ -336,7 +355,7 @@ export function NewControl() {
         </div>
         <aside className="split-aside" aria-label="Address">
           <Card pad>
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div className="stack gap-10">
               <h2 className="card-title">It will answer at</h2>
               {priv || pub ? (
                 <ValueLines>
@@ -344,15 +363,9 @@ export function NewControl() {
                   {pub ? <ValueLine icon="world-www">{pub}</ValueLine> : null}
                 </ValueLines>
               ) : (
-                <p className="soft" style={{ fontSize: 13 }}>
-                  This server has no private gateway address, so a private control has nowhere to answer. Make it public.
-                </p>
+                <p className="soft text-note">This server has no private gateway address, so a private control has nowhere to answer. Make it public.</p>
               )}
-              {v.ttl.trim() && parseDuration(v.ttl).ok ? (
-                <p className="soft" style={{ fontSize: 12.5 }}>
-                  It goes by itself after {durationSpec((parseDuration(v.ttl) as { value: number }).value)}.
-                </p>
-              ) : null}
+              {v.ttl.trim() && parseDuration(v.ttl).ok ? <p className="soft text-small">It goes by itself after {durationSpec((parseDuration(v.ttl) as { value: number }).value)}.</p> : null}
             </div>
           </Card>
         </aside>

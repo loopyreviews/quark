@@ -13,9 +13,9 @@ import { Icon } from "../../ui/icons/Icon.tsx";
 import { Menu, MenuRow, MenuSeparator, Modal, useMenu } from "../../ui/overlay.tsx";
 import { Card, EmptyState, ErrorLine, ErrorState, Page, PageHeader, Row, Rows, RowsSkeleton } from "../../ui/page.tsx";
 import { RelativeTime } from "../../ui/RelativeTime.tsx";
-import { UsedBy, useWorkNames, type WorkName } from "../secrets/usedBy.tsx";
+import { UsedBy, useWorkNames, type WorkNames } from "../secrets/usedBy.tsx";
 
-function DeleteDialog({ volume, open, onClose, onDeleted, names }: { volume: Volume | null; open: boolean; onClose: () => void; onDeleted: (name: string) => void; names: Map<string, WorkName> }) {
+function DeleteDialog({ volume, open, onClose, onDeleted, names }: { volume: Volume | null; open: boolean; onClose: () => void; onDeleted: (name: string) => void; names: WorkNames }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const used = volume?.used_by ?? [];
@@ -77,7 +77,7 @@ function DeleteDialog({ volume, open, onClose, onDeleted, names }: { volume: Vol
   );
 }
 
-function VolumeRow({ volume, names, canWrite, onDelete }: { volume: Volume; names: Map<string, WorkName>; canWrite: boolean; onDelete: () => void }) {
+function VolumeRow({ volume, names, canWrite, onDelete }: { volume: Volume; names: WorkNames; canWrite: boolean; onDelete: () => void }) {
   const menu = useMenu();
   const used = volume.used_by ?? [];
   return (

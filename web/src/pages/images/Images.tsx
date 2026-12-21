@@ -83,9 +83,7 @@ function Storage({ admin }: { admin: boolean }) {
           <Stat label="Last cleanup" value={last ? <RelativeTime at={last.finished_at} /> : "Never"} />
         </Stats>
       </Card>
-      <p className={last?.error ? "error-line" : "soft"} style={{ fontSize: 12.5 }}>
-        {last ? `${cleanupLine(last)} ` : ""}Cleanup applies each repository's retention and runs daily at 03:00 UTC.
-      </p>
+      <p className={`${last?.error ? "error-line" : "soft"} text-small`}>{last ? `${cleanupLine(last)} ` : ""}Cleanup applies each repository's retention and runs daily at 03:00 UTC.</p>
       {error ? <ErrorLine error={error} /> : null}
     </Section>
   );

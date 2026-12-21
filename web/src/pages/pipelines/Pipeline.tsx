@@ -192,7 +192,7 @@ export function PipelinePage({ name }: { name: string }) {
         lead={
           <>
             <PipelineState state={p.state} />
-            {p.owner !== me.user.username ? <Badge tone="grey">{p.owner.toUpperCase()}</Badge> : null}
+            {p.owner !== me.user.username ? <Badge tone="grey">{p.owner}</Badge> : null}
           </>
         }
       >

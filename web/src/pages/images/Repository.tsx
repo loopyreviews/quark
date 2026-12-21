@@ -111,8 +111,8 @@ function RetentionForm({ repo, onSaved }: { repo: Repository; onSaved: (r: Repos
           <TextField aria-label="Untagged images" mono {...bind("untagged_after")} />
         </SettingRow>
       </Settings>
-      <div className="card-pad form-foot" style={{ paddingTop: 4 }}>
-        <span className="soft" style={{ fontSize: 12.5 }}>
+      <div className="card-pad form-foot is-snug-top">
+        <span className="soft text-small">
           {saved
             ? "Saved. The next cleanup applies it."
             : repo.retention
@@ -131,7 +131,7 @@ function RetentionForm({ repo, onSaved }: { repo: Repository; onSaved: (r: Repos
         </div>
       </div>
       {error && !server?.violations.length ? (
-        <div className="card-pad" style={{ paddingTop: 0 }}>
+        <div className="card-pad is-flush-top">
           <ErrorLine error={error} />
         </div>
       ) : null}
@@ -245,7 +245,7 @@ export function RepositoryPage({ repo }: { repo: string }) {
   const inUse = list.filter((t) => t.in_use > 0);
   return (
     <Page>
-      <PageHeader title={<span className="mono">{r.name}</span>} back={back} lead={r.owner !== me.user.username ? <Badge tone="grey">{r.owner.toUpperCase()}</Badge> : null}>
+      <PageHeader title={<span className="mono">{r.name}</span>} back={back} lead={r.owner !== me.user.username ? <Badge tone="grey">{r.owner}</Badge> : null}>
         <IconButton ref={menu.anchor} icon="dots" label="More actions" aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle} />
         <Menu anchor={menu.anchor} open={menu.open} onClose={menu.close} label="Repository actions" align="end" width={230}>
           <MenuRow

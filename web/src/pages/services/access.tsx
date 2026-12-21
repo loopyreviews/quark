@@ -15,10 +15,8 @@ export function PeopleField({ chosen, onChange, owner }: { chosen: string[]; onC
   const people = useResource((signal) => getDirectory({ signal }), []);
   const others = (people.data ?? []).filter((p) => p.username !== owner && !chosen.includes(p.username));
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-      <span className="soft" style={{ fontSize: 12.5 }}>
-        {chosen.length ? "Only you and these people can open it." : "Anyone with an account here can open it. Add people to allow only them."}
-      </span>
+    <div className="stack gap-8">
+      <span className="soft text-small">{chosen.length ? "Only you and these people can open it." : "Anyone with an account here can open it. Add people to allow only them."}</span>
       {chosen.length ? <PersonChips people={chosen} onRemove={(u) => onChange(chosen.filter((x) => x !== u))} /> : null}
       {people.error ? (
         <ErrorLine error={people.error} />
@@ -45,7 +43,7 @@ export function SecretField({ secret, name, value }: { secret: FieldBinding<stri
     { value: NEW_SECRET, title: "New secret", desc: "Set the password here; it is stored encrypted.", icon: "plus" as const },
   ];
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+    <div className="stack gap-10">
       <Picker
         label="Secret with the password"
         showLabel

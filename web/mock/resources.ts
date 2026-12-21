@@ -796,7 +796,7 @@ function serviceLine(s: Service, i: number, replica: number): string {
   if (s.state === "degraded" && replica === 1 && i % 5 === 0) {
     return `${ESC}[31mERROR${ESC}[0m health check failed: upstream database timed out after 5s`;
   }
-  return `10.42.${replica}.${(i * 13) % 250} - "GET ${path} HTTP/1.1" ${tone} ${(i * 97) % 4000} ${((i * 7) % 90) + 3}ms`;
+  return `${replica ? "198.51.100" : "192.0.2"}.${((i * 13) % 250) + 1} - "GET ${path} HTTP/1.1" ${tone} ${(i * 97) % 4000} ${((i * 7) % 90) + 3}ms`;
 }
 
 function streamServiceLogs(ctx: ResourceCtx, s: Service) {

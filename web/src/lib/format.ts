@@ -35,8 +35,10 @@ export function until(iso: string, now = Date.now()): string {
     return `in ${Math.max(1, Math.round(s / MIN))}m`;
   }
   if (s < DAY) {
-    const h = Math.floor(s / HOUR);
-    const m = Math.round((s % HOUR) / MIN);
+    // Round to whole minutes first, so 4h 59m 40s reads "in 5h", never "in 4h 60m".
+    const mins = Math.round(s / MIN);
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
     return m && h < 6 ? `in ${h}h ${m}m` : `in ${h}h`;
   }
   return `in ${Math.round(s / DAY)}d`;

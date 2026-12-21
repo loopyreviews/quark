@@ -317,7 +317,7 @@ export function NewService() {
           });
         }}
       >
-        <div style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 0 }}>
+        <div className="stack">
           <Card>
             <Settings>
               <SettingRow name="Name" why="Part of its address, so keep it short.">
@@ -351,7 +351,7 @@ export function NewService() {
             </Settings>
           </Card>
           <Card pad>
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div className="stack gap-10">
               <h2 className="card-title">How long it runs</h2>
               <ChoiceList label="How long it runs" value={v.lifetime} options={lifetimes} onChange={(l) => form.set("lifetime", l)}>
                 {v.lifetime === "temporary" ? <TextField label="Runs for" mono {...bind("ttl")} hint="Like 30m, 8h or 2d. You can add time later." /> : null}
@@ -360,16 +360,16 @@ export function NewService() {
             </div>
           </Card>
           <Card pad>
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div className="stack gap-10">
               <h2 className="card-title">Who can open it</h2>
               <ChoiceList label="Who can open it" value={v.exposure} options={exposures} onChange={(x) => form.set("exposure", x)}>
                 {v.exposure === "quark" ? (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                  <div className="stack gap-12">
                     <PeopleField chosen={v.users} onChange={(u) => form.set("users", u)} owner={me.user.username} />
                     <HostnameField form={form} domains={domains} />
                   </div>
                 ) : v.exposure === "password" ? (
-                  <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                  <div className="stack gap-12">
                     <SecretField secret={bind("secret")} name={bind("secretName")} value={bind("secretValue")} />
                     <HostnameField form={form} domains={domains} />
                   </div>
@@ -389,7 +389,7 @@ export function NewService() {
           </Card>
           {policyErrors.rest.length ? <p className="error-line">{policyErrors.rest.join(" ")}</p> : null}
           <ErrorLine error={form.serverLine} />
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
+          <div className="end-actions">
             <Button onClick={() => navigate(paths.services())}>Cancel</Button>
             <Button type="submit" tone="primary" icon="player-play" busy={form.busy} disabled={!form.valid || blocked || atLimit}>
               Start service
@@ -398,7 +398,7 @@ export function NewService() {
         </div>
         <aside className="split-aside" aria-label="Addresses and estimate" aria-live="polite">
           <Card pad>
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            <div className="stack gap-10">
               <h2 className="card-title">It will answer at</h2>
               {priv || pub ? (
                 <ValueLines>
@@ -414,9 +414,7 @@ export function NewService() {
                   ) : null}
                 </ValueLines>
               ) : (
-                <p className="soft" style={{ fontSize: 13 }}>
-                  This server has no private gateway address, so it answers only inside the cluster.
-                </p>
+                <p className="soft text-note">This server has no private gateway address, so it answers only inside the cluster.</p>
               )}
             </div>
           </Card>

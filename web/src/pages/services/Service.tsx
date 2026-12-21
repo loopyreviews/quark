@@ -150,10 +150,10 @@ function PatchDialog({
         </>
       }
     >
-      <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+      <div className="stack gap-12">
         {field(fieldError)}
         {patch && estimate ? (
-          <p className="soft" style={{ fontSize: 12.5, display: "flex", gap: 8, alignItems: "center", opacity: est.status === "loading" ? 0.55 : 1 }}>
+          <p className={`soft text-small icon-line is-center${est.status === "loading" ? " is-stale" : ""}`}>
             {est.status === "loading" ? <Spinner size={11} /> : <Icon name="bolt" size={13} />}
             {extra ? extra(estimate) : <>It would run at {rate(estimate.rate)}.</>}
           </p>
@@ -265,7 +265,7 @@ function TimeDialog({ svc, open, onClose, set, start }: { svc: ServiceT; open: b
       }}
       field={(e) =>
         options.length ? (
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+          <div className="stack gap-8">
             <Picker
               label="How much longer"
               showLabel
@@ -351,10 +351,6 @@ function Actions({ svc, actions, open, persistentAllowed }: { svc: ServiceT; act
         <Button tone="primary" icon="refresh" busy={actions.busy === "restart"} onClick={() => void actions.restart()}>
           Restart
         </Button>
-      ) : temporary ? (
-        <Button icon="clock-plus" onClick={() => open("time")}>
-          Add time
-        </Button>
       ) : null}
       <IconButton ref={menu.anchor} icon="dots" label="More actions" aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle} />
       <Menu anchor={menu.anchor} open={menu.open} onClose={menu.close} label="Service actions" align="end" width={230}>
@@ -403,8 +399,8 @@ function StatusLine({ svc }: { svc: ServiceT }) {
   }
   const bad = svc.state === "failed" || svc.state === "degraded";
   return (
-    <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
-      <span style={{ display: "inline-flex", marginTop: 2, color: bad ? (svc.state === "failed" ? "var(--err)" : "var(--wait)") : "var(--ink-soft)" }}>
+    <div className="icon-line is-roomy">
+      <span className={`icon-line-icon${bad ? (svc.state === "failed" ? " tone-err" : " tone-wait") : ""}`}>
         <Icon name={bad ? "alert-triangle" : svc.state === "deploying" ? "hourglass" : "info-circle"} size={16} />
       </span>
       <span>{line}</span>
@@ -416,12 +412,10 @@ function Lifetime({ svc, onAdd }: { svc: ServiceT; onAdd: () => void }) {
   const now = useNow();
   if (svc.spec.persistent) {
     return (
-      <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+      <div className="stack gap-4">
         <span className="stat-label">Lifetime</span>
-        <span style={{ fontSize: 15 }}>Persistent</span>
-        <span className="soft" style={{ fontSize: 12.5 }}>
-          It runs until it is stopped, and its units count every hour it does.
-        </span>
+        <span className="text-body">Persistent</span>
+        <span className="soft text-small">It runs until it is stopped, and its units count every hour it does.</span>
       </div>
     );
   }
@@ -432,7 +426,7 @@ function Lifetime({ svc, onAdd }: { svc: ServiceT; onAdd: () => void }) {
   const total = Math.max(1, Date.parse(svc.expires_at) - Date.parse(svc.created_at));
   const soon = left > 0 && left < 30 * 60_000;
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+    <div className="stack gap-8">
       <Meter
         label={left > 0 ? "Time left" : "Ended"}
         aside={
@@ -442,14 +436,12 @@ function Lifetime({ svc, onAdd }: { svc: ServiceT; onAdd: () => void }) {
             </Button>
           ) : null
         }
-        figure={<span style={{ color: soon ? "var(--wait)" : undefined }}>{left > 0 ? <RelativeTime at={svc.expires_at} kind="left" /> : <RelativeTime at={svc.expires_at} />}</span>}
+        figure={<span className={soon ? "tone-wait" : undefined}>{left > 0 ? <RelativeTime at={svc.expires_at} kind="left" /> : <RelativeTime at={svc.expires_at} />}</span>}
         segments={[{ label: "Left", value: Math.max(0, left), color: soon ? "var(--wait-dot)" : "var(--ink)" }]}
         scale={total}
         format={(n) => durationSpec(Math.round(n / 1000))}
       />
-      <span className="soft" style={{ fontSize: 12.5 }}>
-        {left > 0 ? `It stops by itself ${dateTime(svc.expires_at)}.` : `It stopped ${dateTime(svc.expires_at)}.`}
-      </span>
+      <span className="soft text-small">{left > 0 ? `It stops by itself ${dateTime(svc.expires_at)}.` : `It stopped ${dateTime(svc.expires_at)}.`}</span>
     </div>
   );
 }
@@ -488,20 +480,10 @@ function Details({ svc }: { svc: ServiceT }) {
         <Avatar name={svc.owner} seed={svc.owner} size={18} /> {svc.owner}
       </>,
     ],
-    [
-      "Image",
-      <span className="mono" style={{ overflowWrap: "anywhere" }}>
-        {svc.image || s.image}
-      </span>,
-    ],
+    ["Image", <span className="mono break-any">{svc.image || s.image}</span>],
   ];
   if (command.length) {
-    items.push([
-      "Command",
-      <span className="mono" style={{ overflowWrap: "anywhere" }}>
-        {joinWords(command)}
-      </span>,
-    ]);
+    items.push(["Command", <span className="mono break-any">{joinWords(command)}</span>]);
   }
   items.push(["Port", <span className="mono">{s.port}</span>]);
   items.push(["Replicas", isActive(svc) ? `${svc.ready_replicas} of ${s.replicas ?? 1} ready` : String(s.replicas ?? 1)]);
@@ -509,12 +491,7 @@ function Details({ svc }: { svc: ServiceT }) {
   if (svc.nodes?.length) {
     items.push(["Nodes", <Chips items={svc.nodes} />]);
   }
-  items.push([
-    "In the cluster",
-    <span className="mono" style={{ overflowWrap: "anywhere" }}>
-      {svc.internal_address}
-    </span>,
-  ]);
+  items.push(["In the cluster", <span className="mono break-any">{svc.internal_address}</span>]);
   if (s.pipeline) {
     items.push([
       "Pipeline",
@@ -556,7 +533,7 @@ function Logs({ svc }: { svc: ServiceT }) {
       </>
     ) : stream.status === "streaming" && follow ? (
       <>
-        <span className="state-dot" style={{ background: "var(--info-dot)" }} /> Following
+        <span className="state-dot is-info" /> Following
       </>
     ) : stream.status === "error" ? (
       <>
@@ -569,7 +546,7 @@ function Logs({ svc }: { svc: ServiceT }) {
       "Newest lines"
     ) : null;
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+    <div className="stack gap-8">
       <LogViewer
         name={svc.spec.name}
         lines={stream.lines}
@@ -713,7 +690,7 @@ export function ServicePage({ id }: { id: string }) {
         lead={
           <>
             <ServiceState service={s} />
-            {s.owner !== me.user.username ? <Badge tone="grey">{s.owner.toUpperCase()}</Badge> : null}
+            {s.owner !== me.user.username ? <Badge tone="grey">{s.owner}</Badge> : null}
           </>
         }
       >
@@ -722,17 +699,17 @@ export function ServicePage({ id }: { id: string }) {
 
       <div className="grid-2 is-top">
         <Card pad>
-          <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          <div className="stack">
             <StatusLine svc={s} />
             <UrlLines service={s} />
-            <p className="soft" style={{ fontSize: 13, display: "flex", gap: 8, alignItems: "flex-start" }}>
+            <p className="soft text-note icon-line">
               <Icon name={exposureOf(s.spec.expose) === "open" ? "lock-open" : "lock-access"} size={14} />
               <span>{accessLine(s.spec.expose, s.owner)}</span>
             </p>
             <Details svc={s} />
           </div>
         </Card>
-        <div style={{ display: "flex", flexDirection: "column", gap: 14, minWidth: 0 }}>
+        <div className="stack">
           <Card pad>
             <Lifetime svc={s} onAdd={() => setDialog("time")} />
           </Card>

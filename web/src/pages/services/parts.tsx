@@ -83,7 +83,7 @@ export function ServiceRow({ service, showOwner, mine }: { service: Service; sho
 export function UrlLines({ service }: { service: Service }) {
   if (!service.urls.length) {
     return (
-      <p className="soft" style={{ fontSize: 13 }}>
+      <p className="soft text-note">
         No address yet. Inside the cluster it answers at <span className="mono">{service.internal_address}</span>.
       </p>
     );
@@ -150,7 +150,7 @@ export function ServiceEstimate({
   if (!estimate) {
     return (
       <Card pad>
-        <div className="section-head" style={{ marginBottom: 6 }}>
+        <div className="section-head is-tight">
           <h2 className="card-title">Estimate</h2>
           {loading ? <Spinner /> : null}
         </div>
@@ -161,24 +161,24 @@ export function ServiceEstimate({
   const e = estimate;
   return (
     <Card pad>
-      <div style={{ display: "flex", flexDirection: "column", gap: 14, opacity: stale ? 0.55 : 1, transition: "opacity var(--dur-hover) ease" }}>
+      <div className={`stack${stale ? " is-stale" : ""}`}>
         <div className="section-head">
           <h2 className="card-title">Estimate</h2>
           {loading ? <Spinner /> : null}
         </div>
-        <div className="stats" style={{ "--stats-n": 2, margin: "0 -16px" } as CSSProperties}>
-          <div className="stat" style={{ paddingTop: 0 }}>
+        <div className="stats is-inset" style={{ "--stats-n": 2 } as CSSProperties}>
+          <div className="stat">
             <span className="stat-label">Rate</span>
             <span className="stat-value">{rate(e.rate)}</span>
           </div>
-          <div className="stat" style={{ paddingTop: 0 }}>
+          <div className="stat">
             <span className="stat-label">{persistent ? "This month" : "At most"}</span>
             <span className="stat-value">
               {cu(e.max_cost)} <span className="soft">CU</span>
             </span>
           </div>
         </div>
-        <p style={{ display: "flex", gap: 8, alignItems: "flex-start" }}>
+        <p className="icon-line">
           <Icon name={!e.schedulable ? "ban" : e.fits_now ? "player-play" : "hourglass"} size={15} className="soft" />
           <span>{!e.schedulable ? "It can't start: no node is big enough for one replica." : e.fits_now ? "It would start now." : "It would wait for room on the cluster."}</span>
         </p>
@@ -186,10 +186,10 @@ export function ServiceEstimate({
         <Projection title="This month" w={e.month} add={e.max_cost} unit="This service" />
         {!e.within_limits ? <p className="error-line">It would pass your limit of compute units.</p> : null}
         {(e.warnings ?? []).length ? (
-          <ul style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12.5 }}>
+          <ul className="warn-list">
             {(e.warnings ?? []).map((w) => (
-              <li key={w} style={{ display: "flex", gap: 8 }}>
-                <span style={{ color: "var(--wait)", display: "inline-flex" }}>
+              <li key={w} className="icon-line">
+                <span className="icon-line-icon tone-wait">
                   <Icon name="alert-triangle" size={14} />
                 </span>
                 <span>{w}</span>

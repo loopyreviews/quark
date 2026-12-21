@@ -98,7 +98,7 @@ export function Services() {
           <SearchField value={text} onChange={setText} label="Filter by name" shortcut="/" />
         </div>
         {admin ? (
-          <label className="toolbar-end" style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+          <label className="toolbar-end inline-line text-note">
             <span className="soft">Everyone</span>
             <Switch checked={query.all} onChange={(v) => set({ all: v })} label="Show everyone's services" />
           </label>
