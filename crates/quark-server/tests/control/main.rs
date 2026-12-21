@@ -57,6 +57,9 @@ impl Env {
         hold_time();
         let dir = tempfile::tempdir().unwrap();
         let cluster = Arc::new(FakeCluster::scripted());
+        // As on a real cluster: the namespace Quark is installed in was made by whoever
+        // installed it, and is not Quark's to make or adopt.
+        cluster.add_namespace("quark");
         for n in nodes {
             cluster.add_node(n.clone());
         }

@@ -79,6 +79,9 @@ impl Server {
         let store = Store::open(dir.path()).await.unwrap();
         let clock = Arc::new(ManualClock::new(chrono::Utc::now()));
         let cluster = Arc::new(FakeCluster::scripted());
+        // As on a real cluster: the namespace Quark is installed in was made by whoever
+        // installed it, and is not Quark's to make or adopt.
+        cluster.add_namespace(&config.namespace);
         cluster.add_node(test_node("node-a", 8000, 16384));
         let (state, _) = AppState::new(Parts {
             store,

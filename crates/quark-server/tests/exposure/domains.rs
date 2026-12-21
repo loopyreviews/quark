@@ -143,6 +143,9 @@ async fn a_domain_with_a_token_runs_its_connector() {
 
 #[tokio::test]
 async fn the_platform_s_connector_runs_in_quark_s_namespace() {
+    // The namespace Quark is installed in was made by its installer and does not carry Quark's
+    // mark (the harness says so to the fake cluster). Quark runs the connector there without
+    // asking the cluster to make or adopt the namespace, which a real cluster refuses.
     let e = Edge::start().await;
     let ada = e.setup().await;
     let r = e
@@ -152,6 +155,7 @@ async fn the_platform_s_connector_runs_in_quark_s_namespace() {
         .send()
         .await;
     assert_eq!(r.status, 201, "{}", r.text());
+    assert_ne!(r.json()["status"], "error", "{}", r.text());
     let pods = e.connectors().await;
     assert_eq!(pods.len(), 1);
     assert_eq!(pods[0].namespace, "quark");
@@ -433,12 +437,14 @@ async fn the_probe_does_not_read_an_answer_without_end() {
     let ada = e.setup().await;
     let d = declare(&e, &ada, "outside", "apps.example.org", "platform").await;
     let id = d["id"].as_str().unwrap().to_string();
-    // Something answers the domain with 200 and a body that never ends.
+    // Something answers the domain with 200 and a body that never ends. It gives way between
+    // pieces without a timer: a machine that delays short timers (a laptop saving power) would
+    // otherwise stretch the few pieces the probe reads past the time this test allows.
     let app = Router::new().fallback(|| async {
         let s = async_stream::stream! {
             loop {
                 yield Ok::<_, std::io::Error>(Bytes::from(vec![b'x'; 1024]));
-                tokio::time::sleep(Duration::from_millis(1)).await;
+                tokio::task::yield_now().await;
             }
         };
         axum::body::Body::from_stream(s)

@@ -327,6 +327,12 @@ impl FakeCluster {
         self.lock().metrics = metrics;
     }
 
+    /// A namespace somebody else made: it exists, and it is not Quark's to manage. The one Quark
+    /// is installed in is such a namespace on every real cluster.
+    pub fn add_namespace(&self, name: &str) {
+        self.lock().namespaces.entry(name.into()).or_default();
+    }
+
     /// Insert or update a node and publish the observation.
     pub fn add_node(&self, node: NodeObservation) {
         let mut s = self.lock();
@@ -524,6 +530,16 @@ impl Cluster for FakeCluster {
     async fn ensure_namespace(&self, ns: &str, labels: &Labels) -> Result<()> {
         let mut s = self.call(Operation::EnsureNamespace)?;
         build::dns(ns)?;
+        // As the real adapter: a namespace that exists without Quark's mark is not adopted.
+        if s.namespaces.get(ns).is_some_and(|current| {
+            current
+                .get(labels::MANAGED_BY)
+                .is_none_or(|v| v != labels::MANAGED_BY_VALUE)
+        }) {
+            return Err(ClusterError::AlreadyExists(format!(
+                "{ns} is outside Quark's management."
+            )));
+        }
         s.namespaces
             .entry(ns.into())
             .or_default()
@@ -1186,6 +1202,33 @@ mod tests {
         ));
         assert_eq!(events.next().await, Some(ClusterEvent::PodObserved(second)));
         assert_eq!(events.next().await, Some(ClusterEvent::Resynced));
+    }
+
+    #[tokio::test]
+    async fn a_namespace_somebody_else_made_is_used_and_never_adopted() {
+        let fake = FakeCluster::scripted();
+        fake.add_namespace("quark");
+        // As the real adapter answers for a namespace without Quark's mark.
+        let refused = fake.ensure_namespace("quark", &Labels::new()).await;
+        assert!(
+            matches!(&refused, Err(ClusterError::AlreadyExists(m)) if m.contains("outside Quark's management")),
+            "{refused:?}"
+        );
+        // It is there all the same: things can be put in it.
+        fake.apply_secret(
+            "quark",
+            "s",
+            &BTreeMap::from([("k".to_string(), b"v".to_vec())]),
+        )
+        .await
+        .unwrap();
+        // A namespace Quark made is its own, however often it is asked for.
+        fake.ensure_namespace("quark-ada", &Labels::new())
+            .await
+            .unwrap();
+        fake.ensure_namespace("quark-ada", &Labels::new())
+            .await
+            .unwrap();
     }
 
     #[tokio::test]

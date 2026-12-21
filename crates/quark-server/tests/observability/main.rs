@@ -131,6 +131,9 @@ impl Test {
         config.metrics.token = Some(Secret::new(&token));
         adjust(&mut config);
         let cluster = Arc::new(FakeCluster::scripted());
+        // As on a real cluster: the namespace Quark is installed in was made by whoever
+        // installed it, and is not Quark's to make or adopt.
+        cluster.add_namespace(&config.namespace);
         let capacity = quark_model::Resources::new(8000, 16384, 0);
         cluster.add_node(quark_kube::NodeObservation {
             name: "worker".into(),

@@ -29,7 +29,13 @@ pub fn cluster_config(config: &Config) -> ClusterConfig {
 pub async fn connect(config: &Config) -> Result<ClusterHandle, ClusterError> {
     let settings = cluster_config(config);
     Ok(match &config.cluster {
-        ClusterMode::Fake => Arc::new(FakeCluster::simulated().with_config(settings)),
+        ClusterMode::Fake => {
+            let fake = FakeCluster::simulated().with_config(settings);
+            // As on a real cluster: the namespace Quark is installed in exists before Quark
+            // does, and whoever installed it made it.
+            fake.add_namespace(&config.namespace);
+            Arc::new(fake)
+        }
         ClusterMode::InCluster => Arc::new(KubeCluster::in_cluster(settings)?),
         ClusterMode::Kubeconfig { path, context } => {
             Arc::new(KubeCluster::from_kubeconfig(path, context, settings).await?)

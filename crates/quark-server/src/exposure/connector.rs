@@ -65,8 +65,10 @@ fn generation(token: &str, image: &str, protocol: &str, target: &str) -> u32 {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Home {
     pub namespace: String,
-    /// The labels the namespace gets if it has to be made.
-    pub labels: BTreeMap<String, String>,
+    /// The labels the namespace gets when Quark has to make it. `None` for Quark's own
+    /// namespace: the server runs in it, so it exists, and whoever installed Quark made it. It
+    /// does not carry Quark's mark, and asking the cluster to make or adopt it is refused.
+    pub labels: Option<BTreeMap<String, String>>,
     pub vouches: Vouches,
 }
 
@@ -80,7 +82,7 @@ async fn home(state: &AppState, row: &IntegrationRow) -> anyhow::Result<Result<H
     if row.scope == IntegrationScope::Platform {
         return Ok(Ok(Home {
             namespace: state.config.namespace.clone(),
-            labels: BTreeMap::new(),
+            labels: None,
             vouches: Vouches::Everything,
         }));
     }
@@ -91,7 +93,7 @@ async fn home(state: &AppState, row: &IntegrationRow) -> anyhow::Result<Result<H
     Ok(match owner {
         Some(u) if u.status == UserStatus::Active => Ok(Home {
             namespace: ids::user_namespace(&u.username),
-            labels: BTreeMap::from([(labels::OWNER.to_string(), u.username)]),
+            labels: Some(BTreeMap::from([(labels::OWNER.to_string(), u.username)])),
             vouches: Vouches::Under(row.config.domain.clone()),
         }),
         _ => Err(OWNER_DISABLED.to_string()),
@@ -269,7 +271,9 @@ pub async fn sync(state: &AppState) -> anyhow::Result<()> {
                 let ns = &w.home.namespace;
                 let data = BTreeMap::from([(SECRET_KEY.to_string(), w.token.as_bytes().to_vec())]);
                 let made = async {
-                    state.cluster.ensure_namespace(ns, &w.home.labels).await?;
+                    if let Some(labels) = &w.home.labels {
+                        state.cluster.ensure_namespace(ns, labels).await?;
+                    }
                     state
                         .cluster
                         .apply_secret(ns, &secret_name(id), &data)
@@ -284,7 +288,8 @@ pub async fn sync(state: &AppState) -> anyhow::Result<()> {
                         None => ConnectorState::Starting,
                     },
                     Err(e) => ConnectorState::Trouble(format!(
-                        "The tunnel's connector cannot be created: {e}. Quark tries again on its own."
+                        "The tunnel's connector cannot be created: {}. Quark tries again on its own.",
+                        e.to_string().trim_end_matches('.')
                     )),
                 }
             }
