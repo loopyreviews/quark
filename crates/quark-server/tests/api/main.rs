@@ -3,14 +3,19 @@
 //! One test binary with a module per area, so the crate is linked once.
 
 mod audit;
+mod compute;
 mod device;
 mod errors;
 mod events;
 mod first_run;
 mod idempotency;
 mod invites;
+mod jobs;
 mod login;
+mod pipelines;
+mod resources;
 mod scopes;
+mod services;
 mod settings;
 mod tokens;
 mod users;
@@ -174,6 +179,31 @@ impl Server {
             .await;
         assert_eq!(r.status, 200, "{}", r.text());
         r.json()["secret"].as_str().unwrap().to_string()
+    }
+
+    /// Every controller once: what the loops would do next.
+    pub async fn settle(&self) {
+        quark_server::control::settle(&self.state).await.unwrap();
+    }
+
+    /// Marks every pod of a workload running and ready in the fake cluster.
+    pub async fn run_pods(&self, owner: &str, id: &str) {
+        use quark_kube::Cluster;
+        for p in self.cluster.list_pods(Some(id)).await.unwrap() {
+            self.cluster
+                .set_running(&format!("quark-{owner}"), &p.name)
+                .unwrap();
+        }
+    }
+
+    /// Ends every pod of a workload with `code` in the fake cluster.
+    pub async fn finish_pods(&self, owner: &str, id: &str, code: i32) {
+        use quark_kube::Cluster;
+        for p in self.cluster.list_pods(Some(id)).await.unwrap() {
+            self.cluster
+                .finish(&format!("quark-{owner}"), &p.name, code)
+                .unwrap();
+        }
     }
 
     /// The whole audit log, newest first.
@@ -389,6 +419,22 @@ impl Stream {
                 _ => return None,
             }
         }
+    }
+
+    /// Reads until the text so far contains `needle`, or `wait` passes. Returns the text so far.
+    pub async fn read_until(&mut self, needle: &str, wait: Duration) -> String {
+        let deadline = tokio::time::Instant::now() + wait;
+        while !self.buffer.contains(needle) {
+            match tokio::time::timeout_at(deadline, self.body.frame()).await {
+                Ok(Some(Ok(f))) => {
+                    if let Ok(data) = f.into_data() {
+                        self.buffer.push_str(&String::from_utf8_lossy(&data));
+                    }
+                }
+                _ => break,
+            }
+        }
+        self.buffer.clone()
     }
 
     /// Whether the stream ends within `wait`.
