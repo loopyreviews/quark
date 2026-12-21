@@ -340,6 +340,72 @@ async fn route_changes_take_effect_without_a_restart() {
 }
 
 #[tokio::test]
+async fn a_pipeline_applied_again_keeps_its_services_hostnames() {
+    let e = Edge::start().await;
+    let ada = e.setup().await;
+    declare(&e, &ada, "zone", "apps.example.com", "platform").await;
+    let mut demo = web("demo");
+    demo["expose"] = json!({"public": true, "access": {"mode": "open"}});
+    let manifest = json!({"pipeline": "nightly", "services": [demo]});
+    let r = e
+        .api(Method::POST, "/api/v1/apply")
+        .session(&ada)
+        .json(manifest.clone())
+        .send()
+        .await;
+    assert_eq!(r.status, 201, "{}", r.text());
+    let first = r.json()["services"][0].clone();
+    let hosts = |v: &Value| v["urls"].clone();
+    assert_eq!(
+        hosts(&first),
+        json!([
+            {"public": false, "url": "http://demo-ada.gw.example.com:8081"},
+            {"public": true, "url": "https://demo-ada.apps.example.com"},
+        ]),
+        "{first}"
+    );
+
+    // The service the apply replaces holds both hostnames until the same transaction removes
+    // it, which is no reason to refuse the one taking its place.
+    let r = e
+        .api(Method::POST, "/api/v1/apply?replace=true")
+        .session(&ada)
+        .json(manifest.clone())
+        .send()
+        .await;
+    assert_eq!(r.status, 201, "{}", r.text());
+    let second = r.json()["services"][0].clone();
+    assert_ne!(second["id"], first["id"]);
+    assert_eq!(hosts(&second), hosts(&first));
+    let routes = e.state.store.routes().await.unwrap();
+    assert_eq!(routes.len(), 2, "{routes:?}");
+    assert!(
+        routes
+            .iter()
+            .all(|r| r.target_id == second["id"].as_str().unwrap()),
+        "{routes:?}"
+    );
+
+    // Somebody else's service on the name is still in the way.
+    let grace = e.user(&ada, "grace", "member").await;
+    let mut theirs = web("other");
+    theirs["expose"] = json!({"public": true, "hostname": "demo-ada.apps.example.com"});
+    let r = e
+        .api(Method::POST, "/api/v1/apply?replace=true")
+        .session(&grace)
+        .json(json!({"pipeline": "nightly", "services": [theirs]}))
+        .send()
+        .await;
+    assert!(r.status >= 400, "{}", r.text());
+    let v = r.violations();
+    assert!(
+        v.iter()
+            .any(|(f, c, m)| f == "services[0].expose" && c == "conflict" && m.contains("in use")),
+        "{v:?}"
+    );
+}
+
+#[tokio::test]
 async fn a_gateway_port_that_cannot_be_taken_stops_start_up_and_names_the_setting() {
     let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = taken.local_addr().unwrap();

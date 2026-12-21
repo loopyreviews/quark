@@ -131,7 +131,16 @@ async fn plan(
     spec: &ControlSpec,
     id: &str,
 ) -> Result<Vec<RouteRow>, AppError> {
-    plan_routes_for(state, owner, CONTROL, &spec.name, &spec.expose, id).await
+    plan_routes_for(
+        state,
+        owner,
+        CONTROL,
+        &spec.name,
+        &spec.expose,
+        id,
+        &Default::default(),
+    )
+    .await
 }
 
 fn as_violations(e: &AppError, prefix: &str) -> Vec<Violation> {

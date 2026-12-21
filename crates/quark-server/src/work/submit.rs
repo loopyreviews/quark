@@ -498,7 +498,7 @@ async fn draft_service(
     policy: &Policy,
     mut spec: ServiceSpec,
     services_before: usize,
-    replacing: &BTreeSet<String>,
+    replacing: &BTreeMap<String, String>,
     creating: &mut Vec<NewVolume>,
     snap: &Snapshot,
 ) -> anyhow::Result<(ServiceDraft, Problems)> {
@@ -523,7 +523,7 @@ async fn draft_service(
         ));
     }
 
-    if !replacing.contains(&spec.name)
+    if !replacing.contains_key(&spec.name)
         && state
             .store
             .service_by_name(&who.owner.id, &spec.name)
@@ -562,7 +562,9 @@ async fn draft_service(
         &mut p,
     )
     .await;
-    let routes = match exposure::plan_routes(state, who.owner, &spec, &id).await {
+    // Everything a replace removes gives up its hostnames in the same transaction.
+    let going: BTreeSet<String> = replacing.values().cloned().collect();
+    let routes = match exposure::plan_routes(state, who.owner, &spec, &id, &going).await {
         Ok(r) => r,
         Err(e) => {
             p.refuse("expose", e.api().clone());
@@ -803,7 +805,7 @@ pub async fn submit_service(
         &policy,
         spec,
         count,
-        &BTreeSet::new(),
+        &BTreeMap::new(),
         &mut creating,
         &world.snap,
     )
@@ -924,7 +926,7 @@ pub async fn patch_service(
         .await?;
     }
     let routes = if expose_changed {
-        match exposure::plan_routes(state, who.owner, &spec, &row.id).await {
+        match exposure::plan_routes(state, who.owner, &spec, &row.id, &BTreeSet::new()).await {
             Ok(r) => Some(r),
             Err(e) => {
                 p.refuse("expose", e.api().clone());
@@ -1108,7 +1110,11 @@ pub async fn apply(
         }
         _ => (Vec::new(), Vec::new()),
     };
-    let replacing: BTreeSet<String> = old_services.iter().map(|s| s.spec.name.clone()).collect();
+    // By name, the ids of the services a replace removes.
+    let replacing: BTreeMap<String, String> = old_services
+        .iter()
+        .map(|s| (s.spec.name.clone(), s.id.clone()))
+        .collect();
 
     let world = snapshot::world(state).await?;
     let mut snap = world.snap;

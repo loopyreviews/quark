@@ -6,6 +6,8 @@
 //! public hostname, `<label>.<domain>` or `expose.hostname`, under a domain of a ready integration
 //! the owner may use. Hostnames are unique across the platform.
 
+use std::collections::BTreeSet;
+
 use quark_model::{ApiError, Expose, ServiceSpec, ServiceUrl, Violation, ids};
 use quark_store::{RouteRow, StoreError, Tx, UserRow};
 
@@ -65,14 +67,25 @@ pub fn own_hostnames(state: &AppState) -> Vec<String> {
 
 /// The routes a service with `spec` owned by `owner` should have. Refuses a public service when
 /// no integration is ready, a hostname under a domain the owner cannot use, and a hostname that
-/// is taken by something else.
+/// is taken by something else. `going` are the ids of what the same request removes, such as
+/// the services an apply replaces: a hostname one of them holds is free to take.
 pub async fn plan_routes(
     state: &AppState,
     owner: &UserRow,
     spec: &ServiceSpec,
     service_id: &str,
+    going: &BTreeSet<String>,
 ) -> Result<Vec<RouteRow>, AppError> {
-    plan_routes_for(state, owner, SERVICE, &spec.name, &spec.expose, service_id).await
+    plan_routes_for(
+        state,
+        owner,
+        SERVICE,
+        &spec.name,
+        &spec.expose,
+        service_id,
+        going,
+    )
+    .await
 }
 
 /// [`plan_routes`] for anything that gets hostnames the way a service does, like a control:
@@ -84,6 +97,7 @@ pub async fn plan_routes_for(
     name: &str,
     expose: &Expose,
     target_id: &str,
+    going: &BTreeSet<String>,
 ) -> Result<Vec<RouteRow>, AppError> {
     let now = state.now();
     let label = ids::service_host_label(name, &owner.username);
@@ -178,6 +192,7 @@ pub async fn plan_routes_for(
         }
         if let Some(existing) = state.store.route(&r.hostname).await?
             && existing.target_id != target_id
+            && !going.contains(&existing.target_id)
         {
             return Err(taken(&r.hostname));
         }
