@@ -195,6 +195,24 @@ async fn insert(c: &mut SqliteConnection, j: &NewJob) -> Result<()> {
         .bind(&j.id)
         .execute(&mut *c)
         .await?;
+        // A dashboard the pipeline's manifest made for the stage follows it: its target was the
+        // job that held the stage, so it is this one now. One somebody made by hand for a job
+        // stays on that job.
+        sqlx::query(
+            "UPDATE dashboards SET spec = json_set(spec, '$.target.job', ?), updated_at = ? \
+             WHERE user_id = ? AND pipeline = ? AND json_extract(spec, '$.target.job') IN \
+             (SELECT id FROM jobs WHERE user_id = ? AND pipeline = ? AND name = ? AND id != ?)",
+        )
+        .bind(&j.id)
+        .bind(ms(j.submitted_at))
+        .bind(&j.user_id)
+        .bind(pipeline)
+        .bind(&j.user_id)
+        .bind(pipeline)
+        .bind(&j.spec.name)
+        .bind(&j.id)
+        .execute(&mut *c)
+        .await?;
     }
     Ok(())
 }

@@ -358,6 +358,114 @@ async fn a_pipeline_is_the_newest_job_of_each_stage() {
     assert_eq!(s.pipeline_jobs(&grace.id, "exp").await.unwrap().len(), 5);
 }
 
+/// A dashboard a manifest made for a stage shows that stage, whichever job holds it now.
+#[tokio::test]
+async fn a_pipeline_s_dashboard_follows_its_stage_to_the_newest_job() {
+    let s = store().await;
+    let grace = user(&s, "grace", Role::Member).await;
+    for job in [
+        stage("j-prep", &grace.id, Some("exp"), "prep", 0),
+        stage("j-train", &grace.id, Some("exp"), "train", 0),
+        stage("j-loose", &grace.id, None, "train", 0),
+    ] {
+        s.insert_job(&job).await.unwrap();
+    }
+    let board = |id: &str, name: &str, target: serde_json::Value| -> quark_model::Dashboard {
+        serde_json::from_value(serde_json::json!({
+            "id": id, "owner": "grace", "builtin": false, "url": "", "embed_path": "",
+            "spec": {"name": name, "target": target,
+                     "charts": [{"title": "Loss", "query": "train_loss{quark_id=\"$job\"}"}]},
+            "created_at": at(0), "updated_at": at(0),
+        }))
+        .unwrap()
+    };
+    for (d, pipeline) in [
+        // The pipeline's own, for the train stage and for the prep stage.
+        (
+            board(
+                "d-train",
+                "train",
+                serde_json::json!({"job": "j-train", "pipeline": "exp"}),
+            ),
+            Some("exp"),
+        ),
+        (
+            board("d-prep", "prep", serde_json::json!({"job": "j-prep"})),
+            Some("exp"),
+        ),
+        // Made by hand for the same job, and one for a job outside the pipeline.
+        (
+            board("d-hand", "hand", serde_json::json!({"job": "j-train"})),
+            None,
+        ),
+        (
+            board("d-loose", "loose", serde_json::json!({"job": "j-loose"})),
+            None,
+        ),
+    ] {
+        s.insert_dashboard(&grace.id, &d, pipeline).await.unwrap();
+    }
+    let targets = || {
+        let (s, id) = (s.clone(), grace.id.clone());
+        async move {
+            let mut out: Vec<(String, Option<String>)> = s
+                .dashboards(&id, None)
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|d| (d.id, d.spec.target.job))
+                .collect();
+            out.sort();
+            out
+        }
+    };
+    let on = |pairs: [(&str, &str); 4]| -> Vec<(String, Option<String>)> {
+        pairs
+            .into_iter()
+            .map(|(d, j)| (d.to_owned(), Some(j.to_owned())))
+            .collect()
+    };
+
+    // The stage is run again (a retry, or the control page's start).
+    s.insert_job(&stage("j-train-2", &grace.id, Some("exp"), "train", 5))
+        .await
+        .unwrap();
+    assert_eq!(
+        targets().await,
+        on([
+            ("d-hand", "j-train"),
+            ("d-loose", "j-loose"),
+            ("d-prep", "j-prep"),
+            ("d-train", "j-train-2"),
+        ])
+    );
+    let d = s.dashboard(&grace.id, "d-train").await.unwrap().unwrap();
+    assert_eq!(d.spec.target.pipeline.as_deref(), Some("exp"));
+    assert_eq!(d.spec.charts.len(), 1);
+    assert_eq!(d.updated_at, at(5));
+    assert_eq!(d.created_at, at(0));
+
+    // And again, and a job of the same name outside the pipeline moves nothing.
+    s.insert_job(&stage("j-train-3", &grace.id, Some("exp"), "train", 7))
+        .await
+        .unwrap();
+    s.insert_job(&stage("j-loose-2", &grace.id, None, "train", 8))
+        .await
+        .unwrap();
+    s.insert_job(&stage("j-prep-2", &grace.id, Some("exp"), "prep", 9))
+        .await
+        .unwrap();
+    assert_eq!(
+        targets().await,
+        on([
+            ("d-hand", "j-train"),
+            ("d-loose", "j-loose"),
+            ("d-prep", "j-prep-2"),
+            ("d-train", "j-train-3"),
+        ])
+    );
+}
+
 #[tokio::test]
 async fn the_queue_is_one_indexed_query() {
     let s = store().await;

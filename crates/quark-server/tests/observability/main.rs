@@ -310,6 +310,17 @@ async fn definitions_and_manifests() {
         value(u.get("/api/v1/pipelines/exp")).await["dashboards"][0]["id"],
         stored["id"]
     );
+    // The stage is run again. The pipeline's dashboard was made for the stage, so it follows to
+    // the job that holds it now; the job's own built-in dashboard stays the job's.
+    status(u.post(&format!("/api/v1/jobs/{j}/cancel")), 200).await;
+    let again = value(u.post(&format!("/api/v1/jobs/{j}/retry"))).await;
+    let j2 = again["id"].as_str().unwrap();
+    assert_ne!(j2, j);
+    assert_eq!(value(u.get(one)).await["spec"]["target"]["job"], j2);
+    assert_eq!(
+        value(u.get(&format!("{LIST}/{j}"))).await["spec"]["target"]["job"],
+        j
+    );
     status(u.get(&format!("{LIST}/pipeline:exp")), 200).await;
     status(u.get(&format!("{LIST}/platform")), 404).await;
     status(a.get(&format!("{LIST}/platform")), 200).await;

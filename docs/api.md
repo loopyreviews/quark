@@ -338,7 +338,10 @@ creator. Dashboard writes also require the effective `manage_dashboards` policy.
 Manifest dashboards are removed with their pipeline even if their target changes.
 A target can refer to a job or service by id or by the owner's name for it, or to a
 pipeline by name. A name from the same apply takes precedence. Job and service targets
-are stored as ids, so a later job with the same name does not move a chart.
+are stored as ids, so a later job with the same name does not move a chart. A dashboard
+that a pipeline's manifest made is the exception, because its target is a stage: when a
+newer job takes that stage (a retry, a control page's start), the dashboard's `target.job`
+becomes the newer job.
 
 For a chart with `target: {job: train}`, use `loss{quark_id="$job"}`. Service charts
 use `quark_id="$service"` and pipelines use `quark_pipeline="$pipeline"`. Direct queries
