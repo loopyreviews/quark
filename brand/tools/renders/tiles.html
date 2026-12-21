@@ -1,0 +1,699 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Quark tiles</title>
+<style>
+  html, body { margin: 0; overflow: hidden; background: #10120f; }
+  canvas { display: block; }
+  /* The social card's lockup, drawn by the browser over the scene so it stays vector-sharp. */
+  .overlay { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; }
+  .overlay .scrim { position: absolute; inset: 0; }
+  .overlay svg { position: relative; color: #fff; }
+</style>
+<script>
+  // The driver polls this. Module scripts that fail to load fire an error event, not an exception.
+  window.__render = { done: false };
+  window.addEventListener("error", (e) => {
+    window.__render = { error: e.message || `could not load ${e.target?.src || "a script"}` };
+  }, true);
+</script>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<script type="module">
+// Glass tiles with dot-matrix icons on a matte floor, after Qubit's login art (scripts/login-art in
+// that repository), pushed toward a product photograph: thick frosted slabs whose colour drifts
+// across each one, light pipes inside the rim, a dense dot screen with engraved labels, coloured
+// light pooling on the floor, and depth of field.
+//
+// Query string: mode=dark|light, layout=wide|tall|social, seed=N, w, h (CSS px).
+import * as THREE from "three";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/addons/postprocessing/UnrealBloomPass.js";
+import { BokehPass } from "three/addons/postprocessing/BokehPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+import { ShaderPass } from "three/addons/postprocessing/ShaderPass.js";
+
+const q = new URLSearchParams(location.search);
+const dark = q.get("mode") !== "light";
+const layout = q.get("layout") ?? "wide";
+const W = Number(q.get("w") ?? 1600), H = Number(q.get("h") ?? 900);
+let seed = Math.max(1, Number(q.get("seed") ?? 5) * 7919 % 2147483647);
+const rand = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+const pick = (xs) => xs[Math.floor(rand() * xs.length)];
+
+const FONT_URL = "https://cdn.jsdelivr.net/npm/@fontsource/geist-sans@5.1.0/files/geist-sans-latin-500-normal.woff2";
+
+// ---------------------------------------------------------------------------------------------
+// What the tiles show: Quark's star and the parts Quark is made of. The number is the part's
+// place in this list, so a part keeps its number in every image.
+const PARTS = [
+  // size: the icon's height in dots; stroke: the outline width in the icon's 24-unit box. Busy
+  // icons get thinner strokes and a little more room so their inner lines stay apart.
+  { label: "QUARK", icon: "star", size: 19 },
+  { label: "TERMINAL", icon: "terminal", stroke: 2.4 },
+  { label: "QUEUE", icon: "stack-2" },
+  { label: "COMPUTE", icon: "cpu", stroke: 1.8, size: 18 },
+  { label: "IMAGES", icon: "box", stroke: 2 },
+  { label: "JOBS", icon: "rocket", stroke: 2 },
+  { label: "METRICS", icon: "trending-up" },
+  { label: "TUNNELS", icon: "cloud" },
+  { label: "NODES", icon: "server" },
+  { label: "SECRETS", icon: "key" },
+  { label: "VOLUMES", icon: "database", stroke: 2 },
+  { label: "TIME LIMITS", icon: "clock" },
+  { label: "PRIORITY", icon: "bolt" },
+  { label: "SERVICES", icon: "world", stroke: 2 },
+].map((p, i) => ({ ...p, number: String(i + 1).padStart(2, "0") }));
+
+// Colour drifts for the glass, each three hues that run across a tile. Pearly, not saturated:
+// the white of the screen and the dots carries more of the tile than its colour does.
+const GLASS = {
+  dawn:   ["#ffa196", "#ffd39c", "#b4eeb0"],  // rose, amber, green
+  meadow: ["#c9ec8c", "#8fdcae", "#86c9e8"],  // lime, mint, sky
+  lagoon: ["#7fd9c6", "#8fb6f2", "#b9a1f0"],  // teal, blue, lilac
+  orchid: ["#b9a3ff", "#e7a4e0", "#ffb3a6"],  // lilac, pink, peach
+  ember:  ["#ff8f84", "#ffb07a", "#f4d77f"],  // coral, apricot, butter
+  iris:   ["#9fb0ff", "#c39cf2", "#f0a4c8"],  // periwinkle, violet, rose
+  pearl:  ["#cfd5d2", "#bfcbd6", "#dacfdd"],  // clear glass with a sheen
+  smoke:  ["#b9c3bd", "#a9b7b5", "#c6bfcb"],
+};
+const GLASS_ORDER = ["meadow", "lagoon", "orchid", "pearl", "ember", "iris", "smoke", "dawn"];
+
+// ---------------------------------------------------------------------------------------------
+// Tile geometry. A slab with a soft outer wall, a rounded rim and a screen recessed inside it,
+// made by sweeping a cross-section around a rounded rectangle.
+const TW = 2.0, TD = 1.5;            // footprint
+const A = TW / 2, B = TD / 2;        // half sizes
+const R = 0.40;                      // corner radius of the footprint
+const TH = 0.42;                     // height at the rim
+const SCREEN_IN = 0.27;              // screen inset from the outer edge
+const SCREEN_H = TH - 0.075;         // screen height
+const STRIP_D = 0.222;               // where the light pipes sit, on the rim's inner slope
+
+// The cross-section as (inset from the outer edge, height), from under the tile, out and up the
+// wall, over the rim and down into the screen. Smoothed with a centripetal Catmull-Rom spline.
+const SECTION = new THREE.SplineCurve([
+  [0.36, 0.0], [0.16, 0.0], [0.045, 0.012], [0.004, 0.07], [0.0, 0.17], [0.012, 0.29],
+  [0.05, 0.37], [0.11, TH - 0.006], [0.165, TH], [0.205, TH - 0.022], [0.232, TH - 0.058],
+  [0.252, SCREEN_H - 0.002], [SCREEN_IN, SCREEN_H],
+].map(([d, h]) => new THREE.Vector2(d, h)));
+
+// The rounded rectangle as corner centres and outward normals: the point at inset d is
+// c + n * (R - d). Corners get more samples than the straight sides.
+function perimeter(nCorner = 18, nSide = 6) {
+  const cs = [[A - R, B - R], [-(A - R), B - R], [-(A - R), -(B - R)], [A - R, -(B - R)]];
+  const pts = [];
+  for (let k = 0; k < 4; k++) {
+    const [cx, cz] = cs[k], [nx, nz] = cs[(k + 1) % 4];
+    for (let i = 0; i < nCorner; i++) {
+      const t = (k + i / nCorner) * Math.PI / 2;
+      pts.push({ cx, cz, nx: Math.cos(t), nz: Math.sin(t) });
+    }
+    const t = (k + 1) * Math.PI / 2;
+    for (let i = 0; i < nSide; i++) {
+      const s = i / nSide;
+      pts.push({ cx: cx + (nx - cx) * s, cz: cz + (nz - cz) * s, nx: Math.cos(t), nz: Math.sin(t) });
+    }
+  }
+  return pts;
+}
+
+// Texture coordinates come from the top view, so the body and the screen share one picture.
+const uvOf = (x, z) => [(x + A) / TW, 1 - (z + B) / TD];
+
+function bodyGeometry() {
+  const ring = perimeter();
+  const sec = SECTION.getSpacedPoints(70);
+  const pos = [], uv = [], idx = [];
+  for (const p of ring) for (const s of sec) {
+    const x = p.cx + p.nx * (R - s.x), z = p.cz + p.nz * (R - s.x);
+    pos.push(x, s.y, z);
+    uv.push(...uvOf(x, z));
+  }
+  const n = sec.length;
+  for (let i = 0; i < ring.length; i++) {
+    const i2 = (i + 1) % ring.length;
+    for (let j = 0; j < n - 1; j++) {
+      const a = i * n + j, b = i2 * n + j, c = i2 * n + j + 1, d = i * n + j + 1;
+      idx.push(a, d, c, a, c, b);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+function screenGeometry() {
+  const a = A - SCREEN_IN, b = B - SCREEN_IN, r = R - SCREEN_IN;
+  const s = new THREE.Shape();
+  s.moveTo(-a + r, -b);
+  s.lineTo(a - r, -b); s.absarc(a - r, -b + r, r, -Math.PI / 2, 0);
+  s.lineTo(a, b - r); s.absarc(a - r, b - r, r, 0, Math.PI / 2);
+  s.lineTo(-a + r, b); s.absarc(-a + r, b - r, r, Math.PI / 2, Math.PI);
+  s.lineTo(-a, -b + r); s.absarc(-a + r, -b + r, r, Math.PI, Math.PI * 1.5);
+  const g = new THREE.ShapeGeometry(s, 24);
+  g.rotateX(-Math.PI / 2);
+  const p = g.attributes.position, uv = [];
+  for (let i = 0; i < p.count; i++) uv.push(...uvOf(p.getX(i), p.getZ(i)));
+  g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  g.translate(0, SCREEN_H + 0.0015, 0);
+  return g;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Pictures for each tile, drawn on canvases in top view: colour, glow and relief.
+const CW = 1600, CH = Math.round(CW * TD / TW);
+const PX = CW / TW;                                    // canvas px per world unit
+const toCanvas = (x, z) => [(x + A) * PX, (z + B) * PX];
+
+// The dot screen: a fixed pitch, as many dots as fit inside the screen's rounded rectangle.
+const PITCH = 0.0378, DOT_MARGIN = 0.045;
+const GX = Math.floor((TW - 2 * SCREEN_IN - 2 * DOT_MARGIN) / PITCH);
+const GY = Math.floor((TD - 2 * SCREEN_IN - 2 * DOT_MARGIN) / PITCH);
+const ICON = 17;                                       // default icon height in dots
+const dotCentre = (i, j) => [(i - (GX - 1) / 2) * PITCH, (j - (GY - 1) / 2) * PITCH];
+
+function insideRoundRect(x, z, a, b, r) {
+  const qx = Math.abs(x) - (a - r), qz = Math.abs(z) - (b - r);
+  return Math.hypot(Math.max(qx, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qz), 0) - r <= 0;
+}
+
+// Read an icon into the dot grid: draw it 8x larger than the grid and average each cell.
+async function iconCoverage({ icon: name, stroke = 2.2, size: dots = ICON }) {
+  const SS = 8;
+  let svg;
+  if (name === "star") {
+    svg = await (await fetch("../../quark-mark.svg")).text();
+    svg = svg.replace(/currentColor/g, "#000");
+  } else {
+    svg = await (await fetch(`icons/${name}.svg`)).text();
+    svg = svg.replace(/currentColor/g, "#000").replace(/stroke-width="[\d.]+"/, `stroke-width="${stroke}"`);
+  }
+  const img = new Image();
+  img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  await img.decode();
+  const c = document.createElement("canvas");
+  c.width = GX * SS; c.height = GY * SS;
+  const g = c.getContext("2d");
+  const size = dots * SS;
+  g.drawImage(img, (c.width - size) / 2, (c.height - size) / 2, size, size);
+  const a = g.getImageData(0, 0, c.width, c.height).data;
+  const cov = new Float32Array(GX * GY);
+  for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) {
+    let s = 0;
+    for (let y = 0; y < SS; y++) for (let x = 0; x < SS; x++) s += a[((j * SS + y) * c.width + i * SS + x) * 4 + 3];
+    cov[j * GX + i] = s / (SS * SS * 255);
+  }
+  return cov;
+}
+
+function mix(c1, c2, t) { return new THREE.Color(c1).lerp(new THREE.Color(c2), t); }
+const css = (c, a = 1) => `rgba(${Math.round(c.r * 255)},${Math.round(c.g * 255)},${Math.round(c.b * 255)},${a})`;
+
+// Positions along the rim for the light pipes, as (side, from, to) in fractions of that side,
+// running clockwise as seen from above: top side left to right, right side top to bottom, etc.
+function rimPath(g, side, from, to, d) {
+  const a = A - d, b = B - d, r = R - d;
+  const lenX = 2 * (a - r) + 0, lenZ = 2 * (b - r);
+  const steps = 40;
+  g.beginPath();
+  for (let i = 0; i <= steps; i++) {
+    const f = from + (to - from) * i / steps;
+    let x, z;
+    // Each side runs from the middle of one corner arc to the middle of the next.
+    const arc = Math.PI / 4 * r, sideLen = (side % 2 ? lenZ : lenX) + 2 * arc;
+    let s = f * sideLen;
+    const corner = (cx, cz, t0, t) => [cx + r * Math.cos(t0 + t / r), cz + r * Math.sin(t0 + t / r)];
+    if (side === 0) {          // top: from top-left corner middle to top-right corner middle
+      if (s < arc) [x, z] = corner(-(a - r), -(b - r), -Math.PI * 3 / 4, s);
+      else if (s < arc + lenX) [x, z] = [-(a - r) + (s - arc), -b];
+      else [x, z] = corner(a - r, -(b - r), -Math.PI / 2, s - arc - lenX);
+    } else if (side === 1) {   // right: top to bottom
+      if (s < arc) [x, z] = corner(a - r, -(b - r), -Math.PI / 4, s);
+      else if (s < arc + lenZ) [x, z] = [a, -(b - r) + (s - arc)];
+      else [x, z] = corner(a - r, b - r, 0, s - arc - lenZ);
+    } else if (side === 2) {   // bottom: right to left
+      if (s < arc) [x, z] = corner(a - r, b - r, Math.PI / 4, s);
+      else if (s < arc + lenX) [x, z] = [a - r - (s - arc), b];
+      else [x, z] = corner(-(a - r), b - r, Math.PI / 2, s - arc - lenX);
+    } else {                   // left: bottom to top
+      if (s < arc) [x, z] = corner(-(a - r), b - r, Math.PI * 3 / 4, s);
+      else if (s < arc + lenZ) [x, z] = [-a, b - r - (s - arc)];
+      else [x, z] = corner(-(a - r), -(b - r), Math.PI, s - arc - lenZ);
+    }
+    const [px, py] = toCanvas(x, z);
+    i ? g.lineTo(px, py) : g.moveTo(px, py);
+  }
+}
+
+function tilePictures(part, glass, cov) {
+  const [c0, c1, c2] = GLASS[glass].map((c) => new THREE.Color(c));
+  const mk = () => { const c = document.createElement("canvas"); c.width = CW; c.height = CH; return c; };
+  const colour = mk(), glow = mk(), relief = mk();
+  const g = colour.getContext("2d"), e = glow.getContext("2d"), h = relief.getContext("2d");
+
+  // Colour: three hues drifting across the slab, a pearly white bloom in the middle, and the
+  // colour deepening toward the edge, where the glass is thickest to the eye.
+  const ang = rand() * Math.PI * 2, len = CW * 0.62;
+  const lg = g.createLinearGradient(CW / 2 - Math.cos(ang) * len, CH / 2 - Math.sin(ang) * len,
+                                    CW / 2 + Math.cos(ang) * len, CH / 2 + Math.sin(ang) * len);
+  lg.addColorStop(0, css(c0)); lg.addColorStop(0.5, css(c1)); lg.addColorStop(1, css(c2));
+  g.fillStyle = lg; g.fillRect(0, 0, CW, CH);
+  for (const [c, k] of [[c0, 0.55], [c2, 0.5]]) {
+    const x = CW * (0.15 + rand() * 0.7), y = CH * (0.15 + rand() * 0.7);
+    const rg = g.createRadialGradient(x, y, 0, x, y, CW * 0.45);
+    rg.addColorStop(0, css(c, k)); rg.addColorStop(1, css(c, 0));
+    g.fillStyle = rg; g.fillRect(0, 0, CW, CH);
+  }
+  const pearl = g.createRadialGradient(CW * 0.42, CH * 0.38, 0, CW * 0.5, CH * 0.5, CW * 0.55);
+  pearl.addColorStop(0, `rgba(255,255,255,${dark ? 0.34 : 0.42})`);
+  pearl.addColorStop(0.7, "rgba(255,255,255,0.06)");
+  pearl.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = pearl; g.fillRect(0, 0, CW, CH);
+  // Deeper colour on the outer wall, the band outside the rim crest: the same drift, more
+  // saturated, because the eye looks through more glass there.
+  g.save();
+  const deep = (c) => css(c.clone().offsetHSL(0, 0.18, -0.07), 0.8);
+  const wg = g.createLinearGradient(CW / 2 - Math.cos(ang) * len, CH / 2 - Math.sin(ang) * len,
+                                    CW / 2 + Math.cos(ang) * len, CH / 2 + Math.sin(ang) * len);
+  wg.addColorStop(0, deep(c0)); wg.addColorStop(0.5, deep(c1)); wg.addColorStop(1, deep(c2));
+  g.lineWidth = 0.16 * PX * 2;
+  g.filter = `blur(${Math.round(0.05 * PX)}px)`;
+  g.strokeStyle = wg;
+  g.beginPath(); g.roundRect(0, 0, CW, CH, R * PX); g.stroke();
+  g.restore();
+
+  // Glow starts as a faint copy of the colour: light scattered inside the glass.
+  e.fillStyle = "#000"; e.fillRect(0, 0, CW, CH);
+  e.globalAlpha = dark ? 0.12 : 0.05; e.drawImage(colour, 0, 0); e.globalAlpha = 1;
+
+  // Relief: mid grey, dots raised, the labels cut in.
+  h.fillStyle = "#808080"; h.fillRect(0, 0, CW, CH);
+
+  // Screen: slightly darker glass under the dots, so lit dots stand out in the light mode too.
+  const sa = A - SCREEN_IN, sb = B - SCREEN_IN, sr = R - SCREEN_IN;
+  const [sx, sy] = toCanvas(-sa, -sb);
+  g.save();
+  g.beginPath(); g.roundRect(sx, sy, sa * 2 * PX, sb * 2 * PX, sr * PX);
+  if (dark) {
+    g.fillStyle = "rgba(20,24,22,0.16)";
+  } else {
+    // On a light floor the screen takes a deeper, more saturated tint of its own glass, so the
+    // white dots still read against it.
+    const sg = g.createLinearGradient(CW / 2 - Math.cos(ang) * len, CH / 2 - Math.sin(ang) * len,
+                                      CW / 2 + Math.cos(ang) * len, CH / 2 + Math.sin(ang) * len);
+    for (const [t, c] of [[0, c0], [0.5, c1], [1, c2]]) sg.addColorStop(t, css(c.clone().offsetHSL(0, 0.12, -0.24), 0.55));
+    g.fillStyle = sg;
+  }
+  g.fill();
+  g.restore();
+
+  // Labels: the part at the bottom left, its number at the bottom right, engraved.
+  const fontPx = Math.round(0.05 * PX);
+  const font = `500 ${fontPx}px Geist`;
+  const baseY = toCanvas(0, sb - 0.075)[1];
+  const leftX = toCanvas(-sa + 0.085, 0)[0], rightX = toCanvas(sa - 0.085, 0)[0];
+  // Dark ink on the pale glass in both modes, with a light lower lip where the cut catches light.
+  const ink = "rgba(24,29,22,0.72)";
+  const lit = "rgba(255,255,255,0.5)";
+  const boxes = [];
+  for (const [text, x, align] of [[part.label, leftX, "left"], [part.number, rightX, "right"]]) {
+    for (const ctx of [g, h]) { ctx.font = font; ctx.letterSpacing = `${Math.round(fontPx * 0.24)}px`; ctx.textAlign = align; ctx.textBaseline = "alphabetic"; }
+    const wpx = g.measureText(text).width;
+    boxes.push([align === "left" ? x : x - wpx, baseY - fontPx * 0.9, wpx, fontPx * 1.1]);
+    // Engraving: the cut catches light on its lower lip.
+    g.fillStyle = lit; g.fillText(text, x, baseY + 2);
+    g.fillStyle = ink; g.fillText(text, x, baseY);
+    h.fillStyle = "#383838"; h.fillText(text, x, baseY);
+  }
+  const clear = 0.03 * PX;
+  const underLabel = (px, py) => boxes.some(([bx, by, bw, bh]) =>
+    px > bx - clear && px < bx + bw + clear && py > by - clear && py < by + bh + clear);
+
+  // Dots. Lit ones are near white with a breath of the tile's colour; unlit ones are beads.
+  const litColour = mix("#ffffff", c1, 0.12);
+  for (let j = 0; j < GY; j++) for (let i = 0; i < GX; i++) {
+    const [x, z] = dotCentre(i, j);
+    if (!insideRoundRect(x, z, sa - DOT_MARGIN * 0.6, sb - DOT_MARGIN * 0.6, Math.max(sr - DOT_MARGIN * 0.6, 0.02))) continue;
+    const [px, py] = toCanvas(x, z);
+    if (underLabel(px, py)) continue;
+    const v = cov[j * GX + i];
+    // Full where the outline covers most of a dot, dim at its edges, so diagonals stay smooth.
+    const on = v > 0.45 ? 1 : v > 0.25 ? 0.4 : 0;
+    const rad = (on ? 0.34 : 0.2) * PITCH * PX;
+    // Bead relief.
+    const bead = h.createRadialGradient(px - rad * 0.25, py - rad * 0.25, 0, px, py, rad);
+    bead.addColorStop(0, on ? "#e8e8e8" : "#c4c4c4"); bead.addColorStop(1, "#808080");
+    h.fillStyle = bead; h.beginPath(); h.arc(px, py, rad, 0, Math.PI * 2); h.fill();
+    if (on) {
+      g.fillStyle = css(litColour, 0.6 + 0.4 * on); g.beginPath(); g.arc(px, py, rad, 0, Math.PI * 2); g.fill();
+      e.fillStyle = css(litColour, on); e.beginPath(); e.arc(px, py, rad * 0.92, 0, Math.PI * 2); e.fill();
+    } else {
+      g.fillStyle = dark ? "rgba(255,255,255,0.2)" : "rgba(255,255,255,0.38)";
+      g.beginPath(); g.arc(px, py, rad, 0, Math.PI * 2); g.fill();
+      g.fillStyle = dark ? "rgba(0,0,0,0.16)" : "rgba(40,40,60,0.10)";
+      g.beginPath(); g.arc(px + rad * 0.25, py + rad * 0.3, rad * 0.8, 0, Math.PI * 2); g.fill();
+    }
+  }
+
+  // Light pipes: thin bright strips set into the rim's inner slope, and short ticks across the
+  // rim at the middle of the long sides, as on the reference tiles.
+  e.save();
+  e.lineCap = "round";
+  e.strokeStyle = "#ffffff";
+  e.shadowColor = "rgba(255,255,255,0.9)";
+  e.shadowBlur = 6;
+  e.lineWidth = 0.0075 * PX;
+  for (const [side, f0, f1] of [[3, 0.5, 0.9], [1, 0.38, 0.8]]) {
+    rimPath(e, side, f0, f1, STRIP_D); e.stroke();
+  }
+  e.lineWidth = 0.0065 * PX;
+  for (const sx of [-1, 1]) {
+    const [x0, y0] = toCanvas(sx * (A - 0.09), 0), [x1] = toCanvas(sx * (A - 0.14), 0);
+    e.beginPath(); e.moveTo(x0, y0); e.lineTo(x1, y0); e.stroke();
+  }
+  e.restore();
+  // The pipes show white in the colour picture too, so they read on a light floor.
+  g.save();
+  g.globalCompositeOperation = "screen";
+  g.drawImage(glow, 0, 0);
+  g.restore();
+
+  const tex = (c, srgb) => {
+    const t = new THREE.CanvasTexture(c);
+    if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 16;
+    t.generateMipmaps = true;
+    t.minFilter = THREE.LinearMipmapLinearFilter;
+    return t;
+  };
+  return { map: tex(colour, true), emissiveMap: tex(glow, true), bumpMap: tex(relief, false), tint: mix(c0, c2, 0.5), c0, c1, c2 };
+}
+
+// A soft pool of the tile's colour on the floor, where light has come through the glass.
+function poolTexture(pics) {
+  const c = document.createElement("canvas");
+  c.width = 320; c.height = 280;
+  const g = c.getContext("2d");
+  g.filter = "blur(26px)";
+  const lg = g.createLinearGradient(40, 0, 280, 280);
+  lg.addColorStop(0, css(pics.c0)); lg.addColorStop(0.5, css(pics.c1)); lg.addColorStop(1, css(pics.c2));
+  g.fillStyle = lg;
+  g.beginPath(); g.roundRect(70, 70, 180, 140, 40); g.fill();
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Renderer, studio lighting and floor.
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(2);
+renderer.setSize(W, H);
+renderer.toneMapping = THREE.AgXToneMapping;
+renderer.toneMappingExposure = dark ? 1.0 : 1.0;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.VSMShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const FLOOR = dark ? "#10120f" : "#f2f2f1";
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(FLOOR);
+
+// The environment the glass reflects: a dark studio with a broad overhead softbox and two long
+// strip lights, which draw the bright lines along each tile's rounded edges.
+function studio() {
+  const env = new THREE.Scene();
+  env.add(new THREE.Mesh(new THREE.SphereGeometry(30, 32, 16),
+    new THREE.MeshBasicMaterial({ color: dark ? 0x0b0c0b : 0x8d8d8a, side: THREE.BackSide })));
+  const panel = (w, h, power, pos, colour = 0xffffff) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
+      new THREE.MeshBasicMaterial({ color: new THREE.Color(colour).multiplyScalar(power), side: THREE.DoubleSide }));
+    m.position.set(...pos); m.lookAt(0, 0, 0); env.add(m);
+  };
+  panel(10, 7, dark ? 2.2 : 3.0, [-3, 14, -4]);
+  panel(1.4, 18, dark ? 11 : 8, [-13, 6, 1]);
+  panel(1.4, 18, dark ? 9 : 7, [13, 7, -2]);
+  panel(16, 1.0, dark ? 4 : 4, [0, 5, 13]);
+  // Faint coloured cards, so the pearly edges pick up colour from the room as well.
+  panel(8, 6, 0.6, [-10, 3, -10], 0xff9fb0);
+  panel(8, 6, 0.6, [10, 3, 10], 0x9fe0c0);
+  return env;
+}
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(studio(), 0.02).texture;
+scene.environmentIntensity = dark ? 1.1 : 0.8;
+
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 80),
+  new THREE.MeshStandardMaterial({ color: FLOOR, roughness: 0.94, metalness: 0, envMapIntensity: 0.2 }));
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+
+const key = new THREE.DirectionalLight(0xffffff, dark ? 1.1 : 1.6);
+key.position.set(-5, 13, -6);
+key.castShadow = true;
+key.shadow.mapSize.set(4096, 4096);
+key.shadow.radius = 18;
+key.shadow.blurSamples = 25;
+key.shadow.bias = -0.0005;
+Object.assign(key.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 40 });
+scene.add(key);
+const fill = new THREE.DirectionalLight(0xfff4ea, dark ? 0.35 : 0.6);
+fill.position.set(7, 6, 8);
+scene.add(fill);
+if (!dark) scene.add(new THREE.HemisphereLight(0xffffff, 0xe8e6e0, 0.6));
+
+// ---------------------------------------------------------------------------------------------
+// Camera and composition. Positions are chosen in screen space and cast onto the floor.
+const CAM = {
+  wide:   { fov: 21, pos: [0.6, 15.5, 8.6], look: [0.6, 0, 0.2] },
+  tall:   { fov: 25, pos: [0, 15.0, 8.4], look: [0, 0, 0.3] },
+  social: { fov: 22, pos: [0, 15.0, 8.4], look: [0, 0, 0.2] },
+}[layout];
+const camera = new THREE.PerspectiveCamera(CAM.fov, W / H, 0.1, 100);
+camera.position.set(...CAM.pos);
+camera.lookAt(...CAM.look);
+camera.updateMatrixWorld();
+
+const ray = new THREE.Raycaster(), ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+function toFloor(nx, ny) {
+  ray.setFromCamera(new THREE.Vector2(nx, ny), camera);
+  const p = new THREE.Vector3();
+  return ray.ray.intersectPlane(ground, p) ? p : null;
+}
+function toScreen(x, y, z) {
+  const v = new THREE.Vector3(x, y, z).project(camera);
+  return [v.x, v.y];
+}
+
+// Where tiles may not go, in normalised screen coordinates (x right, y up, -1..1).
+const KEEP_OUT = {
+  // The lower left is clear floor, for a headline.
+  wide: (x, y) => ((x + 1.05) / 0.98) ** 2 + ((y + 1.1) / 1.05) ** 2 < 1 || (x < -0.38 && y < -0.12),
+  tall: () => false,
+  // A band behind the lockup, so the mark is never crossed by a bright screen.
+  social: (x, y) => (x / 0.62) ** 2 + (y / 0.36) ** 2 < 1,
+}[layout];
+// The hero: the first tile, a Quark star, placed and turned by hand.
+const HERO = { wide: [0.30, 0.05, -0.22], tall: [0.05, -0.1, 0.18], social: [0.68, 0.48, -0.3] }[layout];
+
+const GAP = 0.2;
+// The hero is a little larger than the rest, as if nearer the lens.
+const HERO_SCALE = 1.2;
+function corners(x, z, yaw, pad, k = 1) {
+  const c = Math.cos(yaw), s = Math.sin(yaw), a = A * k + pad, b = B * k + pad;
+  return [[-a, -b], [a, -b], [a, b], [-a, b]].map(([u, v]) => [x + u * c + v * s, z - u * s + v * c]);
+}
+function overlaps(p, q) {
+  const P = corners(p.x, p.z, p.yaw, GAP / 2, p.k), Q = corners(q.x, q.z, q.yaw, GAP / 2, q.k);
+  for (const poly of [P, Q]) for (let i = 0; i < 4; i++) {
+    const [x1, z1] = poly[i], [x2, z2] = poly[(i + 1) % 4];
+    const ax = z1 - z2, az = x2 - x1;
+    const proj = (pts) => pts.map(([x, z]) => x * ax + z * az);
+    const pa = proj(P), qa = proj(Q);
+    if (Math.max(...pa) < Math.min(...qa) || Math.max(...qa) < Math.min(...pa)) return false;
+  }
+  return true;
+}
+
+const placed = [];
+function tryPlace(x, z, yaw, k = 1) {
+  const cand = { x, z, yaw, k };
+  if (placed.some((p) => overlaps(p, cand))) return false;
+  // Keep tiles off the keep-out region, judged by the corners of their top face.
+  for (const [cx, cz] of corners(x, z, yaw, 0, k)) {
+    const [sx, sy] = toScreen(cx, TH, cz);
+    if (KEEP_OUT(sx, sy)) return false;
+  }
+  // Something of the tile must be in frame, and at least half of a tile that is the hero's size.
+  const inFrame = corners(x, z, yaw, 0, k).filter(([cx, cz]) => {
+    const [sx, sy] = toScreen(cx, TH, cz); return Math.abs(sx) < 1 && Math.abs(sy) < 1;
+  }).length;
+  const [mx, my] = toScreen(x, TH, z);
+  if (inFrame === 0 && (Math.abs(mx) > 1 || Math.abs(my) > 1)) return false;
+  placed.push(cand);
+  return true;
+}
+
+{
+  const p = toFloor(HERO[0], HERO[1]);
+  tryPlace(p.x, p.z, HERO[2], HERO_SCALE);
+}
+for (let k = 0; k < 3000 && placed.length < 60; k++) {
+  const p = toFloor(-1.35 + rand() * 2.7, -1.4 + rand() * 2.8);
+  if (!p) continue;
+  tryPlace(p.x, p.z, (rand() - 0.5) * 1.25);
+}
+// Random darts leave holes; fill them by trying spots just beside the tiles already down.
+for (let k = 0; k < 6000 && placed.length < 60; k++) {
+  const base = placed[Math.floor(rand() * placed.length)];
+  const ang = rand() * Math.PI * 2, r = 2.0 + rand() * 0.6;
+  tryPlace(base.x + Math.cos(ang) * r, base.z + Math.sin(ang) * r * 0.85, (rand() - 0.5) * 1.25);
+}
+
+// Parts per tile: the hero is the star; two more stars spread through the frame; the rest cycle
+// through the parts so neighbours differ.
+const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const order = placed.slice(1).map((p, i) => ({ p, i: i + 1 })).sort((u, v) => dist(u.p, placed[0]) - dist(v.p, placed[0]));
+// Stars apart from each other: the tall frame is narrower, so its stars may sit closer.
+const STAR_SPACING = layout === "tall" ? 3.2 : 4.2;
+const stars = new Set([0]);
+for (const { i } of order) {
+  if (stars.size >= 3) break;
+  // A far tile that is in frame and not close to another star.
+  const [sx, sy] = toScreen(placed[i].x, TH, placed[i].z);
+  if (Math.abs(sx) > 0.85 || Math.abs(sy) > 0.85) continue;
+  if ([...stars].every((s) => dist(placed[s], placed[i]) > STAR_SPACING)) stars.add(i);
+}
+// The most visible tiles (nearest the middle of the frame) take the parts first, so a part shows
+// twice only when one of the two is at the edge of the frame.
+const others = PARTS.slice(1);
+let cursor = Math.floor(rand() * others.length);
+const glassCursor = Math.floor(rand() * GLASS_ORDER.length);
+const byProminence = placed.map((p, i) => i).filter((i) => !stars.has(i))
+  .sort((u, v) => Math.hypot(...toScreen(placed[u].x, TH, placed[u].z)) - Math.hypot(...toScreen(placed[v].x, TH, placed[v].z)));
+for (const i of stars) placed[i].part = PARTS[0];
+for (const i of byProminence) placed[i].part = others[cursor++ % others.length];
+placed.forEach((p, i) => {
+  p.glass = i === 0 ? "dawn" : GLASS_ORDER[(glassCursor + i * 3) % GLASS_ORDER.length];
+});
+
+// ---------------------------------------------------------------------------------------------
+// Build the tiles.
+async function main() {
+  const font = new FontFace("Geist", `url(${FONT_URL})`, { weight: "500" });
+  await font.load();
+  document.fonts.add(font);
+
+  const covs = {};
+  for (const p of placed) covs[p.part.icon] ??= await iconCoverage(p.part);
+
+  const bodyGeo = bodyGeometry(), screenGeo = screenGeometry();
+  const poolGeo = new THREE.PlaneGeometry(TW * 1.9, TW * 1.9 * 280 / 320);
+  for (const p of placed) {
+    const pics = tilePictures(p.part, p.glass, covs[p.part.icon]);
+    const grp = new THREE.Group();
+    const body = new THREE.Mesh(bodyGeo, new THREE.MeshPhysicalMaterial({
+      map: pics.map, roughness: 0.14, metalness: 0,
+      transmission: 0.3, thickness: 0.9, ior: 1.5,
+      attenuationColor: pics.tint, attenuationDistance: 2.5,
+      clearcoat: 1, clearcoatRoughness: 0.04,
+      iridescence: 0.9, iridescenceIOR: 1.35, iridescenceThicknessRange: [180, 620],
+      sheen: 0.6, sheenColor: new THREE.Color(0xffffff), sheenRoughness: 0.35,
+      emissive: 0xffffff, emissiveMap: pics.emissiveMap, emissiveIntensity: dark ? 3.0 : 2.0,
+      specularIntensity: 1,
+    }));
+    body.castShadow = true;
+    body.receiveShadow = true;
+    grp.add(body);
+    const screen = new THREE.Mesh(screenGeo, new THREE.MeshPhysicalMaterial({
+      map: pics.map, roughness: 0.42, metalness: 0,
+      clearcoat: 0.7, clearcoatRoughness: 0.12,
+      bumpMap: pics.bumpMap, bumpScale: 1.6,
+      emissive: 0xffffff, emissiveMap: pics.emissiveMap, emissiveIntensity: dark ? 3.4 : 2.4,
+    }));
+    screen.receiveShadow = true;
+    grp.add(screen);
+    // Slight tilts, as if the tiles had been set down by hand. Lift so no corner sinks.
+    const tx = (rand() - 0.5) * 0.06, tz = (rand() - 0.5) * 0.06;
+    grp.rotation.set(tx, p.yaw, tz, "YXZ");
+    grp.scale.setScalar(p.k);
+    grp.position.set(p.x, (Math.abs(Math.sin(tx)) * B + Math.abs(Math.sin(tz)) * A) * p.k + 0.004, p.z);
+    scene.add(grp);
+
+    const pool = new THREE.Mesh(poolGeo, new THREE.MeshBasicMaterial({
+      map: poolTexture(pics), transparent: true, depthWrite: false,
+      blending: dark ? THREE.AdditiveBlending : THREE.NormalBlending,
+      opacity: dark ? 0.08 : 0.14,
+    }));
+    pool.rotation.set(-Math.PI / 2, 0, p.yaw);
+    // Light comes from the upper left, so the pool falls to the lower right of the tile.
+    pool.scale.setScalar(p.k);
+    pool.position.set(p.x + 0.18, 0.002, p.z + 0.22);
+    scene.add(pool);
+  }
+
+  // Focus on the hero; the far tiles go soft.
+  const hero = new THREE.Vector3(placed[0].x, TH * HERO_SCALE, placed[0].z).applyMatrix4(camera.matrixWorldInverse);
+  // A multisampled target: the renderer's own antialiasing does not apply once passes run.
+  const target = new THREE.WebGLRenderTarget(W * 2, H * 2, { type: THREE.HalfFloatType, samples: 4 });
+  const composer = new EffectComposer(renderer, target);
+  composer.setPixelRatio(2);
+  composer.setSize(W, H);
+  composer.addPass(new RenderPass(scene, camera));
+  // Only the LEDs and the light pipes are bright enough to bloom; lit glass and the floor are not.
+  composer.addPass(new UnrealBloomPass(new THREE.Vector2(W, H), dark ? 0.36 : 0.3, 0.12, dark ? 1.3 : 2.0));
+  composer.addPass(new BokehPass(scene, camera, { focus: -hero.z, aperture: layout === "social" ? 0.0004 : 0.0008, maxblur: 0.004 }));
+  composer.addPass(new OutputPass());
+  // Grain and a faint vignette, after tone mapping, so the floor's gradients never band.
+  composer.addPass(new ShaderPass({
+    uniforms: { tDiffuse: { value: null }, amount: { value: dark ? 0.014 : 0.011 }, vig: { value: dark ? 0.28 : 0.10 } },
+    vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+    fragmentShader: `
+      uniform sampler2D tDiffuse; uniform float amount; uniform float vig; varying vec2 vUv;
+      float hash(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+      void main() {
+        vec4 c = texture2D(tDiffuse, vUv);
+        vec2 d = vUv - 0.5; d.x *= ${(W / H).toFixed(4)};
+        c.rgb *= 1.0 - vig * smoothstep(0.35, 1.1, length(d));
+        float n = hash(gl_FragCoord.xy) + hash(gl_FragCoord.xy + 17.3) - 1.0;
+        c.rgb += n * amount;
+        gl_FragColor = c;
+      }`,
+  }));
+  composer.render();
+
+  if (layout === "social") await overlayLockup();
+  // Two frames for the page to composite the canvas (and the overlay) before the screenshot.
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  window.__render = { done: true, tiles: placed.length };
+}
+
+async function overlayLockup() {
+  const svg = await (await fetch("../../quark-lockup.svg")).text();
+  const box = document.createElement("div");
+  box.className = "overlay";
+  box.innerHTML = `<div class="scrim" style="background:
+      radial-gradient(46% 42% at 50% 50%, rgba(16,18,15,0.82), rgba(16,18,15,0.55) 55%, rgba(16,18,15,0) 100%)"></div>${svg}`;
+  const el = box.querySelector("svg");
+  el.style.height = `${Math.round(H * 0.25)}px`;
+  el.style.filter = "drop-shadow(0 2px 18px rgba(0,0,0,0.55))";
+  document.body.appendChild(box);
+}
+
+main().catch((err) => { window.__render = { error: String(err?.message || err) }; });
+</script>
+</body>
+</html>
