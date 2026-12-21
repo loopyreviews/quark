@@ -403,12 +403,16 @@ QUARK_SERVER and QUARK_TOKEN override the profile's server and token for one com
                          different QUARK_SERVER.
   QUARK_TOKEN_FILE       Read the token from this file instead.
   QUARK_PROFILE          Profile to use (like --profile).
-  QUARK_CONFIG_DIR       Directory for config.json, skills.json and push state.
+  QUARK_CONFIG_DIR       Directory for config.json, skills.json, push state and update state.
   QUARK_AGENT            The coding agent running the command (like --agent). Detected for
                          Claude Code, Codex and Muse; sent as X-Quark-Agent for the audit log.
   QUARK_RETRIES          How many times to retry a transient failure. Default 3.
   QUARK_RETRY_BASE_MS    First retry delay; it doubles up to 8 s. Default 500.
   QUARK_REQUEST_TIMEOUT  Seconds before one request gives up. Default 60.
+  QUARK_NO_UPDATE        Set to 1 and quark never updates itself in the background. A set CI
+                         does the same, and so does `quark update --auto off`. `quark update`
+                         by hand still works.
+  QUARK_UPDATE_FEED      Address of the release feed `quark update` reads, for a mirror.
   NO_COLOR               No colour.
 
 Secrets are never read from the command line: tokens, passwords and secret values come from

@@ -47,7 +47,7 @@ fn pty() -> (File, File) {
 /// terminal showed and the exit status.
 fn run_on_tty(q: &Quark, args: &[&str], prompt: Option<(&str, &str)>) -> (String, i32) {
     let (mut master, slave) = pty();
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_quark"));
+    let mut cmd = Command::new(&q.exe);
     cmd.args(args).env_clear().current_dir(q.home.path());
     for (k, v) in &q.env {
         cmd.env(k, v);
@@ -173,4 +173,61 @@ fn json_on_a_terminal_is_still_json() {
     let (out, code) = run_on_tty(&Quark::new(&fake), &["queue", "--json"], None);
     assert_eq!(code, 0);
     assert_eq!(out.trim(), "[]");
+}
+
+#[test]
+fn an_update_in_the_background_is_announced_once_to_a_person() {
+    let this = env!("CARGO_PKG_VERSION");
+    let q = Quark::bare();
+    let notice = q.config_dir().join("update/notice.json");
+    // What a background update leaves behind.
+    let leave = |to: &str| {
+        support::write(
+            &q.config_dir(),
+            "update/notice.json",
+            &json!({"from": "0.1.9", "to": to}).to_string(),
+        );
+    };
+    let line = format!("quark updated itself: 0.1.9 -> {this}.");
+
+    // Through a pipe nothing is said: the notice waits for a person.
+    leave(this);
+    let r = q.run(&["explain", "exit-codes"]);
+    assert_eq!((r.code, r.stderr.as_str()), (0, ""));
+    assert!(!r.stdout.contains("updated itself"), "{}", r.stdout);
+    assert!(notice.exists());
+
+    // Nor by the commands installers and shell startup files run, even at a terminal.
+    for args in [&["version", "--client"][..], &["completion", "zsh"]] {
+        let (out, code) = run_on_tty(&q, args, None);
+        assert_eq!(code, 0, "{out}");
+        assert!(!out.contains("updated itself"), "{args:?}: {out}");
+        assert!(notice.exists(), "{args:?}");
+    }
+
+    // The next command at a terminal says it, before its own output, once.
+    let (out, code) = run_on_tty(&q, &["explain", "exit-codes"], None);
+    assert_eq!(code, 0, "{out}");
+    assert!(out.starts_with(&line), "{out}");
+    assert_eq!(out.matches("updated itself").count(), 1, "{out}");
+    assert!(!notice.exists());
+    let (out, _) = run_on_tty(&q, &["explain", "exit-codes"], None);
+    assert!(!out.contains("updated itself"), "{out}");
+
+    // A notice about a newer version than this one is another copy's to announce.
+    leave("99.0.0");
+    let (out, _) = run_on_tty(&q, &["explain", "exit-codes"], None);
+    assert!(!out.contains("updated itself"), "{out}");
+    assert!(notice.exists());
+    // One about a version this copy has left behind is out of date, and so is one nobody
+    // can read.
+    leave("0.0.1");
+    let (out, _) = run_on_tty(&q, &["explain", "exit-codes"], None);
+    assert!(!out.contains("updated itself"), "{out}");
+    assert!(!notice.exists());
+    support::write(&q.config_dir(), "update/notice.json", "not json");
+    let (out, code) = run_on_tty(&q, &["explain", "exit-codes"], None);
+    assert_eq!(code, 0, "{out}");
+    assert!(!out.contains("updated itself"), "{out}");
+    assert!(!notice.exists());
 }

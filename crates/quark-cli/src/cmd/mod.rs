@@ -22,6 +22,7 @@ mod pipeline;
 mod service;
 mod store;
 mod tools;
+mod update;
 
 pub fn run(ctx: &Ctx, command: Command) -> Result<i32> {
     match command {
@@ -54,6 +55,7 @@ pub fn run(ctx: &Ctx, command: Command) -> Result<i32> {
         Command::Api(a) => tools::api(ctx, a),
         Command::Doctor(_) => tools::doctor(ctx),
         Command::Version(a) => tools::version(ctx, a),
+        Command::Update(a) => update::run(ctx, a),
         Command::Completion(a) => tools::completion(a),
         Command::Explain(a) => tools::explain(ctx, a),
         Command::Skills(a) => tools::skills(ctx, a.command),

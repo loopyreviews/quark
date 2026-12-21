@@ -20,6 +20,7 @@ use crate::explain as topics;
 use crate::input::{key_value, parse_document, read_source};
 use crate::output::{Details, Format, Style, Table, paint, print_stdout, to_json};
 use crate::skills::{self, Records, State};
+use crate::update;
 
 /// The topics of the change stream, as the server names them.
 const TOPICS: &[&str] = &[
@@ -223,6 +224,8 @@ impl Check {
 pub fn doctor(ctx: &Ctx) -> Result<i32> {
     let mut checks = Vec::new();
     run_checks(ctx, &mut checks);
+    // Last, and whatever the checks above found: it is about this command, not the server.
+    checks.push(update_check());
     let ok = checks.iter().all(|c| c.status != "fail");
     let v = json!({
         "ok": ok,
@@ -436,6 +439,30 @@ fn run_checks(ctx: &Ctx, checks: &mut Vec<Check>) {
     }
 }
 
+/// Whether a newer release is known, from the record of the last check. It asks no one:
+/// `quark update --check` does that.
+fn update_check() -> Check {
+    let current = env!("CARGO_PKG_VERSION");
+    if let Some(latest) = update::known_newer() {
+        return Check::warn(
+            "update",
+            format!("quark {latest} is out; this is {current}."),
+            "Run quark update.",
+        );
+    }
+    let auto = match update::auto() {
+        Ok(auto) => match auto.reason {
+            None => "Automatic updates are on.".to_string(),
+            Some(why) => format!("Automatic updates are off: {why}."),
+        },
+        Err(e) => e.message,
+    };
+    Check::ok(
+        "update",
+        format!("No newer release than {current} is known. {auto}"),
+    )
+}
+
 fn version_check(server: &str) -> Check {
     let client = env!("CARGO_PKG_VERSION");
     let major_minor = |v: &str| v.split('.').take(2).collect::<Vec<_>>().join(".");
@@ -504,7 +531,9 @@ pub fn version(ctx: &Ctx, a: VersionArgs) -> Result<i32> {
             }
         }
     };
-    let v = json!({"client": client, "server": server});
+    // A newer release the last check saw; null when none is known. Nothing is asked here.
+    let newer = update::known_newer().map(|latest| json!({"latest": latest.to_string()}));
+    let v = json!({"client": client, "server": server, "update": newer});
     let color = ctx.out.color;
     ctx.out.emit(&v, |v| {
         let mut d = Details::new(color);
@@ -516,6 +545,12 @@ pub fn version(ctx: &Ctx, a: VersionArgs) -> Result<i32> {
                 std::env::consts::OS,
                 std::env::consts::ARCH
             ),
+        );
+        d.opt(
+            "update",
+            v["update"]["latest"]
+                .as_str()
+                .map(|latest| format!("{latest} is out: run quark update")),
         );
         if let Some(s) = v["server"].as_object() {
             d.add(

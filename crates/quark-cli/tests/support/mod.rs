@@ -58,6 +58,17 @@ impl Reply {
         }
     }
 
+    /// Bytes as they are, like a release's tarball.
+    pub fn bytes(status: u16, body: Vec<u8>) -> Reply {
+        Reply {
+            status,
+            headers: vec![("content-type".into(), "application/octet-stream".into())],
+            body,
+            delay: None,
+            chunks: None,
+        }
+    }
+
     pub fn text(status: u16, s: &str) -> Reply {
         Reply {
             status,
@@ -338,6 +349,8 @@ impl Run {
 pub struct Quark {
     pub home: tempfile::TempDir,
     pub env: Vec<(String, String)>,
+    /// The executable to run: the one cargo built, unless a test installed a copy elsewhere.
+    pub exe: PathBuf,
 }
 
 impl Quark {
@@ -355,12 +368,16 @@ impl Quark {
         let mut q = Quark {
             home,
             env: Vec::new(),
+            exe: PathBuf::from(env!("CARGO_BIN_EXE_quark")),
         };
         let h = q.home.path().to_string_lossy().to_string();
         q.set("HOME", &h);
         q.set("QUARK_CONFIG_DIR", &format!("{h}/config"));
         q.set("QUARK_RETRY_BASE_MS", "10");
         q.set("PATH", "/usr/bin:/bin:/usr/sbin:/sbin");
+        // No test looks for a newer release by accident: the tests of `quark update` take this
+        // away, and point the command at a feed of their own.
+        q.set("QUARK_NO_UPDATE", "1");
         q
     }
 
@@ -380,7 +397,7 @@ impl Quark {
     }
 
     fn command(&self, args: &[&str]) -> Command {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_quark"));
+        let mut c = Command::new(&self.exe);
         c.args(args).env_clear().current_dir(self.home.path());
         for (k, v) in &self.env {
             c.env(k, v);

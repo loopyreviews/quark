@@ -54,6 +54,7 @@ Commands:
   doctor       Check that everything works: configuration, server, credentials, clock, versions,
                registry login
   version      Print the command's version and the server's
+  update       Update this command to the newest release, or say whether there is one
   completion   Print a shell completion script
   explain      Print reference text built into the command. Without a topic, list the topics
   skills       Install the agent skills that ship with this command into Claude Code, Codex and Muse
@@ -4994,8 +4995,8 @@ Examples:
 
 Check that everything works: configuration, server, credentials, clock, versions, registry login.
 
-Prints one line per check with what to do about each problem. Exit 0 when nothing failed, otherwise
-the exit code of the first failure.
+Prints one line per check with what to do about each problem, and says when a newer release of the
+command is known. Exit 0 when nothing failed, otherwise the exit code of the first failure.
 
 ```text
 Usage: quark doctor
@@ -5035,6 +5036,54 @@ Options:
 Examples:
   quark version
   quark version --client --json
+```
+
+## quark update
+
+Update this command to the newest release, or say whether there is one.
+
+Reads the feed of the newest release and, when it names a newer version than this one, installs it
+the way this copy was installed. A Homebrew installation is upgraded by Homebrew (brew update, then
+brew upgrade). A release binary is replaced where it is, once the download has the size and the
+SHA-256 the release names. A copy built from source is left alone, and the command says how to build
+the new one. Nothing is ever replaced by an older or an equal version.
+
+quark also does this by itself: at most once a day a command starts the check in the background,
+where it cannot slow the command down or print into its output, and the next command says `quark
+updated itself: 0.2.0 -> 0.2.1.` on stderr when a person is at a terminal. That is off with --auto
+off, with QUARK_NO_UPDATE=1, whenever CI is set, for a Homebrew installation under
+HOMEBREW_NO_AUTO_UPDATE, and for a copy that cannot replace itself; `quark update` by hand works in
+every case.
+
+Exit 0 when this is the newest version or the update went through, 4 when the feed or the download
+could not be reached, 1 when the download was refused or this copy has to be updated another way.
+
+```text
+Usage: quark update [OPTIONS]
+
+Options:
+      --check
+          Only report: this version, the newest, how this copy was installed, and whether it updates
+          itself. Changes nothing
+
+      --auto <on|off>
+          Turn automatic updates on or off for this user on this machine. They start out on
+
+          Possible values:
+          - on:  Check once a day and update without being asked
+          - off: Update only when asked to, with quark update
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+
+Examples:
+  quark update
+  quark update --check
+  quark update --check --json
+  quark update --auto off
 ```
 
 ## quark completion

@@ -11,6 +11,7 @@
 //! - [`push`]: `quark image push`, a registry client that needs no Docker daemon.
 //! - [`skills`]: installing the shipped agent skills.
 //! - [`explain`]: reference text built into the binary.
+//! - [`update`]: `quark update`, and the check for a newer release that commands start.
 
 // `CliError` carries the whole API error document (code, message, hint, violations, request id),
 // so it is larger than clippy likes in a `Result`. Each command returns at most one error, once,
@@ -33,6 +34,7 @@ pub mod push;
 pub mod render;
 pub mod skills;
 pub mod spec;
+pub mod update;
 
 use clap::error::ErrorKind;
 
@@ -122,6 +124,8 @@ pub fn main_with_args(args: Vec<OsString>) -> i32 {
         std::process::exit(quark_model::exit::INTERRUPTED);
     });
     let ctx = Ctx::new(cli.global, out);
+    // Before the command: what a background update did, and today's check for a newer release.
+    update::before_command(&cli.command, &ctx.out);
     match cmd::run(&ctx, cli.command) {
         Ok(code) => code,
         Err(e) => {
