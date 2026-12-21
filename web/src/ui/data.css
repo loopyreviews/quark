@@ -403,6 +403,10 @@
   line-height: 20px;
   white-space: pre;
 }
+.log-line.is-quark .log-text {
+  color: var(--night-soft);
+  font-style: italic;
+}
 .log-line.is-current {
   background: rgba(241, 189, 80, 0.1);
 }

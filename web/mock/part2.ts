@@ -1115,3 +1115,8 @@ export function grafanaStandIn(pathname: string, res: ServerResponse, _req: Inco
 <p>The development mock stands in for Grafana here. A real server shows the embedded dashboard at ${pathname.replace(/[<>&]/g, "")}.</p>`);
   return true;
 }
+
+/** For resources.ts: dashboards a pipeline's manifest made, so `/dashboards/{id}` answers for them too. */
+export function addDashboards(world: World, ...made: Dashboard[]): void {
+  state(world).dashboards.push(...made);
+}

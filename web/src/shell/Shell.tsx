@@ -13,7 +13,7 @@ import { Menu, MenuOption, MenuRow, MenuSeparator } from "../ui/overlay.tsx";
 import { Logo } from "./Brand.tsx";
 import { useShortcuts } from "./keys.ts";
 
-export type NavKey = "overview" | "jobs" | "queue" | "account" | "kit" | LaterSection;
+export type NavKey = "overview" | "jobs" | "queue" | "account" | "kit" | LaterSection | "volumes" | "controls";
 
 interface NavItem {
   key: NavKey;
@@ -39,6 +39,7 @@ export function navGroups(admin: boolean): NavGroup[] {
         { key: "queue", label: "Queue", icon: "stack-2", href: paths.queue(), chord: "q" },
         { key: "services", label: "Services", icon: "world", href: paths.later("services"), chord: "s" },
         { key: "pipelines", label: "Pipelines", icon: "git-merge", href: paths.later("pipelines"), chord: "p" },
+        { key: "controls", label: "Controls", icon: "adjustments", href: paths.controls() },
       ],
     },
     {
@@ -46,6 +47,7 @@ export function navGroups(admin: boolean): NavGroup[] {
       items: [
         { key: "images", label: "Images", icon: "box", href: paths.later("images"), chord: "i" },
         { key: "secrets", label: "Secrets", icon: "key", href: paths.later("secrets") },
+        { key: "volumes", label: "Volumes", icon: "database", href: paths.volumes() },
         { key: "dashboards", label: "Dashboards", icon: "chart-line", href: paths.later("dashboards"), chord: "d" },
         { key: "integrations", label: "Integrations", icon: "plug", href: paths.later("integrations") },
       ],

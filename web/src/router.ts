@@ -15,6 +15,21 @@ export type Route =
   | { name: "invite"; token: string }
   | { name: "device" }
   | { name: "kit" }
+  | { name: "services" }
+  | { name: "service-new" }
+  | { name: "service"; id: string }
+  | { name: "pipelines" }
+  | { name: "pipeline-apply" }
+  | { name: "pipeline"; pipeline: string }
+  | { name: "images" }
+  | { name: "repository"; repo: string }
+  | { name: "secrets" }
+  | { name: "volumes" }
+  | { name: "controls" }
+  | { name: "control-new" }
+  | { name: "integrations" }
+  | { name: "integration-new" }
+  | { name: "integration"; id: string }
   | { name: "nodes" }
   | { name: "node"; id: string }
   | { name: "usage" }
@@ -145,6 +160,10 @@ export function parseRoute(pathname: string): Route {
   if (p === "/kit") {
     return { name: "kit" };
   }
+  const resource = parseResourceRoute(p);
+  if (resource) {
+    return resource;
+  }
   const part2 = parsePart2(p);
   if (part2) {
     return part2;
@@ -236,6 +255,19 @@ export const paths = {
   service: (id: string) => `/services/${encodeURIComponent(id)}`,
   services: () => "/services",
   node: (name: string) => `/nodes/${encodeURIComponent(name)}`,
+  newService: () => "/services/new",
+  pipelines: () => "/pipelines",
+  pipeline: (name: string) => `/pipelines/${encodeURIComponent(name)}`,
+  applyManifest: () => "/pipelines/apply",
+  images: () => "/images",
+  repository: (repo: string) => `/images/${repo.split("/").map(encodeURIComponent).join("/")}`,
+  secrets: () => "/secrets",
+  volumes: () => "/volumes",
+  controls: () => "/controls",
+  newControl: () => "/controls/new",
+  integrations: () => "/integrations",
+  newIntegration: () => "/integrations/new",
+  integration: (id: string) => `/integrations/${encodeURIComponent(id)}`,
   nodes: () => "/nodes",
   usage: (q?: Record<string, string | undefined>) => `/usage${qs(q)}`,
   dashboards: () => "/dashboards",
@@ -249,6 +281,43 @@ export const paths = {
   audit: (q?: Record<string, string | undefined>) => `/admin/audit${qs(q)}`,
   later: (s: LaterSection) => (s === "users" || s === "settings" || s === "audit" ? `/admin/${s}` : `/${s}`),
 };
+
+/** The services, pipelines, images, secrets, volumes, controls and integrations pages. */
+function parseResourceRoute(p: string): Route | null {
+  const fixed: Record<string, Route> = {
+    "/services": { name: "services" },
+    "/services/new": { name: "service-new" },
+    "/pipelines": { name: "pipelines" },
+    "/pipelines/apply": { name: "pipeline-apply" },
+    "/images": { name: "images" },
+    "/secrets": { name: "secrets" },
+    "/volumes": { name: "volumes" },
+    "/controls": { name: "controls" },
+    "/controls/new": { name: "control-new" },
+    "/integrations": { name: "integrations" },
+    "/integrations/new": { name: "integration-new" },
+  };
+  if (fixed[p]) {
+    return fixed[p];
+  }
+  let m = new RegExp(`^/services/${ID}$`).exec(p);
+  if (m) {
+    return { name: "service", id: decodeURIComponent(m[1]) };
+  }
+  m = new RegExp(`^/pipelines/${ID}$`).exec(p);
+  if (m) {
+    return { name: "pipeline", pipeline: decodeURIComponent(m[1]) };
+  }
+  m = new RegExp(`^/images/${ID}/${ID}$`).exec(p);
+  if (m) {
+    return { name: "repository", repo: `${decodeURIComponent(m[1])}/${decodeURIComponent(m[2])}` };
+  }
+  m = new RegExp(`^/integrations/${ID}$`).exec(p);
+  if (m) {
+    return { name: "integration", id: decodeURIComponent(m[1]) };
+  }
+  return null;
+}
 
 /** Only same-site paths are followed after signing in, never another origin. */
 export function safeNext(next: string | null): string | null {

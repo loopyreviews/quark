@@ -15,6 +15,7 @@ import { Later } from "./pages/Later.tsx";
 import { NewJob } from "./pages/NewJob.tsx";
 import { Overview } from "./pages/Overview.tsx";
 import { Queue } from "./pages/Queue.tsx";
+import { resourceKey, resourcePage } from "./pages/resources.tsx";
 import { NodePage } from "./pages/nodes/NodePage.tsx";
 import { Nodes } from "./pages/nodes/Nodes.tsx";
 import { Usage } from "./pages/usage/Usage.tsx";
@@ -34,6 +35,10 @@ const Kit = import.meta.env.DEV ? lazy(() => import("./kit/Kit.tsx")) : null;
 const PUBLIC = new Set<Route["name"]>(["signin", "setup", "invite"]);
 
 function activeKey(r: Route): NavKey {
+  const resource = resourceKey(r);
+  if (resource) {
+    return resource;
+  }
   switch (r.name) {
     case "jobs":
     case "job":
@@ -76,6 +81,10 @@ function Redirect({ to }: { to: string }) {
 }
 
 function page(r: Route): ReactNode {
+  const resource = resourcePage(r);
+  if (resource) {
+    return resource;
+  }
   switch (r.name) {
     case "overview":
       return <Overview />;

@@ -175,8 +175,9 @@ interface Account extends User {
   password: string;
 }
 
-/** `off` runs without metrics, Grafana and dashboards (see part2.ts). */
-export type Scenario = "default" | "setup" | "empty" | "down" | "slow" | "off";
+/** `parts-off`: the default world on a server run without the registry, integrations and control pages.
+ * `off` runs without metrics, Grafana and dashboards (see part2.ts). */
+export type Scenario = "default" | "setup" | "empty" | "down" | "slow" | "parts-off" | "off";
 
 export class World {
   readonly t0 = Date.now();
@@ -452,8 +453,9 @@ export class World {
       setup_required: this.users.length === 0,
       base_url: "http://localhost:5180",
       registry: { architectures: ["amd64", "arm64"], push_host: "registry.example.com", pull_host: "registry.example.com", insecure: false },
-      gateway: { private_url: "https://apps.example.com", public_domains: ["example.com"] },
-      features: { registry: true, metrics: true, grafana: true, public_services: true, native_runtime: false },
+      // The server sends the private address as a pattern; `{label}` stands for `<service>-<owner>`.
+      gateway: { private_url: "https://{label}.internal.example.com", public_domains: this.scenario === "parts-off" ? [] : ["example.com"] },
+      features: { registry: this.scenario !== "parts-off", metrics: true, grafana: true, public_services: this.scenario !== "parts-off", native_runtime: false },
     };
   }
 

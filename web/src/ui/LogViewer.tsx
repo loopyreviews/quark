@@ -25,10 +25,15 @@ interface Parsed {
   prefix: string;
   spans: AnsiSpan[];
   text: string;
+  /** Written by Quark (`[quark] …`), not by the workload: drawn in the soft ink. */
+  quark: boolean;
 }
 
 const TIME = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d))\s/;
-const WORKER = /^(\[w\d+\])\s/;
+// A job's worker (`[w1]`) or a service's replica (`[r0]`).
+const WORKER = /^(\[[wr]\d+\])\s/;
+// A line Quark wrote into the stream (waiting for the container, a new attempt), not the workload.
+const QUARK_LINE = /^\[quark\]\s/;
 
 /**
  * Splits the server's prefixes off a line. The server writes the worker first and the time after
@@ -77,7 +82,7 @@ function useParsed(lines: string[]): Parsed[] {
       const { prefix, rest } = splitPrefix(lines[i]);
       const r = parseAnsi(rest, state);
       state = r.state;
-      out.push({ raw: lines[i], prefix, spans: r.spans, text: r.spans.map((s) => s.text).join("") });
+      out.push({ raw: lines[i], prefix, spans: r.spans, text: r.spans.map((s) => s.text).join(""), quark: QUARK_LINE.test(rest) });
     }
     c.parsed = out;
     c.state = state;
@@ -390,7 +395,7 @@ export function LogViewer({ lines, name, status, controls, height = 460, empty =
             {parsed.slice(first, last).map((p, k) => {
               const i = first + k;
               return (
-                <div key={i} className={`log-line ${current?.line === i ? "is-current" : ""}`} style={{ top: i * LOG_ROW + 4 }}>
+                <div key={i} className={`log-line ${current?.line === i ? "is-current" : ""} ${p.quark ? "is-quark" : ""}`} style={{ top: i * LOG_ROW + 4 }}>
                   <span className="log-gutter" style={{ width: gutter }}>
                     {i + 1}
                   </span>

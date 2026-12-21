@@ -9,6 +9,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomBytes } from "node:crypto";
 import type { Plugin } from "vite";
 import type { ApiErrorBody, ErrorCode, JobSpec, Priority, Scope, Token, Violation } from "../src/api/types.ts";
+import { resourceRoutes, seedResources } from "./resources.ts";
 import { grafanaStandIn, part2Route } from "./part2.ts";
 import { DEVICE_CODE, INVITE_TOKEN, PASSWORD, SETUP_TOKEN, World, endLines, iso, linesSoFar, logLines, type Scenario } from "./world.ts";
 
@@ -150,6 +151,7 @@ export function mockApi(): Plugin {
     const fail = (code: ErrorCode, message: string, extra?: Partial<ApiErrorBody>): never => {
       throw new Fail(code, message, extra);
     };
+    seedResources(world);
     if (part2Route({ world, method, path, query, body, me, admin, send: (status, b) => send(res, status, b), fail })) {
       return;
     }
@@ -454,6 +456,11 @@ export function mockApi(): Plugin {
     if (path === "/queue" && method === "GET") {
       me();
       return send(res, 200, world.queue(query.get("pool")));
+    }
+
+    // Services, pipelines, images, secrets, volumes, controls and integrations: mock/resources.ts.
+    if (await resourceRoutes({ world, method, path, query, body, req, res, me, send, Fail })) {
+      return;
     }
 
     // ---------------------------------------------------------------------------- Compute
