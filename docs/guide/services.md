@@ -35,8 +35,9 @@ expose:
 ## Who can open it
 
 Every service has a private URL on Quark's gateway. `--public` also publishes it on a public
-hostname, `<name>-<you>.<domain>`, through Cloudflare; that needs the `public_services`
-permission and a Cloudflare integration (`quark integration list`).
+hostname, `<name>-<you>.<domain>`, under a domain connected to Quark; that needs the
+`public_services` permission and an integration (`quark integration list`). [Domains](domains.md)
+says how both addresses are made.
 
 | `--access` | who gets in |
 |---|---|
@@ -60,25 +61,6 @@ quark service expose demo --access password --password-stdin < ~/.config/quark/d
 
 To change the password, set the secret again and `quark service restart demo`.
 
-## Control pages
-
-A control page is a small page with buttons that start, stop or restart chosen jobs and
-services, and show their logs, for people who do not use the command. It is always behind
-Quark sign-in or a password, and its buttons can do only what you allowed when you made it.
-
-```sh
-quark control create --name demo --service demo --action start --action stop --action restart \
-    --access password --password-secret demo-password --ttl 7d
-quark control url demo
-```
-
-On a job, stop cancels it and start submits it again as a new job, which takes the old one's
-place on the page: the run a button started is the one the page shows and can stop. A job run
-again another way (`quark job retry`, its pipeline applied again) takes its place too. In a
-pipeline, the stages that waited for a stopped job fail with it, and start brings them back
-after it. On a service, stop and start keep its spec and address, and restart replaces its
-replicas.
-
 ## Change and stop
 
 ```sh
@@ -92,7 +74,16 @@ quark service delete demo --yes
 `quark service logs demo --tail 100` and `quark service events demo` say what happened when a
 service does not become ready.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/screens/service-dark.webp">
+  <img alt="A running service: its URLs, replicas, access and what it costs" src="../images/screens/service-light.webp">
+</picture>
+
+To let people who do not use Quark start, stop or restart a service, give them a
+[control page](controls.md).
+
 ## Read next
 
-- `quark service create --help`, `quark service expose --help`, `quark control create --help`
+- [Controls](controls.md), [domains](domains.md)
+- `quark service create --help`, `quark service expose --help`
 - `quark explain service-spec` (fields and access modes)

@@ -60,6 +60,14 @@ quark usage       # the same, with your current rate
 quark usage --by kind --from 2026-12-01T00:00:00Z --step 1d    # a series: jobs and services
 ```
 
+The dashboard's **Usage** page (`g u`) draws the same: your week and month against your limits,
+and units over time by kind, workload or node.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/screens/usage-dark.webp">
+  <img alt="The usage page: units per day and the week and month against their limits" src="../images/screens/usage-light.webp">
+</picture>
+
 Say on Monday you have used 120 CU and running work reserves 40: 340 remain this week. A job of
 16 CU/h with `--max-runtime 24h` would reserve 384, so it waits with reason `quota` until next
 Monday. With `--max-runtime 21h` it reserves 336 and starts now. The estimate works this out

@@ -11,6 +11,7 @@
 node_modules/
 /web/dist/
 /web/.vite/
+/web/docs-site/.build/
 
 # Local runtime state (dev server data dir, kind clusters, secrets)
 /.quark/

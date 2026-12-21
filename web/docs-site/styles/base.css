@@ -1,0 +1,222 @@
+/* Reset, body type and the pieces the kit has that the docs reuse: the icon button, the key chip,
+   the ink and tinted pills. Values follow the kit (web/src/ui/base.css, controls.css). */
+
+:root {
+  --header-h: 56px;
+  --doc-w: 720px;
+  --link-line: color-mix(in srgb, var(--ink) 28%, transparent);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  scroll-padding-top: calc(var(--header-h) + 20px);
+  background: var(--ground);
+}
+html[data-locked] {
+  overflow: hidden;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  background: var(--ground);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 400;
+  letter-spacing: -0.005em;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+h1,
+h2,
+h3,
+h4,
+p,
+ul,
+ol,
+figure,
+blockquote {
+  margin: 0;
+}
+h1,
+h2,
+h3,
+h4 {
+  font-weight: 400;
+}
+a {
+  color: inherit;
+  text-decoration: none;
+}
+img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+button {
+  font: inherit;
+  color: inherit;
+  letter-spacing: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+code,
+kbd,
+pre {
+  font-family: var(--font-mono);
+  font-variant-ligatures: none;
+}
+::selection {
+  background: var(--select-soft);
+}
+[hidden] {
+  display: none !important;
+}
+
+/* The canvas's focus ring: 2px of ink, 2px off the control. */
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.icon {
+  display: block;
+  flex-shrink: 0;
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  color: var(--ink-soft);
+  transition:
+    background-color var(--dur-hover) ease,
+    color var(--dur-hover) ease;
+}
+.icon-btn:hover,
+.icon-btn[aria-expanded="true"] {
+  background: var(--tint);
+  color: var(--ink);
+}
+.icon-btn:active {
+  background: var(--tint-hover);
+}
+
+.kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 0.4em;
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+  color: color-mix(in srgb, var(--ink) 75%, transparent);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  line-height: 18px;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+/* The ink pill: the page's one primary action, and the only place weight 500 appears. */
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-size: 13.5px;
+  font-weight: 500;
+  transition: opacity var(--dur-hover) ease;
+}
+.btn-primary:hover {
+  opacity: 0.82;
+}
+
+.skip {
+  position: fixed;
+  z-index: calc(var(--z-topbar) + 1);
+  top: 10px;
+  left: 10px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--on-ink);
+  transform: translateY(-200%);
+}
+.skip:focus-visible {
+  transform: none;
+}
+
+/* Slim scrollbars inside our own surfaces: a rounded thumb on a clear track, held off the
+   corners. Never scrollbar-color on the same elements: Chrome would ignore the rest. */
+.sidebar,
+.toc-col,
+.search-results,
+.code pre,
+.table-wrap {
+  scrollbar-width: thin;
+}
+@supports selector(::-webkit-scrollbar) {
+  .sidebar,
+  .toc-col,
+  .search-results,
+  .code pre,
+  .table-wrap {
+    scrollbar-width: auto;
+  }
+}
+:is(.sidebar, .toc-col, .search-results, .code pre, .table-wrap)::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+:is(.sidebar, .toc-col, .search-results, .code pre, .table-wrap)::-webkit-scrollbar-track {
+  background: transparent;
+  margin: 8px;
+}
+:is(.sidebar, .toc-col, .search-results, .table-wrap)::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: var(--scroll-thumb) padding-box;
+}
+:is(.sidebar, .toc-col, .search-results, .table-wrap)::-webkit-scrollbar-thumb:hover {
+  background-color: var(--scroll-thumb-hover);
+}
+.code pre::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background: rgba(236, 236, 234, 0.2) padding-box;
+}
+.code pre::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(236, 236, 234, 0.32);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

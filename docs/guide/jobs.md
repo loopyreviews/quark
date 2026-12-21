@@ -1,4 +1,4 @@
-# Jobs and the queue
+# Jobs
 
 A job is work that runs to completion: a training run, a batch export, a test suite. It waits
 in the queue, starts when a node has room and your limits allow, and is charged for the
@@ -60,26 +60,15 @@ quark job submit -f train.yaml
   again, so it can resume from its last checkpoint.
 - **Workers**: `--workers 4` runs four identical pods, told apart by `QUARK_WORKER_INDEX`.
 
-## Priorities, dependencies and holds
+Volumes and secrets have [a page of their own](volumes-and-secrets.md). The order jobs start in,
+priorities, dependencies and holds are [the queue](queue.md).
 
-The queue runs higher priorities first, and within one priority the earliest submitted first.
+In the dashboard, **New job** (`c`) fills in the same spec and shows the estimate as you type.
 
-| priority | for |
-|---|---|
-| `low` | sweeps and anything that can wait |
-| `normal` | the default |
-| `high` | work someone is waiting for; members may use it |
-| `urgent` | emergencies, if your policy allows; with preemption on it may stop `preemptible` jobs |
-
-```sh
-quark job submit --name eval --image ada/train:1 --cpu 1 --memory 2Gi --after train -- python eval.py
-quark job priority eval high          # only while queued
-quark job hold eval                   # keep it from starting
-quark job release eval
-```
-
-`--after` waits until the named jobs succeeded; `--after-policy finished` waits only until they
-ended, however they ended.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/screens/job-new-dark.webp">
+  <img alt="The new job form, the estimate beside it" src="../images/screens/job-new-light.webp">
+</picture>
 
 ## Watch it
 
@@ -95,10 +84,13 @@ prints the log from its first line. `quark job submit -f train.yaml --follow` do
 one step and exits with the job's outcome. Logs are kept after a job ends, so
 `quark job logs train` reads them later.
 
-When a job waits, its reason says why: `capacity` (no room yet), `quota` (it would pass your
-limit), `behind` (jobs ahead go first), `dependency`, `concurrency`, `held`. When it fails:
-`exit_code`, `out_of_memory`, `image_pull`, `deadline` and so on. `quark explain queue` says
-what to do about each.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/screens/job-logs-dark.webp">
+  <img alt="A running job's page, its log following the newest line" src="../images/screens/job-logs-light.webp">
+</picture>
+
+A waiting or failed job carries a reason that says why. [The queue](queue.md#why-a-job-waits)
+lists them, with what to do about each.
 
 ```sh
 quark job retry train                 # the same spec again, as a new job
@@ -108,4 +100,5 @@ quark job cancel train --yes          # stop it; what it used so far is charged
 ## Read next
 
 - `quark job submit --help`, `quark estimate --help`, `quark job wait --help`
+- [The queue](queue.md), [volumes and secrets](volumes-and-secrets.md), [compute units](compute-units.md)
 - `quark explain job-spec`, `quark explain queue`, `quark explain compute-units`

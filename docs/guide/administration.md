@@ -25,6 +25,11 @@ quark user enable linus
 
 Roles: `admin` can do everything; `member` runs work within limits; `viewer` reads.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/screens/people-dark.webp">
+  <img alt="The people page: everyone, their role, and what they used this week" src="../images/screens/people-light.webp">
+</picture>
+
 ## Limits
 
 Each role has a default policy; any user can carry overrides of single fields.
@@ -40,6 +45,11 @@ quark user policy set grace --inherit cu-weekly       # back to the role's defau
 Defaults for members: up to 8 cores, 16Gi and 1 GPU per worker, 8 workers, 24 hours per job,
 priority up to `high`, 4 running jobs, 5 services, 500 CU a week and 1500 a month, 20Gi of
 images, and no public services. `quark explain policy` lists every field.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/screens/person-dark.webp">
+  <img alt="One person's page: their role, limits, overrides and usage" src="../images/screens/person-light.webp">
+</picture>
 
 ## Compute units and the queue
 
@@ -65,6 +75,11 @@ quark usage --users
 
 The reserve is what Quark keeps back on a node for the machine itself and for anything else
 running there (1 core and 2Gi by default).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/screens/nodes-dark.webp">
+  <img alt="The nodes page: each node's pool, architecture and how full it is" src="../images/screens/nodes-light.webp">
+</picture>
 
 ## Public services
 

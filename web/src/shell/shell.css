@@ -74,6 +74,28 @@
   margin-left: auto;
 }
 
+/* A quiet link out of the app, to the docs: the icon button's look, with its label. */
+.topbar-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: var(--control-h);
+  padding: 0 11px 0 9px;
+  border-radius: 999px;
+  color: var(--ink-soft);
+  font-size: 13px;
+  transition:
+    background-color var(--dur-hover) ease,
+    color var(--dur-hover) ease;
+}
+.topbar-link:hover {
+  background: var(--tint);
+  color: var(--ink);
+}
+.topbar-link:active {
+  background: var(--tint-hover);
+}
+
 .live-note {
   display: inline-flex;
   align-items: center;
@@ -235,6 +257,15 @@
   .jump .kbd {
     display: none;
   }
+  /* In the bar it gives its room to the search; a signed-out page's corner keeps the label. */
+  .topbar .topbar-link {
+    width: var(--control-h);
+    padding: 0;
+    justify-content: center;
+  }
+  .topbar .topbar-link-text {
+    display: none;
+  }
 }
 @media (max-width: 760px) {
   .sidebar {
@@ -295,6 +326,9 @@
   position: absolute;
   top: 10px;
   right: 10px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 .standalone-card {
   display: flex;

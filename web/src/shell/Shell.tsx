@@ -248,6 +248,7 @@ export function Shell({ active, children }: { active: NavKey; children: ReactNod
         out.push({ id: `go-${item.key}`, group: "Go to", title: item.label, icon: item.icon, shortcut: item.chord ? ["g", item.chord] : undefined, run: () => navigate(item.href) });
       }
     }
+    out.push({ id: "go-docs", group: "Go to", title: "Docs", icon: "book", keywords: "documentation help guide manual", run: () => window.location.assign("/docs") });
     if (import.meta.env.DEV) {
       out.push({ id: "go-kit", group: "Go to", title: "Kit", icon: "sparkles", keywords: "components design", run: () => navigate("/kit") });
     }
@@ -306,6 +307,11 @@ export function Shell({ active, children }: { active: NavKey; children: ReactNod
             <span className="jump-text">Search</span>
             <Kbd>{isMac ? "⌘K" : "Ctrl K"}</Kbd>
           </button>
+          {/* The docs are the server's own pages: a full load, never the app's router. */}
+          <a className="topbar-link" href="/docs" aria-label="Docs">
+            <Icon name="book" size={15} />
+            <span className="topbar-link-text">Docs</span>
+          </a>
           <MobileNav groups={groups} active={active} />
           <IconButton icon={theme === "dark" ? "sun" : "moon"} label={theme === "dark" ? "Light mode" : "Dark mode"} onClick={toggleTheme} />
           <AccountMenu />

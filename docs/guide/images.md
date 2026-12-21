@@ -43,6 +43,11 @@ quark image retention ada/train --keep-last 5 --keep-within 14d
 quark image delete ada/train:1 --yes
 ```
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/screens/images-dark.webp">
+  <img alt="The images page: your repositories, their tags, sizes and what uses them" src="../images/screens/images-light.webp">
+</picture>
+
 A tag that a queued or running workload uses is "in use": retention never removes it and it
 cannot be deleted. Your images count towards a registry quota (`quark whoami`).
 

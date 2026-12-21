@@ -5,6 +5,7 @@ import { errorMessage } from "../api/client.ts";
 import { useTheme } from "../lib/theme.ts";
 import { linkClick, paths } from "../router.ts";
 import { Button, IconButton } from "../ui/controls.tsx";
+import { Icon } from "../ui/icons/Icon.tsx";
 import { Bone, RowsSkeleton, StatsSkeleton } from "../ui/page.tsx";
 import { Logo } from "./Brand.tsx";
 import { navGroups } from "./Shell.tsx";
@@ -17,7 +18,8 @@ export function useTitle(title: string | null | undefined) {
 }
 
 /**
- * A centred page on the ground: the lockup, then one card. The theme toggle sits in the corner.
+ * A centred page on the ground: the lockup, then one card. The docs link and the theme toggle
+ * sit in the corner.
  * `art` is for the pages people arrive at: on a wide screen the tile render fills a pane beside
  * the card (`brand/renders`, made by `brand/tools/renders`).
  */
@@ -27,6 +29,10 @@ export function Standalone({ children, art = false }: { children: ReactNode; art
     <main className={art ? "standalone has-art" : "standalone"}>
       <div className="standalone-main">
         <div className="standalone-corner">
+          <a className="topbar-link" href="/docs" aria-label="Docs">
+            <Icon name="book" size={15} />
+            <span className="topbar-link-text">Docs</span>
+          </a>
           <IconButton icon={theme === "dark" ? "sun" : "moon"} label={theme === "dark" ? "Light mode" : "Dark mode"} onClick={toggle} />
         </div>
         <Logo height={32} />

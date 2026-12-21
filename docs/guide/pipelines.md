@@ -60,6 +60,15 @@ quark pipeline get nightly           # every job with its state and reason, and 
 quark pipeline wait nightly --timeout 6h
 ```
 
+The dashboard's **Pipelines** page lists every pipeline with how far it got and what it used; a
+pipeline's own page shows each stage's state and reason. A manifest can also be pasted there: it
+is checked first, with the plan and every problem under the line it is about, then applied.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../images/screens/pipeline-dark.webp">
+  <img alt="A pipeline: each stage with its state, and what it cost" src="../images/screens/pipeline-light.webp">
+</picture>
+
 ## Run it again, change it, stop it
 
 - A finished pipeline can be applied again as it is: new jobs, same name. The pipeline is then

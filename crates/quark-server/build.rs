@@ -1,4 +1,5 @@
-//! Embeds the built dashboard (`web/dist`) into the binary.
+//! Embeds the built dashboard (`web/dist`, the documentation site in `web/dist/docs` with it)
+//! into the binary.
 //!
 //! The build must work when the dashboard has not been built, so this writes a list of
 //! `include_bytes!` entries for whatever is in `web/dist` (possibly nothing) instead of using a

@@ -7,7 +7,7 @@
 </p>
 
 <p align="center">
-  <a href="docs/guide/README.md">User guide</a> ·
+  <a href="docs/README.md">Documentation</a> ·
   <a href="examples/README.md">Examples</a> ·
   <a href="docs/deploy.md">Deploy</a> ·
   <a href="docs/api.md">API</a> ·
@@ -43,8 +43,8 @@ quark service create --name demo --image ada/demo:1 --port 8080 --cpu 1 --memory
 
 ## Get started
 
-**Run work on Quark.** Install the command, sign in and run a first job with
-[Getting started](docs/guide/getting-started.md):
+**Run work on Quark.** Install the command, sign in and run a first job with the
+[Quickstart](docs/guide/getting-started.md):
 
 ```sh
 quark auth login --server https://quark.example.com
@@ -67,13 +67,15 @@ every setting.
 
 | Document | For |
 |---|---|
-| [User guide](docs/guide/README.md) | People who run work on Quark: [getting started](docs/guide/getting-started.md), [jobs and the queue](docs/guide/jobs.md), [compute units](docs/guide/compute-units.md), [pipelines](docs/guide/pipelines.md), [services](docs/guide/services.md), [metrics](docs/guide/metrics.md), [images](docs/guide/images.md) and [administration](docs/guide/administration.md). |
+| [Documentation](docs/README.md) | Everything below, as a site: every Quark server serves it at `/docs`, built from these files by [`web/docs-site`](web/docs-site/README.md). |
+| [User guide](docs/guide/README.md) | People who run work on Quark: [quickstart](docs/guide/getting-started.md), [jobs](docs/guide/jobs.md), [the queue](docs/guide/queue.md), [compute units](docs/guide/compute-units.md), [pipelines](docs/guide/pipelines.md), [services](docs/guide/services.md), [metrics](docs/guide/metrics.md), [images](docs/guide/images.md) and [administration](docs/guide/administration.md). |
 | [Examples](examples/README.md) | Working pipelines, services and sweeps to copy. |
 | [Agent skills](skills/README.md) | What the skills shipped with the command teach coding agents. |
 | [Deploy](docs/deploy.md) | Installing, upgrading and backing up a server. |
 | [Configuration](docs/configuration.md) | The server's settings. |
 | [Architecture](docs/architecture.md) | How the pieces fit: the one server, its crates, the decisions behind them, and its controllers. |
 | [API](docs/api.md) | Every route and the types it takes and returns. |
+| [CLI reference](docs/cli.md) | Every command and flag of `quark`, from its own help. |
 | [Dashboard](web/README.md) | Developing the web dashboard. |
 | [Brand](brand/README.md) | The mark, the lockup, their colours, and the renders. |
 | [AGENTS.md](AGENTS.md) | The map of the repository and the working agreements. |

@@ -195,6 +195,33 @@ async fn the_dashboard_falls_back_to_the_app() {
 }
 
 #[tokio::test]
+async fn the_docs_are_never_the_app() {
+    let s = Server::start().await;
+    let r = s.get("/docs").send().await;
+    assert_eq!(r.status, 200);
+    assert!(r.header("content-type").unwrap().starts_with("text/html"));
+    assert_eq!(r.header("x-content-type-options"), Some("nosniff"));
+    assert!(
+        r.header("content-security-policy")
+            .unwrap()
+            .contains("script-src 'self'")
+    );
+    let dashboard = s.get("/").send().await.text();
+    let r = s.get("/docs/no-such-page").send().await;
+    assert_eq!(r.status, 404);
+    assert_ne!(r.text(), dashboard, "an unknown docs page is not the app");
+    let r = s.post("/docs").send().await;
+    assert_eq!(r.status, 405);
+    if quark_server::web::docs_built() {
+        let r = s.get("/docs/?a=1").send().await;
+        assert_eq!(r.status, 308);
+        assert_eq!(r.header("location"), Some("/docs?a=1"));
+    } else {
+        assert!(s.get("/docs").send().await.text().contains("not built"));
+    }
+}
+
+#[tokio::test]
 async fn probes() {
     let s = Server::start().await;
     assert_eq!(s.get("/healthz").send().await.text(), "ok");

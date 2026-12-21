@@ -1,0 +1,145 @@
+/* The search dialog: the dashboard's palette, solid so long snippets never sit over page text,
+   with the chosen row in the selection blue. */
+
+.search-layer {
+  position: fixed;
+  z-index: var(--z-modal);
+  inset: 0;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: max(64px, 12vh) 12px 12px;
+  background: var(--overlay);
+  animation: fade var(--dur-overlay) ease both;
+}
+.search-panel {
+  display: flex;
+  flex-direction: column;
+  width: 620px;
+  max-width: 100%;
+  max-height: min(560px, calc(100dvh - 24px));
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--raised-solid);
+  box-shadow:
+    0 0 0 0.5px rgba(0, 0, 0, 0.15),
+    0 24px 60px -16px rgba(0, 0, 0, 0.35);
+}
+.search-field {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 50px;
+  padding: 0 12px 0 16px;
+  color: var(--ink-soft);
+}
+.search-field .icon {
+  width: 16px;
+  height: 16px;
+}
+.search-field input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.search-field input::placeholder {
+  color: var(--ink-soft);
+}
+.search-field input::-webkit-search-cancel-button,
+.search-field input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+.search-results {
+  margin: 0;
+  padding: 0 6px 6px;
+  overflow-y: auto;
+  list-style: none;
+}
+.search-results:not(:empty) {
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.search-hit {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.search-hit > .icon {
+  margin-top: 2px;
+  color: var(--ink-soft);
+}
+.search-hit-text {
+  display: grid;
+  min-width: 0;
+}
+.search-hit-title {
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 19px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.search-hit-context {
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  line-height: 17px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.search-hit-snippet {
+  display: -webkit-box;
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  line-height: 18px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.search-hit mark {
+  background: none;
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--link-line);
+  text-underline-offset: 2px;
+}
+.search-hit[aria-selected="true"] {
+  background: var(--select);
+  color: var(--select-ink);
+}
+.search-hit[aria-selected="true"] :is(.icon, .search-hit-context, .search-hit-snippet) {
+  color: color-mix(in srgb, var(--select-ink) 78%, transparent);
+}
+.search-hit[aria-selected="true"] mark {
+  color: var(--select-ink);
+  text-decoration-color: color-mix(in srgb, var(--select-ink) 60%, transparent);
+}
+.search-empty {
+  padding: 22px 12px 18px;
+  color: var(--ink-soft);
+  font-size: 13.5px;
+  text-align: center;
+}
+
+@media (max-width: 860px) {
+  .search-layer {
+    padding-top: 10px;
+  }
+  .search-esc {
+    display: none;
+  }
+}

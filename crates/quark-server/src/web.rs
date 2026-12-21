@@ -1,16 +1,17 @@
-//! The dashboard: the built single-page app, embedded in the binary.
+//! The dashboard: the built single-page app, embedded in the binary, and the documentation
+//! site built beside it.
 //!
 //! Hashed assets (`assets/...`, which Vite names after their content) are cached for a year;
 //! `index.html` is never cached, so a new build is picked up on the next load. Any other GET that
 //! is not a file falls back to `index.html`, so client-side routes load the app, except under the
-//! prefixes that belong to the server, which answer in the API's error envelope.
+//! prefixes that belong to the server, which answer in the API's error envelope, and under
+//! `/docs`, which is the documentation site's own (see [`docs`]): its pages, files and 404.
 
-use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use axum::body::Body;
 use axum::extract::State;
-use axum::http::{HeaderValue, Method, StatusCode, Uri, header};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use quark_model::ApiError;
 
@@ -21,11 +22,12 @@ mod dashboard {
     include!(concat!(env!("OUT_DIR"), "/dashboard.rs"));
 }
 
+pub mod docs;
+
 /// Paths that belong to the server, never to the app.
 const RESERVED: &[&str] = &["/api", "/v2", "/grafana", "/internal", "/metrics"];
 
-static FILES: LazyLock<HashMap<&'static str, &'static [u8]>> =
-    LazyLock::new(|| dashboard::FILES.iter().copied().collect());
+static FILES: LazyLock<docs::Files> = LazyLock::new(|| dashboard::FILES.iter().copied().collect());
 
 const NOT_BUILT: &str = "<!doctype html><meta charset=utf-8><title>Quark</title>\
 <p>The dashboard was not built into this server. Run <code>npm run build</code> in <code>web/</code> and build the server again.</p>\n";
@@ -41,6 +43,11 @@ const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self'; st
 /// Whether the dashboard was built into this binary.
 pub fn built() -> bool {
     dashboard::BUILT
+}
+
+/// Whether the documentation site was built into this binary with the dashboard.
+pub fn docs_built() -> bool {
+    docs::built(&FILES)
 }
 
 fn reserved(path: &str) -> bool {
@@ -66,6 +73,7 @@ fn content_type(path: &str) -> &'static str {
         "woff2" => "font/woff2",
         "ttf" => "font/ttf",
         "txt" => "text/plain; charset=utf-8",
+        "md" => "text/markdown; charset=utf-8",
         "webmanifest" => "application/manifest+json",
         "wasm" => "application/wasm",
         _ => "application/octet-stream",
@@ -117,7 +125,12 @@ fn index(head: bool) -> Response {
 }
 
 /// The router's fallback: the app, or the error envelope under the server's own prefixes.
-pub async fn fallback(State(state): State<AppState>, method: Method, uri: Uri) -> Response {
+pub async fn fallback(
+    State(state): State<AppState>,
+    method: Method,
+    uri: Uri,
+    headers: HeaderMap,
+) -> Response {
     let path = uri.path();
     if reserved(path) {
         return crate::middleware::nothing_serves(&state, &method, path).into_response();
@@ -127,6 +140,10 @@ pub async fn fallback(State(state): State<AppState>, method: Method, uri: Uri) -
         return AppError::from(ApiError::invalid(format!("{path} does not take {method}.")))
             .with_status(StatusCode::METHOD_NOT_ALLOWED)
             .into_response();
+    }
+    if docs::handles(path) {
+        let accept = headers.get(header::ACCEPT).and_then(|v| v.to_str().ok());
+        return docs::serve(&FILES, path, uri.query(), accept, head);
     }
     let rel = path.trim_start_matches('/');
     if rel.is_empty() || rel == "index.html" {

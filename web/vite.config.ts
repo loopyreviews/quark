@@ -76,7 +76,7 @@ export default defineConfig(({ command }) => ({
   },
   test: {
     environment: "jsdom",
-    include: ["src/**/*.test.{ts,tsx}"],
+    include: ["src/**/*.test.{ts,tsx}", "docs-site/**/*.test.ts"],
     restoreMocks: true,
   },
 }));

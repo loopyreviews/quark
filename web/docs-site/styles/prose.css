@@ -1,0 +1,358 @@
+/* A page: its title, the Copy page pill, and the Markdown. Rex's type at reading size: one
+   weight, the title tight like its display line, sections in the statement size, ink for the
+   text and the 58% ink for what is secondary. */
+
+.doc {
+  max-width: var(--doc-w);
+  margin: 0 auto;
+}
+
+.doc-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+.doc h1 {
+  font-size: 34px;
+  line-height: 38px;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
+}
+
+.copy-page {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  height: var(--control-h);
+  margin-top: 4px;
+  padding: 0 12px 0 10px;
+  border-radius: 999px;
+  background: var(--tint);
+  color: color-mix(in srgb, var(--ink) 82%, transparent);
+  font-size: 13px;
+  white-space: nowrap;
+  transition:
+    background-color var(--dur-hover) ease,
+    color var(--dur-hover) ease;
+}
+.copy-page:hover {
+  background: var(--tint-hover);
+  color: var(--ink);
+}
+.copy-page .i-done,
+[data-copied] .i-copy {
+  display: none;
+}
+[data-copied] .i-done {
+  display: block;
+  color: var(--ok);
+}
+
+.prose {
+  margin-top: 20px;
+  font-size: 15px;
+  line-height: 25px;
+  letter-spacing: -0.006em;
+  overflow-wrap: break-word;
+}
+.prose > :first-child {
+  margin-top: 0;
+}
+
+.prose p,
+.prose ul,
+.prose ol,
+.prose blockquote {
+  margin: 14px 0;
+}
+.prose .lede {
+  margin: 0 0 24px;
+  color: var(--ink-soft);
+  font-size: 17.4px;
+  line-height: 26px;
+  letter-spacing: -0.01em;
+  text-wrap: pretty;
+}
+
+.prose h2 {
+  margin: 52px 0 12px;
+  font-size: 23px;
+  line-height: 29px;
+  letter-spacing: -0.02em;
+}
+.prose h3 {
+  margin: 34px 0 8px;
+  font-size: 18px;
+  line-height: 25px;
+  letter-spacing: -0.012em;
+}
+.prose h4 {
+  margin: 26px 0 6px;
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 500;
+}
+.prose :is(h2, h3, h4) + p {
+  margin-top: 0;
+}
+.prose .anchor {
+  color: inherit;
+}
+.prose .anchor:hover::after {
+  content: "#";
+  margin-left: 8px;
+  color: var(--ink-faint);
+}
+.prose :is(h2, h3, h4) code {
+  font-size: 0.86em;
+}
+
+.prose a:not(.anchor, .card) {
+  text-decoration: underline;
+  text-decoration-color: var(--link-line);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  transition: text-decoration-color var(--dur-hover) ease;
+}
+.prose a:not(.anchor, .card):hover {
+  text-decoration-color: currentColor;
+}
+
+/* Bold names what to press or type; it is a touch heavier, never the bold of a heading. */
+.prose strong {
+  font-weight: 500;
+}
+
+.prose ul,
+.prose ol {
+  padding-left: 1.3em;
+}
+.prose ul {
+  list-style: disc;
+}
+.prose ol {
+  list-style: decimal;
+}
+.prose li {
+  padding-left: 3px;
+}
+.prose li + li {
+  margin-top: 6px;
+}
+.prose li::marker {
+  color: var(--ink-faint);
+}
+.prose li > p {
+  margin: 6px 0;
+}
+.prose li > :is(ul, ol) {
+  margin: 6px 0;
+}
+
+.prose :not(pre) > code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--tint);
+  font-size: 0.84em;
+  overflow-wrap: anywhere;
+}
+
+.prose blockquote {
+  padding-left: 14px;
+  border-left: 2px solid var(--line-strong);
+  color: var(--ink-soft);
+}
+
+.prose hr {
+  margin: 40px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+/* Tables: hairlines only, the header in the second ink. */
+.table-wrap {
+  margin: 20px 0;
+  overflow-x: auto;
+}
+.table-wrap:focus-visible {
+  outline-offset: 4px;
+}
+.prose table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+  line-height: 20px;
+}
+.prose th,
+.prose td {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.prose th:first-child,
+.prose td:first-child {
+  padding-left: 0;
+}
+.prose th:last-child,
+.prose td:last-child {
+  padding-right: 0;
+}
+.prose th {
+  color: var(--ink-soft);
+  font-weight: 400;
+  white-space: nowrap;
+  border-bottom-color: var(--line-strong);
+}
+.prose td code {
+  white-space: nowrap;
+}
+.prose th:empty {
+  padding: 0;
+}
+.prose th[align="center"],
+.prose td[align="center"] {
+  text-align: center;
+}
+.prose th[align="right"],
+.prose td[align="right"] {
+  text-align: right;
+}
+
+/* ------------------------------------------------------------------ Pager */
+
+.pager {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gap);
+  margin-top: 64px;
+}
+.pager-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 12px 16px;
+  border-radius: var(--radius);
+  background: var(--pane);
+  font-size: 14px;
+  line-height: 20px;
+  transition: background-color var(--dur-hover) ease;
+}
+.pager-link:hover {
+  background: color-mix(in srgb, var(--pane) 100%, var(--ink) 4%);
+}
+.pager-link .icon {
+  color: var(--ink-soft);
+}
+.pager-next {
+  grid-column: 2;
+  justify-content: flex-end;
+  text-align: right;
+}
+
+/* ------------------------------------------------------------------ Home */
+
+.doc-home {
+  max-width: 920px;
+}
+.home-hero {
+  position: relative;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--pane);
+}
+.home-hero .pic {
+  margin: 0;
+}
+.home-hero img {
+  width: 100%;
+}
+/* The render leaves its lower left clear for the headline. */
+.home-hero h1 {
+  position: absolute;
+  left: 40px;
+  bottom: 34px;
+  font-size: 42px;
+  line-height: 44px;
+  letter-spacing: -0.035em;
+}
+.doc-home .prose {
+  margin-top: 28px;
+}
+.doc-home .prose > h2:first-child {
+  margin-top: 0;
+}
+
+/* ------------------------------------------------------------------ 404 */
+
+.missing {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  max-width: 420px;
+  margin: 12vh auto 0;
+  text-align: center;
+}
+.missing-mark {
+  height: 56px;
+  margin-bottom: 14px;
+  color: var(--ink-faint);
+}
+.missing h1 {
+  font-size: 34px;
+  line-height: 38px;
+  letter-spacing: -0.035em;
+}
+.missing p {
+  margin-bottom: 14px;
+  color: var(--ink-soft);
+  font-size: 15px;
+  line-height: 22px;
+}
+
+@media (max-width: 860px) {
+  .home-hero {
+    overflow: visible;
+    background: none;
+  }
+  .home-hero h1 {
+    position: static;
+    margin-top: 20px;
+    font-size: 31px;
+    line-height: 35px;
+  }
+}
+
+@media (max-width: 640px) {
+  .doc h1 {
+    font-size: 29px;
+    line-height: 33px;
+  }
+  .copy-page {
+    width: var(--control-h);
+    padding: 0;
+    justify-content: center;
+    margin-top: 2px;
+  }
+  .copy-page span {
+    display: none;
+  }
+  .prose .lede {
+    font-size: 16px;
+    line-height: 24px;
+  }
+  .prose h2 {
+    margin-top: 42px;
+    font-size: 21px;
+    line-height: 27px;
+  }
+  .pager {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .pager-next {
+    grid-column: 1;
+  }
+}

@@ -10,6 +10,8 @@
 !web/**
 !brand/
 !brand/**
+!docs/
+!docs/**
 **/target
 **/node_modules
 **/.git
