@@ -23,9 +23,9 @@ services with a URL, and metrics dashboards for all of it. It ships as one serve
 and a `quark` command built to be driven by coding agents as well as people.
 
 ```sh
-quark job submit --image ada/train:3 --cpu 4 --memory 8Gi --max-runtime 6h --priority high
+quark job submit --name train --image ada/train:3 --cpu 4 --memory 8Gi --max-runtime 6h --priority high
 quark queue
-quark service create --image ada/demo:1 --port 8080 --ttl 1h --public
+quark service create --name demo --image ada/demo:1 --port 8080 --cpu 1 --memory 1Gi --ttl 1h --public
 ```
 
 ## What it does
