@@ -596,10 +596,11 @@ body.has-modal {
 /* A menu pads its rows 7px on the left and the command palette 6px, so each one's scrollbar is a
    lane that wide on the right that is always there, thumb or no thumb: the rows keep the same room
    on both sides whether or not the list scrolls. The thumb is 4px in that lane, and stops short of
-   the panel's rounded corners. */
+   the panel's rounded corners. Where the bar is drawn over the rows and takes no room, as on a
+   phone, the padding stays (`data-scroll-lane`, lib/scrollbars.ts). */
 @supports selector(::-webkit-scrollbar) {
-  .menu,
-  .palette-list {
+  [data-scroll-lane] .menu,
+  [data-scroll-lane] .palette-list {
     overflow-y: scroll;
     padding-right: 0;
   }

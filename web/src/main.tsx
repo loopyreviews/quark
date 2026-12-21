@@ -10,11 +10,13 @@ import "./ui/page.css";
 import "./ui/data.css";
 import "./shell/shell.css";
 import { App } from "./app.tsx";
+import { markScrollLane } from "./lib/scrollbars.ts";
 import { applyStoredTheme } from "./lib/theme.ts";
 import { SessionProvider } from "./session.tsx";
 import { ToastProvider } from "./ui/overlay.tsx";
 
 applyStoredTheme();
+markScrollLane();
 
 const root = document.getElementById("root");
 if (!root) {
