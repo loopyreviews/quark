@@ -151,7 +151,8 @@ pub enum Command {
 // Shared pieces
 // ---------------------------------------------------------------------------------------------
 
-/// Paging of list commands.
+// Paging of list commands. (A plain comment: a doc comment here would become the summary of
+// every command that takes only these arguments.)
 #[derive(Args, Debug, Clone, Default)]
 pub struct ListArgs {
     /// Return at most this many items. 0 means all.
@@ -178,7 +179,7 @@ pub struct WriteArgs {
     pub idempotency_key: Option<String>,
 }
 
-/// Confirmation of a destructive command.
+// Confirmation of a destructive command. (A plain comment, for the same reason as ListArgs.)
 #[derive(Args, Debug, Clone, Default)]
 pub struct YesArgs {
     /// Do it without asking. Required when no one is at a terminal to answer.
@@ -325,14 +326,19 @@ pub struct AuthTokenArgs {}
     after_help = "Examples:\n  printf '%s' \"$ADMIN_PASSWORD\" | quark auth setup --server http://localhost:8080 \\\n      --username ada --setup-token-file ./setup-token --password-stdin"
 )]
 pub struct SetupArgs {
+    /// The new server's address.
     #[arg(long, value_name = "URL")]
     pub server: Option<String>,
+    /// Save under this context name. Default: "default".
     #[arg(long = "name", value_name = "CONTEXT")]
     pub context_name: Option<String>,
+    /// The admin's username.
     #[arg(long)]
     pub username: String,
+    /// The admin's email address.
     #[arg(long)]
     pub email: Option<String>,
+    /// The admin's name as people see it.
     #[arg(long)]
     pub display_name: Option<String>,
     /// A file holding the setup token.
@@ -382,6 +388,7 @@ pub enum TokenSub {
 
 #[derive(Args, Debug)]
 pub struct TokenCreateArgs {
+    /// What to call the token, shown in lists and the audit log.
     #[arg(long)]
     pub name: String,
     /// read, write, admin or registry. Repeat for several. Default: read and write.
@@ -438,6 +445,7 @@ pub struct ContextNameArg {
 #[derive(Args, Debug)]
 pub struct ContextAddArgs {
     pub name: String,
+    /// The server's address, like https://quark.example.com.
     #[arg(long, value_name = "URL")]
     pub server: String,
     /// Read an API token for this context from stdin.
@@ -621,8 +629,10 @@ pub struct JobListArgs {
     /// queued, starting, running, succeeded, failed, cancelled, timed_out, or active / finished. Repeat for several.
     #[arg(long, value_name = "STATE")]
     pub state: Vec<String>,
+    /// Only jobs with this name.
     #[arg(long)]
     pub name: Option<String>,
+    /// Only jobs of this pipeline.
     #[arg(long)]
     pub pipeline: Option<String>,
     /// Another user's jobs (admins).
@@ -702,6 +712,7 @@ pub struct JobRetryArgs {
     /// Wait for the new job to finish; exit 1 if it fails.
     #[arg(long)]
     pub wait: bool,
+    /// With --wait: give up after this long (exit 9).
     #[arg(long, value_name = "DURATION")]
     pub timeout: Option<DurationSecs>,
     #[command(flatten)]
@@ -851,6 +862,7 @@ pub struct ServiceSpecArgs {
     /// Unique among your services; part of its hostname, <name>-<you>.
     #[arg(long)]
     pub name: Option<String>,
+    /// The image: ada/demo:1 is in Quark's registry; ghcr.io/org/app:1 is pulled from there.
     #[arg(long)]
     pub image: Option<String>,
     /// The port the container serves HTTP on.
@@ -892,28 +904,40 @@ pub struct ServiceSpecArgs {
     /// A path that answers 2xx when a replica is ready, like /healthz.
     #[arg(long, value_name = "PATH")]
     pub health_path: Option<String>,
+    /// An environment variable, KEY=VALUE. Repeat for several. Not for secrets: use --secret.
     #[arg(long = "env", value_name = "KEY=VALUE")]
     pub env: Vec<String>,
+    /// Read KEY=VALUE lines from a file (# comments allowed).
     #[arg(long = "env-file", value_name = "PATH")]
     pub env_file: Vec<PathBuf>,
+    /// One of your secrets as an environment variable: NAME, or NAME:ENV_VAR.
     #[arg(long = "secret", value_name = "NAME[:ENV]")]
     pub secrets: Vec<String>,
+    /// Mount a volume: NAME:/path, with :SIZE to create it at that size and :ro for read-only.
     #[arg(long = "volume", value_name = "NAME:PATH[:SIZE][:ro]")]
     pub volumes: Vec<String>,
+    /// A label, KEY=VALUE. Repeat for several.
     #[arg(long = "label", value_name = "KEY=VALUE")]
     pub labels: Vec<String>,
+    /// Quark scrapes Prometheus metrics from this port.
     #[arg(long, value_name = "PORT")]
     pub metrics_port: Option<u16>,
+    /// The metrics path. Default /metrics.
     #[arg(long, value_name = "PATH", requires = "metrics_port")]
     pub metrics_path: Option<String>,
+    /// Time between scrapes. Default 15s.
     #[arg(long, value_name = "DURATION", requires = "metrics_port")]
     pub metrics_interval: Option<DurationSecs>,
+    /// Run only on this node.
     #[arg(long)]
     pub node: Option<String>,
+    /// Run only on nodes of this pool.
     #[arg(long)]
     pub pool: Option<String>,
+    /// Group it under this pipeline name.
     #[arg(long)]
     pub pipeline: Option<String>,
+    /// An argument for the image's entrypoint (replaces its default arguments). Repeat for several.
     #[arg(long = "arg", value_name = "ARG", allow_hyphen_values = true)]
     pub args: Vec<String>,
     /// The command to run, after `--`. Replaces the image's entrypoint.
@@ -932,11 +956,13 @@ pub struct ServiceSpecArgs {
 pub struct ServiceCreateArgs {
     #[command(flatten)]
     pub spec: ServiceSpecArgs,
+    /// Validate and estimate only; create nothing.
     #[arg(long)]
     pub dry_run: bool,
     /// Wait until it is running.
     #[arg(long)]
     pub wait: bool,
+    /// With --wait: give up after this long (exit 9).
     #[arg(long, value_name = "DURATION")]
     pub timeout: Option<DurationSecs>,
     #[command(flatten)]
@@ -952,10 +978,13 @@ pub struct ServiceListArgs {
     /// deploying, running, degraded, stopped, suspended, expired or failed.
     #[arg(long, value_name = "STATE")]
     pub state: Vec<String>,
+    /// Only services of this pipeline.
     #[arg(long)]
     pub pipeline: Option<String>,
+    /// Another user's services (admins).
     #[arg(long)]
     pub user: Option<String>,
+    /// Everyone's services.
     #[arg(long)]
     pub all: bool,
     #[command(flatten)]
@@ -975,15 +1004,19 @@ pub struct ServiceRefArg {
 )]
 pub struct ServiceLogsArgs {
     pub service: String,
+    /// Keep streaming until interrupted.
     #[arg(short = 'f', long)]
     pub follow: bool,
+    /// Only the last N lines.
     #[arg(long, value_name = "N")]
     pub tail: Option<u64>,
+    /// Only lines from this long ago, like 15m.
     #[arg(long, value_name = "DURATION")]
     pub since: Option<DurationSecs>,
     /// Only this replica (0, 1, ...).
     #[arg(long, value_name = "N")]
     pub replica: Option<u32>,
+    /// Prefix each line with its time.
     #[arg(long)]
     pub timestamps: bool,
 }
@@ -998,18 +1031,25 @@ pub struct ServiceLogsArgs {
 )]
 pub struct ServiceUpdateArgs {
     pub service: String,
+    /// A new image; rolls the replicas.
     #[arg(long)]
     pub image: Option<String>,
+    /// Replicas.
     #[arg(long, value_name = "N")]
     pub replicas: Option<u32>,
+    /// CPU per replica.
     #[arg(long, value_name = "CPU")]
     pub cpu: Option<Cpu>,
+    /// Memory per replica.
     #[arg(long, value_name = "SIZE")]
     pub memory: Option<Memory>,
+    /// GPUs per replica.
     #[arg(long, value_name = "N")]
     pub gpu: Option<u32>,
+    /// Add or change an environment variable, KEY=VALUE. Repeat for several.
     #[arg(long = "env", value_name = "KEY=VALUE")]
     pub env: Vec<String>,
+    /// Remove an environment variable. Repeat for several.
     #[arg(long = "unset-env", value_name = "KEY")]
     pub unset_env: Vec<String>,
     /// Push the expiry this far from now.
@@ -1021,6 +1061,7 @@ pub struct ServiceUpdateArgs {
     /// Make it temporary again.
     #[arg(long)]
     pub temporary: bool,
+    /// Show the change and its estimate without making it.
     #[arg(long)]
     pub dry_run: bool,
 }
@@ -1062,17 +1103,22 @@ pub struct ServiceExposeArgs {
     /// Take it off its public hostname; it stays on the private gateway.
     #[arg(long)]
     pub private: bool,
+    /// The public hostname to use instead of <name>-<you>.<domain>.
     #[arg(long, conflicts_with = "private")]
     pub hostname: Option<String>,
+    /// Who may open it: quark, password or open.
     #[arg(long, value_enum)]
     pub access: Option<AccessArg>,
+    /// With --access quark: another user who may open it. Repeat for several.
     #[arg(long = "allow-user", value_name = "USERNAME")]
     pub allow_users: Vec<String>,
+    /// With --access password: the secret that holds the password.
     #[arg(long, value_name = "SECRET")]
     pub password_secret: Option<String>,
     /// Read the password from stdin and store it in a secret.
     #[arg(long)]
     pub password_stdin: bool,
+    /// Show the change without making it.
     #[arg(long)]
     pub dry_run: bool,
 }
@@ -1129,12 +1175,16 @@ pub struct ApplyArgs {
     /// The manifest, YAML or JSON; `-` reads stdin.
     #[arg(short = 'f', long = "file", value_name = "FILE")]
     pub file: String,
+    /// Validate and print the plan; create nothing.
     #[arg(long)]
     pub dry_run: bool,
+    /// First cancel and remove what an earlier apply of this pipeline left unfinished.
     #[arg(long)]
     pub replace: bool,
+    /// Wait for the pipeline to finish; exit 1 if it fails.
     #[arg(long)]
     pub wait: bool,
+    /// With --wait: give up after this long (exit 9).
     #[arg(long, value_name = "DURATION")]
     pub timeout: Option<DurationSecs>,
     #[command(flatten)]
@@ -1297,12 +1347,16 @@ pub struct ImageDeleteArgs {
 )]
 pub struct ImageRetentionArgs {
     pub repository: String,
+    /// Keep the N most recently pushed tags.
     #[arg(long, value_name = "N")]
     pub keep_last: Option<u32>,
+    /// Keep tags pushed or pulled within this long, like 14d.
     #[arg(long, value_name = "DURATION")]
     pub keep_within: Option<DurationSecs>,
+    /// Always keep tags matching this pattern (`*` matches anything). Repeat for several.
     #[arg(long = "keep-tag", value_name = "PATTERN")]
     pub keep_tags: Vec<String>,
+    /// Remove images no tag points to after this long. Default 24h.
     #[arg(long, value_name = "DURATION")]
     pub untagged_after: Option<DurationSecs>,
     /// Remove the repository's own rule; the platform default applies.
@@ -1451,8 +1505,10 @@ pub struct DashboardCreateArgs {
     /// A DashboardSpec in YAML or JSON; `-` reads stdin.
     #[arg(short = 'f', long = "file", value_name = "FILE")]
     pub file: Option<String>,
+    /// Unique among your dashboards.
     #[arg(long)]
     pub name: Option<String>,
+    /// The heading people see. Default: the name.
     #[arg(long)]
     pub title: Option<String>,
     /// The job its $job stands for, by id or name.
@@ -1480,6 +1536,7 @@ pub struct DashboardRefArg {
 #[derive(Args, Debug)]
 pub struct DashboardUpdateArgs {
     pub dashboard: String,
+    /// The whole DashboardSpec in YAML or JSON; `-` reads stdin. It replaces the current one.
     #[arg(short = 'f', long = "file", value_name = "FILE")]
     pub file: String,
 }
@@ -1577,8 +1634,10 @@ pub struct ControlCreateArgs {
     /// A ControlSpec in YAML or JSON; `-` reads stdin.
     #[arg(short = 'f', long = "file", value_name = "FILE")]
     pub file: Option<String>,
+    /// Unique among your control pages.
     #[arg(long)]
     pub name: Option<String>,
+    /// The heading people see. Default: the name.
     #[arg(long)]
     pub title: Option<String>,
     /// A job it acts on, by id or name. Repeat for several.
@@ -1593,12 +1652,16 @@ pub struct ControlCreateArgs {
     /// quark (default) or password.
     #[arg(long, value_enum)]
     pub access: Option<ControlAccessArg>,
+    /// With --access quark: another user who may use it. Repeat for several.
     #[arg(long = "allow-user", value_name = "USERNAME")]
     pub allow_users: Vec<String>,
+    /// With --access password: the secret that holds the password.
     #[arg(long, value_name = "SECRET")]
     pub password_secret: Option<String>,
+    /// Also publish it on a public hostname through a Cloudflare integration.
     #[arg(long)]
     pub public: bool,
+    /// The public hostname to use instead of the default.
     #[arg(long, requires = "public")]
     pub hostname: Option<String>,
     /// Remove the page after this long.
@@ -1681,10 +1744,13 @@ pub enum CloudflareSub {
     after_help = "Examples:\n  quark integration cloudflare add --name main --account-id 0123abcd --zone example.com --token-file cf.token\n  printf '%s' \"$CF_TOKEN\" | quark integration cloudflare add --name main --account-id 0123abcd --zone example.com --domain apps.example.com --platform"
 )]
 pub struct CloudflareAddArgs {
+    /// What to call the integration.
     #[arg(long)]
     pub name: String,
+    /// The Cloudflare account id (on the account's overview page).
     #[arg(long)]
     pub account_id: String,
+    /// The zone (domain) its DNS records go in, like example.com.
     #[arg(long)]
     pub zone: String,
     /// Publish under this domain (the zone or a subdomain). Default: the zone.
@@ -1693,8 +1759,10 @@ pub struct CloudflareAddArgs {
     /// For every user (admins). Default: your own.
     #[arg(long)]
     pub platform: bool,
+    /// A file holding the API token. Without it or --token-env the token is read from stdin.
     #[arg(long, value_name = "PATH", conflicts_with = "token_env")]
     pub token_file: Option<PathBuf>,
+    /// An environment variable holding the API token.
     #[arg(long, value_name = "VAR")]
     pub token_env: Option<String>,
     #[command(flatten)]
@@ -1728,6 +1796,7 @@ pub struct NodeRefArg {
 #[derive(Args, Debug)]
 pub struct NodeSetArgs {
     pub name: String,
+    /// Put it in this pool. Policies can limit who uses a pool.
     #[arg(long)]
     pub pool: Option<String>,
     /// false drains it: running work stays, new work goes elsewhere.
@@ -1736,8 +1805,10 @@ pub struct NodeSetArgs {
     /// CPU held back from Quark on this node.
     #[arg(long, value_name = "CPU")]
     pub reserve_cpu: Option<Cpu>,
+    /// Memory held back from Quark on this node.
     #[arg(long, value_name = "SIZE")]
     pub reserve_memory: Option<Memory>,
+    /// GPUs held back from Quark on this node.
     #[arg(long, value_name = "N")]
     pub reserve_gpu: Option<u32>,
 }
@@ -1826,8 +1897,10 @@ pub enum UserSub {
 #[derive(Args, Debug)]
 pub struct UserCreateArgs {
     pub username: String,
+    /// Their email address.
     #[arg(long)]
     pub email: Option<String>,
+    /// Their name as people see it.
     #[arg(long)]
     pub display_name: Option<String>,
     /// admin, member (default) or viewer.
@@ -1855,10 +1928,13 @@ pub struct UserYesArgs {
 #[derive(Args, Debug)]
 pub struct UserUpdateArgs {
     pub username: String,
+    /// A new email address.
     #[arg(long)]
     pub email: Option<String>,
+    /// A new display name.
     #[arg(long)]
     pub display_name: Option<String>,
+    /// admin, member or viewer.
     #[arg(long, value_name = "ROLE")]
     pub role: Option<Role>,
 }
@@ -1905,26 +1981,37 @@ pub struct PolicySetArgs {
     /// Take a permission away. Same names as --allow.
     #[arg(long = "deny", value_name = "PERMISSION")]
     pub deny: Vec<String>,
+    /// The highest priority they may use: low, normal, high or urgent.
     #[arg(long, value_name = "PRIORITY")]
     pub max_priority: Option<Priority>,
+    /// CPU per worker or replica.
     #[arg(long, value_name = "CPU")]
     pub max_cpu: Option<Cpu>,
+    /// Memory per worker or replica.
     #[arg(long, value_name = "SIZE")]
     pub max_memory: Option<Memory>,
+    /// GPUs per worker or replica.
     #[arg(long, value_name = "N")]
     pub max_gpu: Option<u32>,
+    /// Workers per job.
     #[arg(long, value_name = "N")]
     pub max_workers: Option<u32>,
+    /// Replicas per service.
     #[arg(long, value_name = "N")]
     pub max_replicas: Option<u32>,
+    /// A job's longest max_runtime.
     #[arg(long, value_name = "DURATION")]
     pub max_runtime: Option<DurationSecs>,
+    /// A temporary service's longest ttl.
     #[arg(long, value_name = "DURATION")]
     pub max_temporary_ttl: Option<DurationSecs>,
+    /// Jobs running at once.
     #[arg(long, value_name = "N")]
     pub max_running_jobs: Option<u32>,
+    /// Jobs waiting in the queue at once.
     #[arg(long, value_name = "N")]
     pub max_queued_jobs: Option<u32>,
+    /// Services at once.
     #[arg(long, value_name = "N")]
     pub max_services: Option<u32>,
     /// Node pools their work may use, comma-separated.
@@ -1988,6 +2075,7 @@ pub struct SettingsSetArgs {
         conflicts_with = "pairs"
     )]
     pub file: Option<String>,
+    /// Show the result without saving it.
     #[arg(long)]
     pub dry_run: bool,
 }
@@ -2004,14 +2092,19 @@ pub struct SettingsEditArgs {}
     after_help = "Examples:\n  quark audit --limit 20\n  quark audit --actor grace --action job.submit --since 2026-01-01T00:00:00Z"
 )]
 pub struct AuditArgs {
+    /// Only what this user did (`system` for the platform itself).
     #[arg(long)]
     pub actor: Option<String>,
+    /// Only this action, like job.submit or user.policy.
     #[arg(long)]
     pub action: Option<String>,
+    /// Only what was done to this, like j-4kz7n2qf8m or a username.
     #[arg(long)]
     pub target: Option<String>,
+    /// From this time, RFC 3339 like 2026-01-01T00:00:00Z.
     #[arg(long, value_name = "TIME")]
     pub since: Option<chrono::DateTime<chrono::Utc>>,
+    /// Up to this time, RFC 3339.
     #[arg(long, value_name = "TIME")]
     pub until: Option<chrono::DateTime<chrono::Utc>>,
     #[command(flatten)]

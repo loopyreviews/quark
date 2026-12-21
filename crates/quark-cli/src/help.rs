@@ -304,7 +304,7 @@ const HELP: &[Entry] = &[
         "dashboard create",
         "",
         "From a file (-f) or flags. Targets (--job, --service, --pipeline) scope the dashboard's queries; each --chart is title=...;query=...;kind;unit;legend;width (see quark explain dashboards). Without charts, the default charts for the targets are used.",
-        "quark dashboard create --name train --job train\n  quark dashboard create --name loss --job train --chart 'title=Loss;query=loss;kind=line'\n  quark dashboard create -f dashboard.yaml",
+        "quark dashboard create --name train --job train\n  quark dashboard create --name loss --job train --chart 'title=Loss;query=train_loss{quark_id=\"$job\"}'\n  quark dashboard create -f dashboard.yaml",
     ),
     (
         "dashboard update",
@@ -320,7 +320,7 @@ const HELP: &[Entry] = &[
     ),
     (
         "dashboard delete",
-        "",
+        "Delete a dashboard.",
         "Removes the dashboard. The metrics it charted are kept.",
         "quark dashboard delete train --yes",
     ),
@@ -328,7 +328,7 @@ const HELP: &[Entry] = &[
         "metrics query",
         "",
         "Runs a PromQL query over the metrics you may see: your workloads' own metrics and the platform's figures about them. --since (default 1h) or --start/--end set the range; --step defaults to about a hundredth of it.",
-        "quark metrics query 'rate(steps_total[5m])' --since 2h\n  quark metrics query 'quark_job_cpu_cores{job=\"train\"}' --start 2026-01-05T09:00:00Z --end 2026-01-05T12:00:00Z --json",
+        "quark metrics query 'rate(steps_total[5m])' --since 2h\n  quark metrics query 'pod_memory_working_set_bytes{quark_name=\"train\"}' --start 2026-01-05T09:00:00Z --end 2026-01-05T12:00:00Z --json",
     ),
     (
         "control list",
@@ -356,7 +356,7 @@ const HELP: &[Entry] = &[
     ),
     (
         "control delete",
-        "",
+        "Delete a control page.",
         "Removes the page. The jobs and services it controlled are not touched.",
         "quark control delete demo --yes",
     ),
