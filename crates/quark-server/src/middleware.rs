@@ -1,15 +1,20 @@
 //! What wraps every request: its id, its access log line, cookies set on the side, the body limit,
-//! panics turned into `internal` errors, and the answers for routes and methods that do not exist.
+//! an early answer that still reaches a client in the middle of sending, panics turned into
+//! `internal` errors, and the answers for routes and methods that do not exist.
 
 use std::any::Any;
 use std::net::SocketAddr;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::task::{Context, Poll, ready};
+use std::time::{Duration, Instant};
 
+use axum::body::{Body, Bytes};
 use axum::extract::{ConnectInfo, OriginalUri, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use http_body::{Body as _, Frame, SizeHint};
 use quark_model::ApiError;
 
 use crate::error::{AppError, REQUEST_ID};
@@ -17,6 +22,11 @@ use crate::state::AppState;
 
 /// The largest request body the API reads, unless a route says otherwise.
 pub const BODY_LIMIT: usize = 1024 * 1024;
+
+/// How much of a refused request's body is read and thrown away so that its sender hears the
+/// answer, and for how long. Past either, the connection closes as it would have.
+const SPARE_BYTES: usize = 8 * 1024 * 1024;
+const SPARE_TIME: Duration = Duration::from_secs(2);
 
 /// The header carrying the request id, both ways.
 pub const REQUEST_ID_HEADER: &str = "x-request-id";
@@ -95,6 +105,89 @@ pub async fn request_context(mut req: Request, next: Next) -> Response {
         actor = %actor,
         ip = ctx.ip.as_deref().unwrap_or("-"),
     );
+    resp
+}
+
+/// A request body and whether it has been read to its end.
+struct Reading {
+    body: Body,
+    over: bool,
+}
+
+impl Reading {
+    fn poll(&mut self, cx: &mut Context<'_>) -> Poll<Option<Result<Frame<Bytes>, axum::Error>>> {
+        if self.over {
+            return Poll::Ready(None);
+        }
+        let frame = ready!(Pin::new(&mut self.body).poll_frame(cx));
+        self.over = !matches!(frame, Some(Ok(_)));
+        Poll::Ready(frame)
+    }
+}
+
+/// The body a handler is given: the request's own, which the middleware keeps hold of too.
+struct Held(Arc<Mutex<Reading>>);
+
+impl http_body::Body for Held {
+    type Data = Bytes;
+    type Error = axum::Error;
+
+    fn poll_frame(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, axum::Error>>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).poll(cx)
+    }
+
+    fn is_end_stream(&self) -> bool {
+        let reading = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        reading.over || reading.body.is_end_stream()
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        let reading = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if reading.over {
+            SizeHint::with_exact(0)
+        } else {
+            reading.body.size_hint()
+        }
+    }
+}
+
+/// Lets a client that is still sending hear a "no".
+///
+/// A request refused before its body was read (too large, not signed in, no such route) is
+/// answered while its sender may still be writing. Closing the connection on unread bytes resets
+/// it, and the sender then reports a broken pipe in place of the answer: always on some systems,
+/// now and then on others. So what is left of the body is read and thrown away first, up to a
+/// bound of size and of time; past either the connection closes as it would have.
+pub async fn hear_the_body_out(req: Request, next: Next) -> Response {
+    // A client that asked first (Expect: 100-continue) is waiting for the answer, not sending,
+    // and reading its body would tell it to go ahead.
+    let asked_first = req.headers().contains_key(header::EXPECT);
+    let (parts, body) = req.into_parts();
+    let reading = Arc::new(Mutex::new(Reading { body, over: false }));
+    let req = Request::from_parts(parts, Body::new(Held(reading.clone())));
+    let resp = next.run(req).await;
+    if !asked_first && (resp.status().is_client_error() || resp.status().is_server_error()) {
+        let rest = async {
+            let mut spare = SPARE_BYTES;
+            while spare > 0 {
+                let frame = std::future::poll_fn(|cx| {
+                    reading.lock().unwrap_or_else(|e| e.into_inner()).poll(cx)
+                })
+                .await;
+                match frame {
+                    Some(Ok(frame)) => {
+                        spare = spare.saturating_sub(frame.data_ref().map_or(0, Bytes::len))
+                    }
+                    // The end of the body, or a sender that went away.
+                    _ => break,
+                }
+            }
+        };
+        let _ = tokio::time::timeout(SPARE_TIME, rest).await;
+    }
     resp
 }
 

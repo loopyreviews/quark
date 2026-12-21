@@ -64,14 +64,30 @@ async fn malformed_requests() {
         r.message()
     );
 
+    // A body past the limit is refused while it is still being sent, and so is a request from
+    // nobody. The sender hears the answer either way, not a broken pipe, every time.
     let big = vec![b' '; 2 * 1024 * 1024];
-    let r = s
-        .post("/api/v1/auth/login")
-        .raw(&big, "application/json")
-        .send()
-        .await;
-    assert_eq!(r.status, 413);
-    assert_eq!(r.code(), "invalid_request");
+    for _ in 0..8 {
+        let r = s
+            .post("/api/v1/auth/login")
+            .raw(&big, "application/json")
+            .send()
+            .await;
+        assert_eq!(r.status, 413);
+        assert_eq!(r.code(), "invalid_request");
+        let r = s
+            .post("/api/v1/jobs")
+            .raw(&big, "application/json")
+            .send()
+            .await;
+        assert_eq!(r.status, 401);
+        let r = s
+            .post("/api/v1/nowhere")
+            .raw(&big, "application/json")
+            .send()
+            .await;
+        assert_eq!(r.status, 404);
+    }
 
     let r = s
         .get("/api/v1/audit?limit=0")

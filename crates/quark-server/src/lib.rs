@@ -74,6 +74,7 @@ pub fn app(state: AppState) -> Router {
         .fallback(web::fallback)
         .method_not_allowed_fallback(middleware::wrong_method)
         .layer(DefaultBodyLimit::max(middleware::BODY_LIMIT))
+        .layer(axum::middleware::from_fn(middleware::hear_the_body_out))
         .layer(CompressionLayer::new())
         // OCI uploads stream without a JSON cap. Preserve byte ranges on downloads.
         .merge(distribution)
