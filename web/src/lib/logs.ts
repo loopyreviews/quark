@@ -7,6 +7,12 @@ import { jobLogsRequest } from "../api/endpoints.ts";
 
 export const MAX_LINES = 50_000;
 const TRIM_TO = 40_000;
+/**
+ * How long a followed log may say nothing before it is taken as open and quiet. Its answer's
+ * headers can't tell: a proxy may hold them back until the first bytes (a Cloudflare tunnel does),
+ * so work that has written nothing yet would read as still loading for as long as it stays quiet.
+ */
+export const QUIET_AFTER_MS = 2500;
 
 export type LogStatus = "loading" | "streaming" | "ended" | "error";
 
@@ -70,6 +76,7 @@ export function useTextStream(request: { path: string; query: RequestOptions["qu
     setError(null);
     buffer.current = [];
     const { path, query } = JSON.parse(key) as { path: string; query: RequestOptions["query"] };
+    const quiet = query?.follow ? window.setTimeout(() => setStatus((s) => (s === "loading" ? "streaming" : s)), QUIET_AFTER_MS) : undefined;
     streamLines(path, {
       query,
       signal: ctl.signal,
@@ -99,6 +106,7 @@ export function useTextStream(request: { path: string; query: RequestOptions["qu
     );
     return () => {
       ctl.abort();
+      window.clearTimeout(quiet);
       if (frame.current !== null) {
         cancelAnimationFrame(frame.current);
         frame.current = null;
