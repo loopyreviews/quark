@@ -1,0 +1,42 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Quark social card</title>
+<!--
+  The social card: the tile render from Blender, full bleed, with the white lockup over it. The
+  browser draws the lockup so it stays vector-sharp. Query string: img (the render, a file URL),
+  w, h (CSS px).
+-->
+<style>
+  html, body { margin: 0; overflow: hidden; background: #10120f; }
+  .card { position: absolute; inset: 0; background-size: cover; background-position: center; }
+  .scrim { position: absolute; inset: 0;
+    background: radial-gradient(46% 42% at 50% 50%, rgba(16,18,15,0.82), rgba(16,18,15,0.55) 55%, rgba(16,18,15,0) 100%); }
+  .lockup { position: absolute; inset: 0; display: grid; place-items: center; }
+  .lockup svg { color: #fff; filter: drop-shadow(0 2px 18px rgba(0,0,0,0.55)); }
+</style>
+<script>window.__render = { done: false };</script>
+</head>
+<body>
+<div class="card"></div>
+<div class="scrim"></div>
+<div class="lockup"></div>
+<script>
+(async () => {
+  const q = new URLSearchParams(location.search);
+  const H = Number(q.get("h") ?? 630);
+  const img = new Image();
+  img.src = q.get("img");
+  await img.decode();
+  document.querySelector(".card").style.backgroundImage = `url("${img.src}")`;
+  const svg = await (await fetch("../../quark-lockup.svg")).text();
+  const box = document.querySelector(".lockup");
+  box.innerHTML = svg;
+  box.querySelector("svg").style.height = `${Math.round(H * 0.25)}px`;
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  window.__render = { done: true };
+})().catch((err) => { window.__render = { error: String(err?.message || err) }; });
+</script>
+</body>
+</html>
