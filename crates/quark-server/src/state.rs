@@ -15,8 +15,11 @@ use crate::auth::password::Passwords;
 use crate::clock::Clock;
 use crate::cluster::ClusterHandle;
 use crate::config::Config;
+use crate::control::{Live, Wake};
+use crate::ext::{Extensions, Module};
 use crate::hub::Hub;
 use crate::keys::Keys;
+use crate::seams::Seams;
 
 /// The `kv` key holding the master key's fingerprint.
 const KEY_FINGERPRINT: &str = "master_key_fingerprint";
@@ -35,6 +38,20 @@ pub struct Inner {
     pub passwords: Passwords,
     pub limiter: Limiter,
     pub token_use: TokenUse,
+    /// Nudges for the controllers: a handler that changes work wakes the controller that acts on
+    /// it instead of waiting for its timer.
+    pub wake: Wake,
+    /// Held while a snapshot is taken and admissions are written, so the scheduler and the
+    /// services controller never both place work against the same free room.
+    pub admission: tokio::sync::Mutex<()>,
+    /// What the nodes controller last read from the metrics API. A cache; never stored.
+    pub live: Live,
+    /// The places later modules attach to. See [`crate::seams`].
+    pub seams: Seams,
+    /// The optional modules, in the order [`crate::ext::all`] lists them.
+    pub modules: Vec<Arc<dyn Module>>,
+    /// State the modules keep for themselves, by type.
+    pub extensions: Extensions,
     settings: RwLock<Arc<Settings>>,
     shutdown: watch::Sender<bool>,
 }
@@ -91,6 +108,12 @@ impl AppState {
             .await
             .context("cannot read the platform settings")?;
         let (shutdown, _) = watch::channel(false);
+        let seams = Seams::default();
+        let extensions = Extensions::default();
+        let modules = crate::ext::all(&parts.config);
+        for m in &modules {
+            m.register(&seams, &extensions);
+        }
         let state = AppState(Arc::new(Inner {
             store: parts.store,
             config: parts.config,
@@ -101,6 +124,12 @@ impl AppState {
             passwords: Passwords::default(),
             limiter: Limiter::default(),
             token_use: TokenUse::default(),
+            wake: Wake::default(),
+            admission: tokio::sync::Mutex::new(()),
+            live: Live::default(),
+            seams,
+            modules,
+            extensions,
             settings: RwLock::new(Arc::new(settings)),
             shutdown,
         }));
@@ -132,6 +161,11 @@ impl AppState {
 
     pub fn role_policy(&self, role: Role) -> Policy {
         self.settings().roles.for_role(role).clone()
+    }
+
+    /// A user's effective policy: their role's, with their overrides.
+    pub fn policy_of(&self, row: &UserRow) -> Policy {
+        self.role_policy(row.role).with(&row.overrides)
     }
 
     /// A user as the API shows them, with their effective policy.

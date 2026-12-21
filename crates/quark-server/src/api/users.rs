@@ -504,24 +504,29 @@ async fn remove(
             work.services,
             if work.services == 1 { "" } else { "s" },
         );
-        let hint = if q.force {
-            // Stopping work needs the job and service controllers, which this build does not
-            // run yet; deleting the rows would leave their pods running unaccounted.
-            "This build cannot stop a user's work yet. Cancel their jobs and delete their services first."
-        } else {
-            "Cancel their jobs and delete their services first, or delete with ?force=true to stop them."
-        };
         drop(tx);
-        state
-            .audit(
-                &actor,
-                "user.delete",
-                Some(&target.username),
-                AuditOutcome::Denied,
-                message.clone(),
-            )
-            .await;
-        return Err(ApiError::conflict(message).hint(hint).into());
+        if !q.force {
+            state
+                .audit(
+                    &actor,
+                    "user.delete",
+                    Some(&target.username),
+                    AuditOutcome::Denied,
+                    message.clone(),
+                )
+                .await;
+            return Err(ApiError::conflict(message)
+                .hint("Cancel their jobs and delete their services first, or delete with ?force=true to stop them.")
+                .into());
+        }
+        // Stop everything first: the controllers stop the pods of ended rows, and the ledger
+        // keeps nothing of a removed user.
+        crate::work::ops::remove_user_work(&state, &actor, &target).await?;
+        for job in state.store.unfinished_jobs_of(&target.id).await? {
+            state.store.end_workload_pods(&job.id, state.now()).await?;
+        }
+        let again = state.store.begin().await?;
+        tx = keep_an_admin(&state, again, &target, &actor, "user.delete", "delete").await?;
     }
     tx.delete_user(&target.id).await?;
     tx.commit().await?;
@@ -537,6 +542,19 @@ async fn remove(
     state
         .hub
         .changed("user", Some(&target.id), Some(&target.username));
+    // Whatever is left in their namespace goes with it.
+    let (cluster, ns) = (
+        state.cluster.clone(),
+        quark_model::ids::user_namespace(&target.username),
+    );
+    tokio::spawn(async move {
+        if let Err(e) = cluster.delete_namespace(&ns).await
+            && !matches!(e, quark_kube::ClusterError::NotFound(_))
+        {
+            tracing::warn!(namespace = %ns, error = %e, "cannot delete a removed user's namespace");
+        }
+    });
+    state.wake.all();
     Ok(StatusCode::NO_CONTENT)
 }
 

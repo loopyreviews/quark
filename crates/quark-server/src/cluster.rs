@@ -1,77 +1,54 @@
-//! The seam between the server and Kubernetes.
+//! The cluster: the `quark-kube` adapter the configuration names, behind one handle.
 //!
-//! The `quark-kube` crate (its `Cluster` trait, the real adapter and the fake) is written apart
-//! from this one. Until it is wired in, the server depends only on [`ClusterLink`], the little it
-//! needs in stage 1: whether the cluster answers, for `/readyz`. Stage 2 replaces
-//! [`ClusterHandle`] and [`connect`] here, and nothing else in the server changes.
+//! Everything the server asks of Kubernetes goes through [`ClusterHandle`], the `Cluster` trait of
+//! `quark-kube`. `QUARK_CLUSTER=fake` gives the fake in its simulated mode, whose pods start, log
+//! and finish by themselves, so the dashboard, the CLI and end-to-end tests run without a cluster.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 
-use crate::config::ClusterMode;
+pub use quark_kube::{
+    Cluster, ClusterConfig, ClusterError, ClusterEvent, ContainerState, FakeCluster, KubeCluster,
+    LogOptions, NodeObservation, PodObservation, PodPlan, RestartPolicy,
+};
 
-/// Why the cluster could not be used.
-#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("{0}")]
-pub struct ClusterError(pub String);
-
-/// What the server asks of the cluster.
-#[async_trait::async_trait]
-pub trait ClusterLink: Send + Sync + 'static {
-    /// Answers when the cluster's API answers.
-    async fn check(&self) -> Result<(), ClusterError>;
-    /// A short description for logs, like `fake` or `in-cluster`.
-    fn describe(&self) -> String;
-}
+use crate::config::{ClusterMode, Config};
 
 /// The cluster as the application state holds it.
-pub type ClusterHandle = Arc<dyn ClusterLink>;
+pub type ClusterHandle = Arc<dyn Cluster>;
+
+/// The adapter settings that come from the server's configuration.
+pub fn cluster_config(config: &Config) -> ClusterConfig {
+    ClusterConfig {
+        gpu_resource: config.gpu_resource.clone(),
+        native_runtime_class: config.native_runtime_class.clone(),
+        ..ClusterConfig::default()
+    }
+}
 
 /// Connects to the cluster the configuration names.
-pub async fn connect(mode: &ClusterMode) -> Result<ClusterHandle, ClusterError> {
-    match mode {
-        ClusterMode::Fake => Ok(Arc::new(FakeCluster::default())),
-        ClusterMode::InCluster | ClusterMode::Kubeconfig { .. } => Err(ClusterError(
-            "This build of quark-server does not include the Kubernetes adapter yet, so it can \
-             only run with QUARK_CLUSTER=fake."
-                .into(),
-        )),
-    }
-}
-
-/// An in-memory cluster. Tests can make it stop answering.
-#[derive(Debug)]
-pub struct FakeCluster {
-    up: AtomicBool,
-}
-
-impl Default for FakeCluster {
-    fn default() -> Self {
-        FakeCluster {
-            up: AtomicBool::new(true),
+pub async fn connect(config: &Config) -> Result<ClusterHandle, ClusterError> {
+    let settings = cluster_config(config);
+    Ok(match &config.cluster {
+        ClusterMode::Fake => Arc::new(FakeCluster::simulated().with_config(settings)),
+        ClusterMode::InCluster => Arc::new(KubeCluster::in_cluster(settings)?),
+        ClusterMode::Kubeconfig { path, context } => {
+            Arc::new(KubeCluster::from_kubeconfig(path, context, settings).await?)
         }
-    }
+    })
 }
 
-impl FakeCluster {
-    pub fn set_up(&self, up: bool) {
-        self.up.store(up, Ordering::SeqCst);
-    }
+/// Whether a cluster error is worth retrying later rather than a verdict on the request.
+pub fn is_transient(e: &ClusterError) -> bool {
+    matches!(e, ClusterError::Unavailable(_) | ClusterError::Conflict(_))
 }
 
-#[async_trait::async_trait]
-impl ClusterLink for FakeCluster {
-    async fn check(&self) -> Result<(), ClusterError> {
-        if self.up.load(Ordering::SeqCst) {
-            Ok(())
-        } else {
-            Err(ClusterError(
-                "The fake cluster was told to stop answering.".into(),
-            ))
+/// A short description of the cluster the configuration names, for the startup log.
+pub fn describe(config: &Config) -> String {
+    match &config.cluster {
+        ClusterMode::Fake => "fake (simulated)".into(),
+        ClusterMode::InCluster => "in-cluster".into(),
+        ClusterMode::Kubeconfig { path, context } => {
+            format!("kubeconfig {} (context {context})", path.display())
         }
-    }
-
-    fn describe(&self) -> String {
-        "fake".into()
     }
 }

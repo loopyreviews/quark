@@ -1,0 +1,196 @@
+//! The hostnames services answer on. Quark owns the `routes` table; the gateway reads it through
+//! [`crate::seams::routes`].
+//!
+//! Every service gets a private hostname on the gateway when `QUARK_GATEWAY_PRIVATE_URL` is set:
+//! the pattern with `{label}` replaced by `<service>-<owner>`. With `expose.public`, it also gets a
+//! public hostname, `<label>.<domain>` or `expose.hostname`, under a domain of a ready integration
+//! the owner may use. Hostnames are unique across the platform.
+
+use quark_model::{ApiError, ServiceSpec, ServiceUrl, Violation, ids};
+use quark_store::{RouteRow, StoreError, Tx, UserRow};
+
+use crate::error::AppError;
+use crate::seams::{self, Route};
+use crate::state::AppState;
+
+/// The route kind of a service.
+pub const SERVICE: &str = "service";
+
+/// The private URL of `label`, if the platform has a private gateway address.
+pub fn private_url(state: &AppState, label: &str) -> Option<String> {
+    let pattern = state.config.gateway.private_url.as_deref()?;
+    pattern
+        .contains("{label}")
+        .then(|| pattern.replace("{label}", label))
+}
+
+fn host_of(url: &str) -> Option<String> {
+    url::Url::parse(url).ok()?.host_str().map(str::to_string)
+}
+
+/// The address people open for a route.
+pub fn url_of(state: &AppState, route: &RouteRow) -> String {
+    if route.public {
+        return format!("https://{}", route.hostname);
+    }
+    // The private pattern decides the scheme and port; the hostname is the route's.
+    if let Some(pattern) = state.config.gateway.private_url.as_deref()
+        && let Ok(mut u) = url::Url::parse(&pattern.replace("{label}", "x"))
+        && u.set_host(Some(&route.hostname)).is_ok()
+    {
+        return u.as_str().trim_end_matches('/').to_string();
+    }
+    format!("http://{}", route.hostname)
+}
+
+/// The routes a service with `spec` owned by `owner` should have. Refuses a public service when
+/// no integration is ready, a hostname under a domain the owner cannot use, and a hostname that
+/// is taken by something else.
+pub async fn plan_routes(
+    state: &AppState,
+    owner: &UserRow,
+    spec: &ServiceSpec,
+    service_id: &str,
+) -> Result<Vec<RouteRow>, AppError> {
+    let now = state.now();
+    let label = ids::service_host_label(&spec.name, &owner.username);
+    let mut routes = Vec::new();
+    if let Some(url) = private_url(state, &label)
+        && let Some(hostname) = host_of(&url)
+    {
+        routes.push(RouteRow {
+            hostname,
+            kind: SERVICE.into(),
+            target_id: service_id.into(),
+            user_id: owner.id.clone(),
+            public: false,
+            integration_id: None,
+            dns_record_id: None,
+            created_at: now,
+        });
+    }
+    if spec.expose.public {
+        let domains = state
+            .seams
+            .integrations()
+            .domains_for(state, owner)
+            .await
+            .map_err(AppError::internal)?;
+        if domains.is_empty() {
+            return Err(ApiError::not_configured(
+                "A public service needs a ready Cloudflare integration, and there is none this account can use.",
+            )
+            .hint("Connect Cloudflare under integrations, or ask an admin to connect one for the platform. Without expose.public the service still gets its private address.")
+            .into());
+        }
+        let (hostname, integration) = match &spec.expose.hostname {
+            Some(h) => {
+                let h = h.to_ascii_lowercase();
+                let Some(d) = domains
+                    .iter()
+                    .find(|d| h == d.domain || h.ends_with(&format!(".{}", d.domain)))
+                else {
+                    let list = domains
+                        .iter()
+                        .map(|d| d.domain.as_str())
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    return Err(ApiError::validation(vec![Violation::new(
+                        "expose.hostname",
+                        "domain_not_available",
+                        format!("The hostname {h} is not under a domain this account can publish on: {list}."),
+                    )])
+                    .into());
+                };
+                (h, d.integration_id.clone())
+            }
+            None => {
+                let d = &domains[0];
+                (format!("{label}.{}", d.domain), d.integration_id.clone())
+            }
+        };
+        routes.push(RouteRow {
+            hostname,
+            kind: SERVICE.into(),
+            target_id: service_id.into(),
+            user_id: owner.id.clone(),
+            public: true,
+            integration_id: Some(integration),
+            dns_record_id: None,
+            created_at: now,
+        });
+    }
+    for r in &routes {
+        if let Some(existing) = state.store.route(&r.hostname).await?
+            && existing.target_id != service_id
+        {
+            return Err(taken(&r.hostname));
+        }
+    }
+    Ok(routes)
+}
+
+fn taken(hostname: &str) -> AppError {
+    ApiError::conflict(format!("The hostname {hostname} is already in use."))
+        .hint("Choose another service name or expose.hostname.")
+        .into()
+}
+
+/// Writes routes in a transaction. A hostname taken in the meantime is a conflict naming it.
+pub async fn insert_routes(tx: &mut Tx, routes: &[RouteRow]) -> Result<(), AppError> {
+    for r in routes {
+        match tx.insert_route(r).await {
+            Ok(()) => {}
+            Err(StoreError::Conflict { .. }) => return Err(taken(&r.hostname)),
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(())
+}
+
+/// The URLs of a service, private first.
+pub async fn urls_of(state: &AppState, service_id: &str) -> anyhow::Result<Vec<ServiceUrl>> {
+    let mut routes = state.store.routes_of(service_id).await?;
+    routes.sort_by_key(|r| (r.public, r.hostname.clone()));
+    Ok(routes
+        .iter()
+        .map(|r| ServiceUrl {
+            url: url_of(state, r),
+            public: r.public,
+        })
+        .collect())
+}
+
+/// Every route with its owner's username, for seam (f).
+pub async fn all_routes(state: &AppState) -> anyhow::Result<Vec<Route>> {
+    let rows = state.store.routes().await?;
+    let mut owners = std::collections::HashMap::new();
+    let mut out = Vec::with_capacity(rows.len());
+    for r in rows {
+        if !owners.contains_key(&r.user_id) {
+            let name = state
+                .store
+                .user_by_id(&r.user_id)
+                .await?
+                .map(|u| u.username)
+                .unwrap_or_default();
+            owners.insert(r.user_id.clone(), name);
+        }
+        out.push(Route {
+            url: url_of(state, &r),
+            owner: owners.get(&r.user_id).cloned().unwrap_or_default(),
+            hostname: r.hostname,
+            kind: r.kind,
+            target_id: r.target_id,
+            public: r.public,
+            integration_id: r.integration_id,
+            dns_record_id: r.dns_record_id,
+        });
+    }
+    Ok(out)
+}
+
+/// Announces that routes changed.
+pub fn changed(state: &AppState) {
+    state.hub.changed(seams::ROUTES_TOPIC, None, None);
+}

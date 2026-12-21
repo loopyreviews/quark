@@ -1,5 +1,6 @@
 //! `quark-server`: reads the configuration and runs the control plane.
 
+use std::io::IsTerminal as _;
 use std::process::ExitCode;
 
 use quark_server::Config;
@@ -16,7 +17,11 @@ fn main() -> ExitCode {
     };
     let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
     match config.log_format {
-        LogFormat::Text => tracing_subscriber::fmt().with_env_filter(filter).init(),
+        // Colour only for a person at a terminal; logs collected from a pipe stay plain text.
+        LogFormat::Text => tracing_subscriber::fmt()
+            .with_ansi(std::io::stdout().is_terminal())
+            .with_env_filter(filter)
+            .init(),
         LogFormat::Json => tracing_subscriber::fmt()
             .json()
             .with_env_filter(filter)

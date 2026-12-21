@@ -1,23 +1,26 @@
-//! A user's compute-unit usage against their limits.
-//!
-//! Usage comes from the ledger of pod runs, which the stage-2 controllers keep. Until they run,
-//! nothing has been admitted, so every window has used and reserved nothing and this is exact:
-//! the windows, the limits from the effective policy and zero against them. Stage 2 replaces the
-//! body of [`summary`] with the ledger sums; its callers do not change.
+//! A user's compute-unit usage against their limits, from the ledger of pod runs through
+//! `quark-sched`: what ran in each window, what running work still reserves, and the limits of
+//! their effective policy.
 
 use quark_model::cu::{Window, WindowKind};
 use quark_model::{Cu, Policy, UsageSummary, WindowUsage};
 use quark_store::UserRow;
 
 use crate::state::AppState;
+use crate::work::snapshot;
 
 /// The usage of `user`, whose effective policy is `policy`, now.
 pub async fn summary(
     state: &AppState,
-    _user: &UserRow,
+    user: &UserRow,
     policy: &Policy,
 ) -> anyhow::Result<UsageSummary> {
-    let now = state.now();
+    let world = snapshot::world(state).await?;
+    if let Some(s) = quark_sched::usage_summary(&user.username, &world.snap) {
+        return Ok(s);
+    }
+    // Not in the snapshot (not active): nothing of theirs can run, so nothing is reserved.
+    let now = world.snap.now;
     let window = |kind| {
         WindowUsage::new(
             kind,

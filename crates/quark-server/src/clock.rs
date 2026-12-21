@@ -48,6 +48,31 @@ impl Clock for ManualClock {
     }
 }
 
+/// Time as the Tokio runtime keeps it, anchored to a wall-clock instant. Under a paused test
+/// runtime it moves only with `tokio::time::advance`, in step with the fake cluster, whose pod
+/// timestamps follow the same clock.
+#[derive(Debug)]
+pub struct TokioClock {
+    anchor: DateTime<Utc>,
+    epoch: tokio::time::Instant,
+}
+
+impl TokioClock {
+    pub fn new(anchor: DateTime<Utc>) -> TokioClock {
+        TokioClock {
+            anchor,
+            epoch: tokio::time::Instant::now(),
+        }
+    }
+}
+
+impl Clock for TokioClock {
+    fn now(&self) -> DateTime<Utc> {
+        let elapsed = tokio::time::Instant::now() - self.epoch;
+        self.anchor + chrono::Duration::from_std(elapsed).unwrap_or(chrono::Duration::MAX)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

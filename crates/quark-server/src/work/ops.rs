@@ -1,0 +1,362 @@
+//! Actions on jobs and services, shared by the API and seam (d): one code path whoever asks.
+
+use chrono::{DateTime, Utc};
+use quark_model::{ApiError, AuditOutcome, Job, JobState, Service, job::reason};
+use quark_store::{Cancel, Desired, JobRow, PodKind, ServiceRow, Tx, UserRow};
+
+use crate::audit::Actor;
+use crate::error::AppError;
+use crate::seams::{Acted, Action, Target, WorkloadEnded};
+use crate::state::AppState;
+use crate::work::submit::{self, Outcome, Submitter};
+use crate::work::{logs, views};
+
+/// Cancels a job: a queued one at once, a started one once the jobs controller has stopped its
+/// pods. Cancelling a finished job changes nothing.
+pub async fn cancel_job(state: &AppState, actor: &Actor, job: &JobRow) -> Result<JobRow, AppError> {
+    let now = state.now();
+    let message = format!("Cancelled by {}.", actor.name);
+    match state.store.cancel_job(&job.id, &message, now).await? {
+        Cancel::Cancelled => {
+            state
+                .store
+                .add_event(&job.id, now, "cancelled", &message)
+                .await?;
+            state.seams.workload_ended(
+                state,
+                &WorkloadEnded {
+                    id: job.id.clone(),
+                    kind: PodKind::Job,
+                    owner: job.owner.clone(),
+                    name: job.spec.name.clone(),
+                    pipeline: job.spec.pipeline.clone(),
+                    state: JobState::Cancelled.as_str().into(),
+                    reason: Some(reason::CANCELLED.into()),
+                },
+            );
+        }
+        Cancel::Requested => {
+            state
+                .store
+                .add_event(
+                    &job.id,
+                    now,
+                    "cancelling",
+                    &format!("{message} Its pods are stopping."),
+                )
+                .await?;
+        }
+        Cancel::Finished => return Ok(job.clone()),
+        Cancel::NotFound => return Err(ApiError::not_found("job").into()),
+    }
+    state
+        .audit(
+            actor,
+            "job.cancel",
+            Some(&job.id),
+            AuditOutcome::Ok,
+            format!("Cancelled job {} ({}).", job.spec.name, job.id),
+        )
+        .await;
+    state.hub.changed("jobs", Some(&job.id), Some(&job.owner));
+    state.hub.changed("queue", None, None);
+    state.wake.jobs();
+    state
+        .store
+        .job_by_id(&job.id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("job").into())
+}
+
+/// Submits a job again with the same spec, as a new job.
+pub async fn retry_job(
+    state: &AppState,
+    who: &Submitter<'_>,
+    job: &JobRow,
+) -> Result<Job, AppError> {
+    match submit::submit_job(state, who, job.spec.clone(), false).await? {
+        Outcome::Created(j) => Ok(j),
+        Outcome::DryRun(_) => Err(AppError::internal(anyhow::anyhow!(
+            "a retry answered like a dry run"
+        ))),
+    }
+}
+
+/// Deletes a finished job, its events and its archived logs. Its usage stays in the ledger.
+pub async fn delete_job(state: &AppState, actor: &Actor, job: &JobRow) -> Result<(), AppError> {
+    if !job.state.is_terminal() {
+        return Err(ApiError::conflict(format!(
+            "The job {} is {}; only finished jobs can be deleted.",
+            job.id,
+            job.state.as_str()
+        ))
+        .hint("Cancel it first, then delete it once it has stopped.")
+        .into());
+    }
+    let waiting = state.store.queued_dependents(&job.id).await?;
+    if !waiting.is_empty() {
+        return Err(ApiError::conflict(format!(
+            "Queued jobs wait for {}: {}.",
+            job.id,
+            waiting.join(", ")
+        ))
+        .hint("Cancel them or change their `after` first.")
+        .into());
+    }
+    if !state.store.delete_job(&job.id).await? {
+        return Err(ApiError::not_found("job").into());
+    }
+    logs::forget(state, &job.id).await;
+    state
+        .audit(
+            actor,
+            "job.delete",
+            Some(&job.id),
+            AuditOutcome::Ok,
+            format!("Deleted job {} ({}).", job.spec.name, job.id),
+        )
+        .await;
+    state.hub.changed("jobs", Some(&job.id), Some(&job.owner));
+    Ok(())
+}
+
+/// Inside a transaction: cancels a job and marks it to be deleted once it has stopped. A queued
+/// job goes at once.
+pub async fn remove_job_in(
+    tx: &mut Tx,
+    job: &JobRow,
+    message: &str,
+    now: DateTime<Utc>,
+) -> Result<(), AppError> {
+    match tx.cancel_job(&job.id, message, now).await? {
+        Cancel::Cancelled => {
+            tx.delete_job(&job.id).await?;
+        }
+        Cancel::Requested | Cancel::Finished => tx.discard_job_when_done(&job.id).await?,
+        Cancel::NotFound => {}
+    }
+    Ok(())
+}
+
+/// What to do to a service.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ServiceAction {
+    Start,
+    Stop,
+    Restart,
+}
+
+fn past(action: ServiceAction) -> &'static str {
+    match action {
+        ServiceAction::Start => "Started",
+        ServiceAction::Stop => "Stopped",
+        ServiceAction::Restart => "Restarted",
+    }
+}
+
+/// Starts, stops or restarts a service.
+pub async fn service_action(
+    state: &AppState,
+    actor: &Actor,
+    svc: &ServiceRow,
+    action: ServiceAction,
+) -> Result<ServiceRow, AppError> {
+    let now = state.now();
+    let (desired, restart, verb) = match action {
+        ServiceAction::Start => (Desired::Running, false, "start"),
+        ServiceAction::Stop => (Desired::Stopped, false, "stop"),
+        ServiceAction::Restart => (Desired::Running, true, "restart"),
+    };
+    if desired == Desired::Running
+        && !svc.spec.persistent
+        && svc.expires_at.is_some_and(|t| t <= now)
+    {
+        return Err(ApiError::conflict(format!(
+            "The service {} has expired, so it cannot {verb}.",
+            svc.spec.name
+        ))
+        .hint("Extend it first with PATCH and `extend`, then start it.")
+        .into());
+    }
+    if !state
+        .store
+        .set_service_desired(&svc.id, desired, restart, now)
+        .await?
+    {
+        return Err(ApiError::not_found("service").into());
+    }
+    let message = match action {
+        ServiceAction::Start => format!("Started by {}.", actor.name),
+        ServiceAction::Stop => format!("Stopped by {}.", actor.name),
+        ServiceAction::Restart => format!(
+            "Restarted by {}; its replicas are replaced one at a time.",
+            actor.name
+        ),
+    };
+    state.store.add_event(&svc.id, now, verb, &message).await?;
+    state
+        .audit(
+            actor,
+            &format!("service.{verb}"),
+            Some(&svc.id),
+            AuditOutcome::Ok,
+            format!("{} service {} ({}).", past(action), svc.spec.name, svc.id),
+        )
+        .await;
+    state
+        .hub
+        .changed("services", Some(&svc.id), Some(&svc.owner));
+    state.wake.services();
+    state
+        .store
+        .service_by_id(&svc.id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("service").into())
+}
+
+/// Deletes a service: its replicas stop, its hostnames go, the record is kept as deleted.
+pub async fn delete_service(
+    state: &AppState,
+    actor: &Actor,
+    svc: &ServiceRow,
+) -> Result<(), AppError> {
+    let now = state.now();
+    if !state.store.delete_service(&svc.id, now).await? {
+        return Err(ApiError::not_found("service").into());
+    }
+    state
+        .store
+        .add_event(
+            &svc.id,
+            now,
+            "deleted",
+            &format!("Deleted by {}.", actor.name),
+        )
+        .await?;
+    state
+        .audit(
+            actor,
+            "service.delete",
+            Some(&svc.id),
+            AuditOutcome::Ok,
+            format!("Deleted service {} ({}).", svc.spec.name, svc.id),
+        )
+        .await;
+    service_removed(state, svc);
+    Ok(())
+}
+
+/// Announces a removed service, and removes its cluster objects once its pods are stopping.
+pub fn service_removed(state: &AppState, svc: &ServiceRow) {
+    state
+        .hub
+        .changed("services", Some(&svc.id), Some(&svc.owner));
+    crate::work::exposure::changed(state);
+    state.seams.workload_ended(
+        state,
+        &WorkloadEnded {
+            id: svc.id.clone(),
+            kind: PodKind::Service,
+            owner: svc.owner.clone(),
+            name: svc.spec.name.clone(),
+            pipeline: svc.spec.pipeline.clone(),
+            state: "deleted".into(),
+            reason: None,
+        },
+    );
+    state.wake.services();
+    let (state, svc) = (state.clone(), svc.clone());
+    tokio::spawn(async move {
+        crate::control::services::remove_cluster_objects(&state, &svc).await;
+    });
+}
+
+/// Cancels and removes everything a user runs, for deleting the user.
+pub async fn remove_user_work(
+    state: &AppState,
+    actor: &Actor,
+    user: &UserRow,
+) -> Result<(), AppError> {
+    let now = state.now();
+    let jobs = state.store.unfinished_jobs_of(&user.id).await?;
+    let services = state.store.live_services_of(&user.id).await?;
+    let mut tx = state.store.begin().await?;
+    for j in &jobs {
+        remove_job_in(
+            &mut tx,
+            j,
+            &format!("Cancelled because {} removed the account.", actor.name),
+            now,
+        )
+        .await?;
+    }
+    for s in &services {
+        tx.delete_service(&s.id, now).await?;
+    }
+    tx.commit().await?;
+    for s in &services {
+        service_removed(state, s);
+    }
+    state.hub.changed("jobs", None, Some(&user.username));
+    state.hub.changed("queue", None, None);
+    state.wake.jobs();
+    Ok(())
+}
+
+/// Seam (d).
+pub async fn act(
+    state: &AppState,
+    actor: &Actor,
+    target: Target,
+    action: Action,
+) -> Result<Acted, AppError> {
+    match target {
+        Target::Job(id) => {
+            let job = state
+                .store
+                .job_by_id(&id)
+                .await?
+                .ok_or_else(|| AppError::from(ApiError::not_found("job")))?;
+            let owner = state
+                .store
+                .user_by_id(&job.user_id)
+                .await?
+                .ok_or_else(|| AppError::from(ApiError::not_found("job owner")))?;
+            let who = Submitter {
+                actor,
+                owner: &owner,
+                admin: false,
+            };
+            let job = match action {
+                Action::Stop | Action::Cancel => {
+                    views::job_view(state, &cancel_job(state, actor, &job).await?, true).await?
+                }
+                Action::Start if job.state.is_terminal() => retry_job(state, &who, &job).await?,
+                Action::Start => views::job_view(state, &job, true).await?,
+                Action::Restart => {
+                    if !job.state.is_terminal() {
+                        cancel_job(state, actor, &job).await?;
+                    }
+                    retry_job(state, &who, &job).await?
+                }
+            };
+            Ok(Acted::Job(Box::new(job)))
+        }
+        Target::Service(id) => {
+            let svc = state
+                .store
+                .service_by_id(&id)
+                .await?
+                .filter(|s| s.deleted_at.is_none())
+                .ok_or_else(|| AppError::from(ApiError::not_found("service")))?;
+            let a = match action {
+                Action::Start => ServiceAction::Start,
+                Action::Stop | Action::Cancel => ServiceAction::Stop,
+                Action::Restart => ServiceAction::Restart,
+            };
+            let row = service_action(state, actor, &svc, a).await?;
+            let s: Service = views::service_view(state, &row).await?;
+            Ok(Acted::Service(Box::new(s)))
+        }
+    }
+}
