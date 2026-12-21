@@ -27,7 +27,8 @@ pub mod registry;
 
 /// One optional part of the server.
 pub trait Module: Send + Sync {
-    /// A short name for logs, like `registry`.
+    /// The module's slot, also its name in logs: `registry`, `gateway`, `metrics`, `dashboards`, `controls` or
+    /// `integrations`. `/info` reports metrics and Grafana only while `metrics` is mounted.
     fn name(&self) -> &'static str;
 
     /// Registers on the seams and sets up the module's own state. Runs once, while the server's

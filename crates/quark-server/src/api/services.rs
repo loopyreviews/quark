@@ -46,14 +46,18 @@ pub fn routes(state: &AppState) -> Router<AppState> {
 
 /// The live service `id` if the caller may see it. Someone else's is `not_found`, as if it did
 /// not exist, so ids do not leak.
-pub async fn load(state: &AppState, auth: &Auth, id: &str) -> Result<ServiceRow, AppError> {
-    let row = state
-        .store
-        .service_by_id(id)
-        .await?
+/// The live service a path segment names: an id, or the caller's service of that name. Another
+/// member's service is not found, so its existence is not given away.
+pub async fn load(state: &AppState, auth: &Auth, segment: &str) -> Result<ServiceRow, AppError> {
+    let row = if quark_model::ids::is_id(quark_model::IdKind::Service, segment) {
+        state.store.service_by_id(segment).await?
+    } else {
+        state.store.service_by_name(&auth.user.id, segment).await?
+    };
+    let row = row
         .filter(|s| s.deleted_at.is_none())
         .filter(|s| auth.is_admin() || s.user_id == auth.user.id);
-    row.ok_or_else(|| ApiError::not_found(format!("service {id}")).into())
+    row.ok_or_else(|| ApiError::not_found(format!("service {segment}")).into())
 }
 
 async fn owner_of(state: &AppState, row: &ServiceRow) -> Result<quark_store::UserRow, AppError> {
@@ -207,8 +211,8 @@ async fn events(
     Reader(auth): Reader,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Vec<WorkloadEvent>>> {
-    load(&state, &auth, &id).await?;
-    Ok(Json(state.store.workload_events(&id).await?))
+    let row = load(&state, &auth, &id).await?;
+    Ok(Json(state.store.workload_events(&row.id).await?))
 }
 
 async fn service_logs(

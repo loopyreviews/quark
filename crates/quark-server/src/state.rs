@@ -163,6 +163,11 @@ impl AppState {
         self.settings().roles.for_role(role).clone()
     }
 
+    /// Whether the optional module `name` (as [`crate::ext::Module::name`] gives it) is mounted.
+    pub fn has_module(&self, name: &str) -> bool {
+        self.modules.iter().any(|m| m.name() == name)
+    }
+
     /// A user's effective policy: their role's, with their overrides.
     pub fn policy_of(&self, row: &UserRow) -> Policy {
         self.role_policy(row.role).with(&row.overrides)

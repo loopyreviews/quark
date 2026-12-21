@@ -63,12 +63,14 @@ fn submitter<'a>(auth: &'a Auth, actor: &'a crate::audit::Actor) -> Submitter<'a
 }
 
 /// The job `id`, or `not_found`.
-pub async fn load(state: &AppState, id: &str) -> Result<JobRow, AppError> {
-    state
-        .store
-        .job_by_id(id)
-        .await?
-        .ok_or_else(|| ApiError::not_found(format!("job {id}")).into())
+/// The job a path segment names: an id, or the caller's newest job of that name.
+pub async fn load(state: &AppState, auth: &Auth, segment: &str) -> Result<JobRow, AppError> {
+    let row = if quark_model::ids::is_id(quark_model::IdKind::Job, segment) {
+        state.store.job_by_id(segment).await?
+    } else {
+        state.store.newest_job_named(&auth.user.id, segment).await?
+    };
+    row.ok_or_else(|| ApiError::not_found(format!("job {segment}")).into())
 }
 
 fn reveal(auth: &Auth, job: &JobRow) -> bool {
@@ -157,7 +159,7 @@ async fn get_job(
     Reader(auth): Reader,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Job>> {
-    let job = load(&state, &id).await?;
+    let job = load(&state, &auth, &id).await?;
     Ok(Json(
         views::job_view(&state, &job, reveal(&auth, &job)).await?,
     ))
@@ -169,7 +171,9 @@ async fn patch(
     Path(id): Path<String>,
     Body(p): Body<JobPatch>,
 ) -> ApiResult<Json<Job>> {
-    let job = load(&state, &id).await?;
+    let job = load(&state, &auth, &id).await?;
+    // From here on the id, whether the path named the job by id or by name.
+    let id = job.id.clone();
     owner_or_admin(
         &state,
         &auth,
@@ -292,7 +296,7 @@ async fn patch(
     state.hub.changed("jobs", Some(&id), Some(&job.owner));
     state.hub.changed("queue", None, None);
     state.wake.jobs();
-    let job = load(&state, &id).await?;
+    let job = load(&state, &auth, &id).await?;
     Ok(Json(views::job_view(&state, &job, true).await?))
 }
 
@@ -301,7 +305,7 @@ async fn cancel(
     Writer(auth): Writer,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Job>> {
-    let job = load(&state, &id).await?;
+    let job = load(&state, &auth, &id).await?;
     owner_or_admin(
         &state,
         &auth,
@@ -319,7 +323,7 @@ async fn retry(
     Writer(auth): Writer,
     Path(id): Path<String>,
 ) -> ApiResult<(StatusCode, Json<Job>)> {
-    let job = load(&state, &id).await?;
+    let job = load(&state, &auth, &id).await?;
     owner_or_admin(
         &state,
         &auth,
@@ -348,7 +352,7 @@ async fn remove(
     Writer(auth): Writer,
     Path(id): Path<String>,
 ) -> ApiResult<StatusCode> {
-    let job = load(&state, &id).await?;
+    let job = load(&state, &auth, &id).await?;
     owner_or_admin(
         &state,
         &auth,
@@ -363,11 +367,11 @@ async fn remove(
 
 async fn events(
     State(state): State<AppState>,
-    Reader(_auth): Reader,
+    Reader(auth): Reader,
     Path(id): Path<String>,
 ) -> ApiResult<Json<Vec<WorkloadEvent>>> {
-    load(&state, &id).await?;
-    Ok(Json(state.store.workload_events(&id).await?))
+    let job = load(&state, &auth, &id).await?;
+    Ok(Json(state.store.workload_events(&job.id).await?))
 }
 
 /// Log query parameters shared by jobs and services.
@@ -428,7 +432,7 @@ async fn job_logs(
     Path(id): Path<String>,
     Query(q): Query<LogQuery>,
 ) -> ApiResult<Response> {
-    let job = load(&state, &id).await?;
+    let job = load(&state, &auth, &id).await?;
     if !reveal(&auth, &job) {
         return Err(
             ApiError::forbidden("Only the job's owner and admins can read its logs.").into(),

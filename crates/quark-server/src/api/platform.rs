@@ -128,9 +128,10 @@ async fn info(
             private_url: c.gateway.private_url.clone().unwrap_or_default(),
             public_domains,
         },
+        // Configured is not enough: the module that serves the feature must be mounted too.
         features: Features {
-            metrics: c.metrics.prometheus_url.is_some(),
-            grafana: c.metrics.grafana_url.is_some(),
+            metrics: c.metrics.prometheus_url.is_some() && state.has_module("metrics"),
+            grafana: c.metrics.grafana_url.is_some() && state.has_module("metrics"),
             public_services,
             native_runtime,
         },
