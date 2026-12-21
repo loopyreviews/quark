@@ -98,7 +98,17 @@ pub async fn retry_job(
         }
     }
     match submit::submit_job(state, who, spec, false).await? {
-        Outcome::Created(j) => Ok(j),
+        Outcome::Created(j) => {
+            // A control that looked after the old run looks after this one: the page whose Start
+            // began it has to be able to stop it. In a pipeline the stage already saw to that.
+            state.store.controls_follow_job(&job.id, &j.id).await?;
+            crate::exposure::announce(
+                state,
+                crate::exposure::CONTROLS_TOPIC,
+                Some(&who.owner.username),
+            );
+            Ok(j)
+        }
         Outcome::DryRun(_) => Err(AppError::internal(anyhow::anyhow!(
             "a retry answered like a dry run"
         ))),

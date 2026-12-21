@@ -8,8 +8,8 @@ use async_trait::async_trait;
 use quark_model::service::{Access, ControlAction};
 
 use crate::traits::{
-    Actor, ControlTarget, Controls, Identity, LookupError, Route, Routes, SecretValue, Secrets,
-    TargetState,
+    Actor, ControlTarget, Controls, Identity, LookupError, Pressed, Route, Routes, SecretValue,
+    Secrets, TargetState,
 };
 
 fn read<T>(l: &RwLock<T>) -> std::sync::RwLockReadGuard<'_, T> {
@@ -209,7 +209,7 @@ impl Controls for MemoryControls {
         target_id: &str,
         action: ControlAction,
         actor: &Actor,
-    ) -> Result<String, LookupError> {
+    ) -> Result<Pressed, LookupError> {
         if let Some(m) = read(&self.refuse).clone() {
             return Err(LookupError::new(m));
         }
@@ -231,6 +231,15 @@ impl Controls for MemoryControls {
         else {
             return Err(LookupError::new("that is no longer part of this control"));
         };
+        // As on the server, a job that is over runs again as a new job, which takes its place.
+        let again = match (t.state, action) {
+            (TargetState::Job(s), ControlAction::Start) => s.is_terminal(),
+            (TargetState::Job(_), ControlAction::Restart) => true,
+            _ => false,
+        };
+        if again {
+            t.id = format!("{}-again", t.id);
+        }
         t.state = match (t.state, action) {
             (TargetState::Service(_), ControlAction::Start | ControlAction::Restart) => {
                 TargetState::Service(ServiceState::Deploying)
@@ -238,7 +247,9 @@ impl Controls for MemoryControls {
             (TargetState::Service(_), ControlAction::Stop) => {
                 TargetState::Service(ServiceState::Stopped)
             }
-            (TargetState::Job(_), ControlAction::Start) => TargetState::Job(JobState::Queued),
+            (TargetState::Job(_), ControlAction::Start | ControlAction::Restart) => {
+                TargetState::Job(JobState::Queued)
+            }
             (TargetState::Job(_), ControlAction::Stop) => TargetState::Job(JobState::Cancelled),
             (s, _) => s,
         };
@@ -248,7 +259,10 @@ impl Controls for MemoryControls {
             ControlAction::Restart => "Restarting",
             ControlAction::Logs => "Showing",
         };
-        Ok(format!("{verb} {}.", t.name))
+        Ok(Pressed {
+            message: format!("{verb} {}.", t.name),
+            target: t.id.clone(),
+        })
     }
 
     async fn log_tail(

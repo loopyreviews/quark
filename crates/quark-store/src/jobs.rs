@@ -213,6 +213,18 @@ async fn insert(c: &mut SqliteConnection, j: &NewJob) -> Result<()> {
         .bind(&j.id)
         .execute(&mut *c)
         .await?;
+        // A control that looks after the stage looks after this job now, whoever made it: its
+        // buttons are for what the stage is doing, not for a run that is over.
+        let before: Vec<String> = sqlx::query_scalar(
+            "SELECT id FROM jobs WHERE user_id = ? AND pipeline = ? AND name = ? AND id != ?",
+        )
+        .bind(&j.user_id)
+        .bind(pipeline)
+        .bind(&j.spec.name)
+        .bind(&j.id)
+        .fetch_all(&mut *c)
+        .await?;
+        crate::controls::follow(&mut *c, &before, &j.id).await?;
     }
     Ok(())
 }

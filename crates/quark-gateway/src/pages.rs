@@ -451,6 +451,18 @@ pub(crate) fn csrf_failed() -> Reply {
     .extra("<div class=\"actions\"><a class=\"btn\" href=\"/\">Reload</a></div>")
 }
 
+/// A press for something the page does not look after: it never did, or not any more, like a
+/// job whose place a newer run took while the page was open.
+pub(crate) fn not_on_page() -> Reply {
+    Reply::new(
+        StatusCode::FORBIDDEN,
+        ErrorCode::Forbidden,
+        "That is not on this page.",
+        "What a page looks after can change: a job that is run again takes the old one's place. Go back to see what is on it now.",
+    )
+    .extra("<div class=\"actions\"><a class=\"btn\" href=\"/\">Back</a></div>")
+}
+
 pub(crate) fn action_not_allowed() -> Reply {
     Reply::new(
         StatusCode::FORBIDDEN,

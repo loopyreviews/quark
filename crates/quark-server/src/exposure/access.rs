@@ -7,7 +7,8 @@ use async_trait::async_trait;
 use bytes::BytesMut;
 use futures::StreamExt;
 use quark_gateway::{
-    Actor, ControlTarget, Controls, Identity, LookupError, Route, SecretValue, Secrets, TargetState,
+    Actor, ControlTarget, Controls, Identity, LookupError, Pressed, Route, SecretValue, Secrets,
+    TargetState,
 };
 use quark_model::{Access, ControlAction, Role, UserStatus, ids};
 use quark_store::{ControlRow, UserRow};
@@ -216,7 +217,7 @@ impl Controls for StoreControls {
         target_id: &str,
         action: ControlAction,
         actor: &Actor,
-    ) -> Result<String, LookupError> {
+    ) -> Result<Pressed, LookupError> {
         let state = &self.0;
         let control = self.control(control_id).await?;
         let (target, owner) = self.owned_target(&control, target_id).await?;
@@ -244,11 +245,15 @@ impl Controls for StoreControls {
         };
         match seams::act(state, &as_owner, target, act).await {
             Ok(acted) => {
-                let name = match acted {
-                    seams::Acted::Job(j) => j.spec.name.clone(),
-                    seams::Acted::Service(s) => s.spec.name.clone(),
+                // A job that was over runs again as a new job, and that is the one acted on.
+                let (name, target) = match acted {
+                    seams::Acted::Job(j) => (j.spec.name.clone(), j.id.clone()),
+                    seams::Acted::Service(s) => (s.spec.name.clone(), s.id.clone()),
                 };
-                Ok(format!("{verb} {name}."))
+                Ok(Pressed {
+                    message: format!("{verb} {name}."),
+                    target,
+                })
             }
             Err(e) => Err(LookupError::new(e.api().message.clone())),
         }

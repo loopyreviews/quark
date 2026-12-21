@@ -174,6 +174,16 @@ pub struct Actor {
     pub client_ip: IpAddr,
 }
 
+/// What a press of a button did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Pressed {
+    /// A sentence saying what happened, like `Stopping train.`.
+    pub message: String,
+    /// The target the control looks after from now on: the one pressed, or the new job when a
+    /// job that was over is run again.
+    pub target: String,
+}
+
 /// A control page's targets and what its buttons do.
 #[async_trait]
 pub trait Controls: Send + Sync {
@@ -182,7 +192,7 @@ pub trait Controls: Send + Sync {
 
     /// Does one action to one target, recording `actor` in the audit log. The gateway has
     /// already checked the control allows the action and that the target is one of its own.
-    /// Returns a sentence saying what happened, like `Stopping train.`; a refusal is an `Err`
+    /// Returns what happened and which target the page shows for it now; a refusal is an `Err`
     /// whose sentence is shown on the page.
     async fn perform(
         &self,
@@ -190,7 +200,7 @@ pub trait Controls: Send + Sync {
         target_id: &str,
         action: ControlAction,
         actor: &Actor,
-    ) -> Result<String, LookupError>;
+    ) -> Result<Pressed, LookupError>;
 
     /// The last `lines` lines of a target's log.
     async fn log_tail(

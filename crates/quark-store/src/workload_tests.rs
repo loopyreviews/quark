@@ -466,6 +466,101 @@ async fn a_pipeline_s_dashboard_follows_its_stage_to_the_newest_job() {
     );
 }
 
+/// A control's buttons are for what its jobs are doing now: a job that is run again is a new job,
+/// and the control looks after that one.
+#[tokio::test]
+async fn a_control_follows_its_jobs_when_they_are_run_again() {
+    let s = store().await;
+    let grace = user(&s, "grace", Role::Member).await;
+    let ada = user(&s, "ada", Role::Member).await;
+    let linus = user(&s, "linus", Role::Admin).await;
+    for job in [
+        stage("j-prep", &grace.id, Some("exp"), "prep", 0),
+        stage("j-train", &grace.id, Some("exp"), "train", 0),
+        stage("j-loose", &grace.id, None, "train", 0),
+        // Another person's stage of the same pipeline name and stage name.
+        stage("j-ada", &ada.id, Some("exp"), "train", 0),
+    ] {
+        s.insert_job(&job).await.unwrap();
+    }
+    let control = |id: &str, user_id: &str, pipeline: Option<&str>, jobs: &[&str]| NewControl {
+        id: id.into(),
+        user_id: user_id.into(),
+        spec: serde_json::from_value(serde_json::json!({
+            "name": id, "title": "Panel", "jobs": jobs, "services": ["s-aaaaaaaaaa"],
+            "actions": ["stop", "start"],
+        }))
+        .unwrap(),
+        pipeline: pipeline.map(Into::into),
+        expires_at: None,
+        created_at: at(1),
+    };
+    for c in [
+        // The pipeline's own, one made by hand, an admin's over grace's job, and ada's.
+        control("c-pipe", &grace.id, Some("exp"), &["j-prep", "j-train"]),
+        control("c-hand", &grace.id, None, &["j-train", "j-loose"]),
+        control("c-admin", &linus.id, None, &["j-train"]),
+        control("c-ada", &ada.id, None, &["j-ada"]),
+    ] {
+        s.insert_control(&c).await.unwrap();
+    }
+    let jobs_of = |id: &'static str| {
+        let s = s.clone();
+        async move { s.control(id).await.unwrap().unwrap().spec.jobs }
+    };
+
+    // The stage is run again: every control that looked after it looks after the new job, in the
+    // old one's place, whoever made the control.
+    s.insert_job(&stage("j-train-2", &grace.id, Some("exp"), "train", 5))
+        .await
+        .unwrap();
+    assert_eq!(jobs_of("c-pipe").await, ["j-prep", "j-train-2"]);
+    assert_eq!(jobs_of("c-hand").await, ["j-train-2", "j-loose"]);
+    assert_eq!(jobs_of("c-admin").await, ["j-train-2"]);
+    assert_eq!(jobs_of("c-ada").await, ["j-ada"]);
+    // Nothing else about a control moves.
+    let c = s.control("c-pipe").await.unwrap().unwrap();
+    assert_eq!(c.spec.services, ["s-aaaaaaaaaa"]);
+    assert_eq!(c.spec.title.as_deref(), Some("Panel"));
+    assert_eq!(c.spec.actions.len(), 2);
+    assert_eq!(c.pipeline.as_deref(), Some("exp"));
+
+    // A job outside a pipeline has no stage to be found by, so the retry names the two jobs.
+    assert_eq!(
+        s.controls_follow_job("j-loose", "j-loose-2").await.unwrap(),
+        1
+    );
+    assert_eq!(jobs_of("c-hand").await, ["j-train-2", "j-loose-2"]);
+    assert_eq!(s.controls_follow_job("j-nobody", "j-x").await.unwrap(), 0);
+    assert_eq!(jobs_of("c-hand").await, ["j-train-2", "j-loose-2"]);
+
+    // A job of the same name outside the pipeline, or in somebody else's, moves nothing.
+    s.insert_job(&stage("j-loose-3", &grace.id, None, "train", 6))
+        .await
+        .unwrap();
+    s.insert_job(&stage("j-ada-other", &ada.id, Some("other"), "train", 6))
+        .await
+        .unwrap();
+    assert_eq!(jobs_of("c-pipe").await, ["j-prep", "j-train-2"]);
+    assert_eq!(jobs_of("c-ada").await, ["j-ada"]);
+
+    // A control that names two runs of one stage ends with the stage once, where it first stood.
+    s.insert_control(&control(
+        "c-both",
+        &grace.id,
+        None,
+        &["j-train", "j-prep", "j-train-2"],
+    ))
+    .await
+    .unwrap();
+    s.insert_job(&stage("j-train-3", &grace.id, Some("exp"), "train", 7))
+        .await
+        .unwrap();
+    assert_eq!(jobs_of("c-both").await, ["j-train-3", "j-prep"]);
+    assert_eq!(jobs_of("c-pipe").await, ["j-prep", "j-train-3"]);
+    assert_eq!(jobs_of("c-admin").await, ["j-train-3"]);
+}
+
 #[tokio::test]
 async fn the_queue_is_one_indexed_query() {
     let s = store().await;

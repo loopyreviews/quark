@@ -142,6 +142,41 @@ async fn delete(c: &mut SqliteConnection, id: &str) -> Result<bool> {
         == 1)
 }
 
+/// Puts `new` where any of `old` stands among the jobs of every control. A job that is run again
+/// is a new job, and it is the one its controls look after from then on: a page whose Start began
+/// a run has to be able to stop it. That goes for an admin's control over somebody else's job
+/// too, so this looks at everyone's. Returns how many controls changed.
+pub(crate) async fn follow(c: &mut SqliteConnection, old: &[String], new: &str) -> Result<u64> {
+    if old.is_empty() {
+        return Ok(0);
+    }
+    let mut changed = 0;
+    for mut row in list(&mut *c, None).await? {
+        if !row.spec.jobs.iter().any(|j| old.contains(j)) {
+            continue;
+        }
+        let mut jobs: Vec<String> = Vec::with_capacity(row.spec.jobs.len());
+        for j in std::mem::take(&mut row.spec.jobs) {
+            let j = if old.contains(&j) { new.to_owned() } else { j };
+            if !jobs.contains(&j) {
+                jobs.push(j);
+            }
+        }
+        row.spec.jobs = jobs;
+        sqlx::query("UPDATE controls SET spec = ?1 WHERE id = ?2")
+            .bind(to_json(&row.spec))
+            .bind(&row.id)
+            .execute(&mut *c)
+            .await?;
+        changed += 1;
+    }
+    Ok(changed)
+}
+
+async fn follow_job(c: &mut SqliteConnection, old: &str, new: &str) -> Result<u64> {
+    follow(c, &[old.to_owned()], new).await
+}
+
 reads! {
     /// One control by id.
     fn control(id: &str) -> Option<ControlRow> = get;
@@ -159,6 +194,9 @@ writes! {
     fn insert_control(control: &NewControl) -> () = insert;
     /// Removes a control and its routes.
     fn delete_control(id: &str) -> bool = delete;
+    /// Has every control that looks after the job `old` look after `new`, the job that runs it
+    /// again. Returns how many controls changed.
+    fn controls_follow_job(old: &str, new: &str) -> u64 = follow_job;
 }
 
 #[cfg(test)]

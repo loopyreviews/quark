@@ -46,6 +46,6 @@ pub use gateway::{
 };
 pub use limiter::LoginLimit;
 pub use traits::{
-    Actor, ControlTarget, Controls, Identity, LookupError, OwnSite, PortRoutes, Route, RouteTarget,
-    Routes, SecretValue, Secrets, TargetState, TrustedPeers, UpstreamAddr, Via,
+    Actor, ControlTarget, Controls, Identity, LookupError, OwnSite, PortRoutes, Pressed, Route,
+    RouteTarget, Routes, SecretValue, Secrets, TargetState, TrustedPeers, UpstreamAddr, Via,
 };

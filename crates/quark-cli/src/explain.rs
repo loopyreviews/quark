@@ -263,9 +263,9 @@ mounted by several jobs pins them all to the node where it was created.
 
 A pipeline is its newest work, one job per stage. Applying its name again with jobs, or
 `quark job retry` on one of its jobs, puts the new job in the old one's place: a pipeline that
-failed, was fixed and applied again succeeds when the new jobs do. The jobs that were replaced
-stay jobs, with their logs: `quark job list --pipeline NAME`. `quark pipeline delete` removes
-them too.
+failed, was fixed and applied again succeeds when the new jobs do. Control pages and the
+dashboards a manifest made follow the new job. The jobs that were replaced stay jobs, with
+their logs: `quark job list --pipeline NAME`. `quark pipeline delete` removes them too.
 ";
 
 const COMPUTE_UNITS: &str = "\

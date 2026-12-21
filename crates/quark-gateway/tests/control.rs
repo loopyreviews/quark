@@ -247,6 +247,158 @@ async fn pressing_a_button_acts_and_records_who() {
     );
 }
 
+/// A job that is over starts again as a new job, and that one takes the old one's place: the
+/// press comes back to its row, and Stop reaches it.
+#[tokio::test]
+async fn a_job_started_again_is_the_one_the_page_shows() {
+    let h = harness().await;
+    setup(
+        &h,
+        Access::Password {
+            secret: "control-password".into(),
+        },
+        vec![],
+    );
+    h.controls.set_targets(
+        "c-train",
+        vec![
+            ControlTarget {
+                id: "j-train".into(),
+                name: "train".into(),
+                state: TargetState::Job(JobState::Succeeded),
+                detail: Some("exit code 0".into()),
+            },
+            ControlTarget {
+                id: "s-board".into(),
+                name: "board".into(),
+                state: TargetState::Service(ServiceState::Running),
+                detail: None,
+            },
+        ],
+    );
+    let jar = sign_in(&h).await;
+    let open = |path: String| {
+        let jar = jar.clone();
+        async move {
+            text(
+                send(
+                    h.private,
+                    html(get(HOST, &path))
+                        .header("cookie", &jar)
+                        .body(body(""))
+                        .unwrap(),
+                )
+                .await,
+            )
+            .await
+        }
+    };
+    let page = open("/".into()).await;
+    let csrf = csrf_of(&page);
+    assert!(page.contains("id=\"t-j-train\""), "{page}");
+    assert!(
+        page.contains("<span id=\"count\">2 things you can look after from here.</span>"),
+        "{page}"
+    );
+
+    // Without JavaScript the press is a form post, and the page it comes back to is at the row
+    // of the job that runs now.
+    let resp = send(
+        h.private,
+        press(&jar, &format!("csrf={csrf}&target=j-train&action=start")),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::SEE_OTHER);
+    let back = location(&resp);
+    assert!(back.ends_with("#t-j-train-again"), "{back}");
+    let page = open(back).await;
+    assert!(page.contains("Starting train."), "{page}");
+    assert!(page.contains("id=\"t-j-train-again\""), "{page}");
+    assert!(!page.contains("id=\"t-j-train\""), "{page}");
+    assert!(page.contains("Job · Waiting to start"), "{page}");
+    assert!(
+        page.contains("name=\"target\" value=\"j-train-again\""),
+        "{page}"
+    );
+
+    // The rows the script asks for are the same ones, with the sentence that counts them.
+    let state = json(
+        send(
+            h.private,
+            get(HOST, "/_quark/state")
+                .header("cookie", &jar)
+                .body(body(""))
+                .unwrap(),
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(state["rows"][0]["id"], "j-train-again");
+    // It waits in the queue, where there is nothing to read yet.
+    assert_eq!(state["rows"][0]["actions"], serde_json::json!(["stop"]));
+    assert_eq!(state["count"], "2 things you can look after from here.");
+
+    // The run can be stopped from the page that started it. The old job is not on it any more.
+    let resp = send(
+        h.private,
+        press(
+            &jar,
+            &format!("csrf={csrf}&target=j-train-again&action=stop"),
+        ),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::SEE_OTHER);
+    assert!(
+        location(&resp).ends_with("#t-j-train-again"),
+        "{}",
+        location(&resp)
+    );
+    let resp = send(
+        h.private,
+        press(&jar, &format!("csrf={csrf}&target=j-train&action=stop")),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+    let refusal = text(resp).await;
+    assert!(refusal.contains("That is not on this page."), "{refusal}");
+    assert!(refusal.contains("href=\"/\">Back</a>"), "{refusal}");
+    let pressed: Vec<(String, ControlAction)> = h
+        .controls
+        .performed()
+        .into_iter()
+        .map(|p| (p.target_id, p.action))
+        .collect();
+    assert_eq!(
+        pressed,
+        [
+            ("j-train".to_string(), ControlAction::Start),
+            ("j-train-again".to_string(), ControlAction::Stop),
+        ]
+    );
+
+    // An agent is told which job it started.
+    let mut again = press(
+        &jar,
+        &format!("csrf={csrf}&target=j-train-again&action=start"),
+    );
+    again
+        .headers_mut()
+        .insert("accept", "application/json".parse().unwrap());
+    let resp = send(h.private, again).await;
+    assert_eq!(resp.status(), StatusCode::OK);
+    let answer = json(resp).await;
+    assert_eq!(answer["ok"], true);
+    assert_eq!(answer["message"], "Starting train.");
+    assert_eq!(answer["target"], "j-train-again-again");
+
+    // A press that changes nothing about which target it is answers with the one pressed.
+    let mut stop = press(&jar, &format!("csrf={csrf}&target=s-board&action=stop"));
+    stop.headers_mut()
+        .insert("accept", "application/json".parse().unwrap());
+    let answer = json(send(h.private, stop).await).await;
+    assert_eq!(answer["target"], "s-board");
+}
+
 #[tokio::test]
 async fn cross_site_presses_are_refused() {
     let h = harness().await;

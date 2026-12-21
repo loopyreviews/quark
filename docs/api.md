@@ -473,6 +473,12 @@ control is removed when it runs out. Controls can be part of a manifest, under `
 names of the manifest's jobs and services resolve to the ids being made, and deleting the
 pipeline removes them.
 
+A control looks after what its jobs are doing now. Start on a job that is over submits it again
+as a new job, and from then on the control's `jobs` hold the new job's id where the old one
+stood, so the page that started a run shows it and can stop it. The same happens when the job is
+run again from anywhere else: `POST /jobs/{job}/retry`, or a newer job taking its stage of a
+pipeline. The job that was replaced keeps its record and its logs.
+
 ## Routes that are not for people
 
 | Route | Auth | What |

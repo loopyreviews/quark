@@ -108,9 +108,10 @@ A pipeline is its newest work, one job per stage. When a stage fails: read its l
 (`quark job logs STAGE`), fix the cause, then either apply the manifest again (every stage runs
 again) or run only that stage again with `quark job retry STAGE`; what waited on it has failed
 with `dependency_failed`, so retry those after it. Either way the new job takes the old one's
-place, and `quark pipeline get` and `wait` follow the new jobs: a pipeline that failed once
-does not stay failed. The replaced jobs stay readable with `quark job list --pipeline moons`
-until `quark pipeline delete`.
+place, and `quark pipeline get` and `wait` follow the new jobs, as do the pipeline's control
+pages and the dashboards its manifest made: a pipeline that failed once does not stay failed.
+The replaced jobs stay readable with `quark job list --pipeline moons` until
+`quark pipeline delete`.
 
 ## The end-to-end training pipeline
 

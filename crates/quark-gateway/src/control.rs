@@ -233,6 +233,21 @@ function refresh(){
     .then(function(r){return r.ok?r.json():null;})
     .then(function(d){
       if(!d||busy||ask)return;
+      var list=document.querySelector('.rows');
+      if(!list)return;
+      // A job that is run again is a new row in the old one's place, and one that is gone has
+      // none: when the rows are not the ones on the page, draw them all. What the page said about
+      // the last press was about the rows it had, so that goes.
+      var have=[].map.call(list.children,function(li){return li.id;}).join(' ');
+      var want=d.rows.map(function(r){return 't-'+r.id;}).join(' ');
+      if(have!==want){
+        while(list.firstChild)list.removeChild(list.firstChild);
+        d.rows.forEach(function(r){var li=el('li');list.appendChild(li);li.outerHTML=r.html;});
+        var n=document.getElementById('count'),said=document.querySelector('.notice');
+        if(n&&d.count)n.textContent=d.count;
+        if(said)said.remove();
+        return;
+      }
       d.rows.forEach(function(r){
         var el=document.getElementById('t-'+r.id);
         if(el&&el.outerHTML!==r.html){el.outerHTML=r.html;}
@@ -323,11 +338,7 @@ async fn page(
             )
         })
         .unwrap_or_default();
-    let count = match targets.len() {
-        0 => "Nothing is on this page any more.".to_string(),
-        1 => "One thing you can look after from here.".to_string(),
-        n => format!("{n} things you can look after from here."),
-    };
+    let count = count_line(targets.len());
     let rows: String = targets
         .iter()
         .map(|t| row_html(t, actions, &csrf))
@@ -338,7 +349,7 @@ async fn page(
         _ => String::new(),
     };
     let content = format!(
-        "<p class=\"lead\">{}. <span>{count} The state updates by itself.</span></p>{notice}<ul class=\"rows\">{rows}</ul><p class=\"meta\">{who}<a href=\"/_quark/logout\">Sign out</a></p>",
+        "<p class=\"lead\">{}. <span><span id=\"count\">{count}</span> The state updates by itself.</span></p>{notice}<ul class=\"rows\">{rows}</ul><p class=\"meta\">{who}<a href=\"/_quark/logout\">Sign out</a></p>",
         esc(title.trim_end_matches('.'))
     );
     let script_nonce = nonce();
@@ -348,6 +359,15 @@ async fn page(
         &format!("</main><script nonce=\"{script_nonce}\">{SCRIPT}</script>"),
     );
     html_response(html, Some(&script_nonce))
+}
+
+/// How many things the page looks after, as the sentence under its title.
+fn count_line(targets: usize) -> String {
+    match targets {
+        0 => "Nothing is on this page any more.".to_string(),
+        1 => "One thing you can look after from here.".to_string(),
+        n => format!("{n} things you can look after from here."),
+    }
 }
 
 fn query_notice(gw: &Gateway, ctx: &Ctx) -> Option<Notice> {
@@ -394,7 +414,10 @@ async fn state(
             })
         })
         .collect();
-    json_response(StatusCode::OK, &serde_json::json!({ "rows": rows }))
+    json_response(
+        StatusCode::OK,
+        &serde_json::json!({ "rows": rows, "count": count_line(targets.len()) }),
+    )
 }
 
 async fn action<B>(
@@ -448,7 +471,7 @@ where
         Err(_) => return lookup_failed(ctx),
     };
     let Some(target) = targets.iter().find(|t| t.id == target_id) else {
-        return pages::action_not_allowed().into_response(ctx.wants_json);
+        return pages::not_on_page().into_response(ctx.wants_json);
     };
     if !(actions.is_empty() || actions.contains(&act)) {
         return pages::action_not_allowed().into_response(ctx.wants_json);
@@ -458,6 +481,9 @@ where
         via: principal.via.unwrap_or(Via::Password),
         client_ip: ctx.client.ip,
     };
+    // The row to come back to: the one pressed, unless a job that was over runs again as a new
+    // one, which takes its place on the page.
+    let mut shown = target.id.clone();
     let (message, ok) = if allowed(actions, target.state).contains(&act) {
         match gw
             .inner
@@ -465,7 +491,10 @@ where
             .perform(&route.id, &target.id, act, &actor)
             .await
         {
-            Ok(m) => (m, true),
+            Ok(pressed) => {
+                shown = pressed.target;
+                (pressed.message, true)
+            }
             Err(e) => (format!("Quark could not do that: {e}"), false),
         }
     } else {
@@ -495,7 +524,10 @@ where
         } else {
             StatusCode::CONFLICT
         };
-        return json_response(status, &serde_json::json!({ "ok": ok, "message": message }));
+        return json_response(
+            status,
+            &serde_json::json!({ "ok": ok, "message": message, "target": shown }),
+        );
     }
     let notice = Notice {
         m: message,
@@ -506,11 +538,7 @@ where
     let token = gw.inner.keys.sign(Purpose::Notice, &notice);
     redirect(
         StatusCode::SEE_OTHER,
-        &format!(
-            "/?n={}#t-{}",
-            url_component(&token),
-            url_component(&target.id)
-        ),
+        &format!("/?n={}#t-{}", url_component(&token), url_component(&shown)),
     )
 }
 
@@ -673,5 +701,17 @@ mod tests {
         // What the dialog shows is set as text, never parsed as markup.
         assert!(!SCRIPT.contains("innerHTML"));
         assert!(SCRIPT.contains("textContent"));
+    }
+
+    /// A job run again from somewhere else is a row the page never had, so replacing the rows it
+    /// has one by one would leave the old one standing: when the rows differ it draws them all,
+    /// and the sentence that counts them.
+    #[test]
+    fn the_script_draws_the_rows_again_when_they_are_not_the_ones_it_has() {
+        assert!(SCRIPT.contains("if(have!==want){"), "{SCRIPT}");
+        assert!(SCRIPT.contains("list.removeChild(list.firstChild)"));
+        assert!(SCRIPT.contains("li.outerHTML=r.html"));
+        assert!(SCRIPT.contains("getElementById('count')"));
+        assert!(SCRIPT.contains("if(said)said.remove();"));
     }
 }

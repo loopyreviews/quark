@@ -503,6 +503,201 @@ async fn a_manifest_carries_a_control() {
     assert_eq!(r.status, 404);
 }
 
+/// Runs a job's pods to their end with `code` and lets the controllers see it.
+async fn finish_job(e: &Edge, owner: &str, id: &str, code: i32) {
+    use quark_kube::Cluster;
+    e.settle().await;
+    e.run_pods(owner, id).await;
+    e.settle().await;
+    for p in e.cluster.list_pods(Some(id)).await.unwrap() {
+        e.cluster
+            .finish(&format!("quark-{owner}"), &p.name, code)
+            .unwrap();
+    }
+    e.settle().await;
+}
+
+/// The page of the control `panel`, opened with its password.
+async fn open_panel(e: &Edge) -> String {
+    let page = e
+        .private(Method::GET, PANEL, "/")
+        .header("authorization", &basic("open sesame"))
+        .html()
+        .send()
+        .await;
+    assert_eq!(page.status, 200, "{}", page.text());
+    page.text()
+}
+
+/// A press on that page, as its script or an agent sends it.
+async fn press_panel(e: &Edge, csrf: &str, target: &str, action: &str) -> Resp {
+    e.private(Method::POST, PANEL, "/_quark/action")
+        .header("authorization", &basic("open sesame"))
+        .header("sec-fetch-site", "same-origin")
+        .header("accept", "application/json")
+        .form(&format!("csrf={csrf}&target={target}&action={action}"))
+        .send()
+        .await
+}
+
+async fn job_state(e: &Edge, who: &Session, id: &str) -> String {
+    let r = e
+        .api(Method::GET, &format!("/api/v1/jobs/{id}"))
+        .session(who)
+        .send()
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    r.json()["state"].as_str().unwrap().to_string()
+}
+
+async fn control_jobs(e: &Edge, who: &Session, id: &str) -> Value {
+    let r = e
+        .api(Method::GET, &format!("/api/v1/controls/{id}"))
+        .session(who)
+        .send()
+        .await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    r.json()["spec"]["jobs"].clone()
+}
+
+/// Start on a job that is over submits it again as a new job. The control looks after that one
+/// from then on: the page that started a run shows it and can stop it.
+#[tokio::test]
+async fn a_control_follows_a_job_that_is_run_again() {
+    let e = Edge::start().await;
+    let ada = e.setup().await;
+    e.secret(&ada, "panel-pass", "open sesame").await;
+    let r = e
+        .api(Method::POST, "/api/v1/apply")
+        .session(&ada)
+        .json(json!({
+            "pipeline": "nightly",
+            "jobs": [
+                {"name": "prepare", "image": "registry.example.com/x:1", "resources": {"cpu": "1", "memory": "1Gi"}},
+                {"name": "train", "image": "registry.example.com/x:1", "resources": {"cpu": "1", "memory": "1Gi"}, "after": ["prepare"]},
+            ],
+            "controls": [{
+                "name": "panel", "jobs": ["train", "prepare"],
+                "expose": {"access": {"mode": "password", "secret": "panel-pass"}},
+            }],
+        }))
+        .send()
+        .await;
+    assert_eq!(r.status, 201, "{}", r.text());
+    let applied = r.json();
+    let id_of = |name: &str| -> String {
+        applied["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|j| j["spec"]["name"] == name)
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let (prepare, train) = (id_of("prepare"), id_of("train"));
+    let control = applied["controls"][0]["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        control_jobs(&e, &ada, &control).await,
+        json!([train, prepare])
+    );
+    finish_job(&e, "ada", &prepare, 0).await;
+    finish_job(&e, "ada", &train, 0).await;
+    assert_eq!(job_state(&e, &ada, &train).await, "succeeded");
+    e.refresh().await;
+
+    let page = open_panel(&e).await;
+    let csrf = csrf_of(&page);
+    assert!(page.contains(&format!("id=\"t-{train}\"")), "{page}");
+
+    let r = press_panel(&e, &csrf, &train, "start").await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let answer = r.json();
+    assert_eq!(answer["message"], "Starting train.");
+    let again = answer["target"].as_str().unwrap().to_string();
+    assert_ne!(again, train, "a job that is over runs again as a new job");
+
+    // The control names the new job where the old one stood, and so does its page: the run it
+    // started is the one it shows, with a Stop that reaches it.
+    assert_eq!(
+        control_jobs(&e, &ada, &control).await,
+        json!([again, prepare])
+    );
+    let page = open_panel(&e).await;
+    assert!(page.contains(&format!("id=\"t-{again}\"")), "{page}");
+    assert!(!page.contains(&format!("id=\"t-{train}\"")), "{page}");
+    assert!(page.contains("Job · Waiting to start"), "{page}");
+    let r = press_panel(&e, &csrf, &again, "stop").await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    assert_eq!(r.json()["target"], again);
+    e.settle().await;
+    assert_eq!(job_state(&e, &ada, &again).await, "cancelled");
+    // The job that was over is not the page's any more, and is still the pipeline's history.
+    let r = press_panel(&e, &csrf, &train, "start").await;
+    assert_eq!(r.status, 403, "{}", r.text());
+    assert_eq!(job_state(&e, &ada, &train).await, "succeeded");
+
+    // Pressing Start again does not pile up runs the page cannot see: each is the one it shows.
+    let r = press_panel(&e, &csrf, &again, "start").await;
+    assert_eq!(r.status, 200, "{}", r.text());
+    let third = r.json()["target"].as_str().unwrap().to_string();
+    assert_ne!(third, again);
+    assert_eq!(
+        control_jobs(&e, &ada, &control).await,
+        json!([third, prepare])
+    );
+
+    // A retry from anywhere else moves the control too, in a pipeline and outside one.
+    let r = e
+        .api(Method::POST, &format!("/api/v1/jobs/{prepare}/retry"))
+        .session(&ada)
+        .send()
+        .await;
+    assert!(r.status < 300, "{}", r.text());
+    let prepared = r.json()["id"].as_str().unwrap().to_string();
+    assert_eq!(
+        control_jobs(&e, &ada, &control).await,
+        json!([third, prepared])
+    );
+
+    let r = e
+        .api(Method::POST, "/api/v1/jobs")
+        .session(&ada)
+        .json(json!({"name": "loose", "image": "registry.example.com/x:1", "resources": {"cpu": "1", "memory": "1Gi"}}))
+        .send()
+        .await;
+    assert_eq!(r.status, 201, "{}", r.text());
+    let loose = r.json()["id"].as_str().unwrap().to_string();
+    let r = e
+        .api(Method::POST, "/api/v1/controls")
+        .session(&ada)
+        .json(json!({
+            "name": "hand", "jobs": ["loose"],
+            "expose": {"access": {"mode": "quark"}},
+        }))
+        .send()
+        .await;
+    assert_eq!(r.status, 201, "{}", r.text());
+    let hand = r.json()["id"].as_str().unwrap().to_string();
+    assert_eq!(control_jobs(&e, &ada, &hand).await, json!([loose]));
+    finish_job(&e, "ada", &loose, 1).await;
+    assert_eq!(job_state(&e, &ada, &loose).await, "failed");
+    let r = e
+        .api(Method::POST, &format!("/api/v1/jobs/{loose}/retry"))
+        .session(&ada)
+        .send()
+        .await;
+    assert!(r.status < 300, "{}", r.text());
+    let retried = r.json()["id"].as_str().unwrap().to_string();
+    assert_eq!(control_jobs(&e, &ada, &hand).await, json!([retried]));
+    // The pipeline's control is not about that job.
+    assert_eq!(
+        control_jobs(&e, &ada, &control).await,
+        json!([third, prepared])
+    );
+}
+
 #[tokio::test]
 async fn a_pipeline_of_only_a_control_is_listed_and_removed() {
     let e = Edge::start().await;

@@ -72,8 +72,10 @@ quark control create --name demo --service demo --action start --action stop --a
 quark control url demo
 ```
 
-On a job, stop cancels it and start submits it again; on a service, stop and start keep its
-spec and address, and restart replaces its replicas.
+On a job, stop cancels it and start submits it again as a new job, which takes the old one's
+place on the page: the run a button started is the one the page shows and can stop. A job run
+again another way (`quark job retry`, its pipeline applied again) takes its place too. On a
+service, stop and start keep its spec and address, and restart replaces its replicas.
 
 ## Change and stop
 

@@ -65,9 +65,14 @@ terminal and type it there, out of your sight. `quark service expose demo --acce
 
 A control is a small page on the gateway that can `start`, `stop`, `restart` and show `logs` of
 chosen jobs and services, and nothing else. On a job, stop cancels it (it gets SIGTERM and
-should checkpoint) and start submits it again; on a service, stop and start keep its spec and
-address, restart replaces its replicas. Restart applies to services only. A control is always
-behind `quark` or `password` access and costs nothing.
+should checkpoint) and start submits it again as a new job; on a service, stop and start keep
+its spec and address, restart replaces its replicas. Restart applies to services only. A control
+is always behind `quark` or `password` access and costs nothing.
+
+A control follows its jobs: one that is run again (start on the page, `quark job retry`, its
+pipeline applied again) is a new job with a new id, and the page shows and stops that one.
+`quark control get demo --json` lists the ids it looks after now, so read them from there
+rather than keeping the id you made it with.
 
 ```sh
 quark control create --name demo --service demo --job train --action start --action stop \
