@@ -327,7 +327,16 @@ def train():
         })
 
     window_start, window_samples = time.monotonic(), 0
+    # A resumed run starts from what the checkpoint measured, and says where it stands before
+    # its first step: a run with nothing left to do still reports, so its dashboard is not empty.
     loss = accuracy = float("nan")
+    if ckpt is not None:
+        loss, accuracy = float(ckpt.get("loss", loss)), float(ckpt.get("accuracy", accuracy))
+    if not math.isnan(loss):
+        metrics.set("train_loss", loss, "Cross-entropy of the last batch.")
+        metrics.set("train_accuracy", accuracy, "Accuracy on the last batch, 0 to 1.")
+    metrics.set("train_step", start, "Steps done.")
+    metrics.push()
     step = start
     try:
         while step < steps:
@@ -370,8 +379,12 @@ def train():
         if pool is not None:
             pool.terminate()
             pool.join()
-    log("finished %d steps (this attempt ran %d); final batch loss %.4f, accuracy %.3f"
-        % (steps, steps - resumed_from, loss, accuracy))
+    if resumed_from >= steps:
+        log("nothing left to train: the checkpoint is at step %d of %d; last batch loss %.4f, "
+            "accuracy %.3f" % (resumed_from, steps, loss, accuracy))
+    else:
+        log("finished %d steps (this attempt ran %d); final batch loss %.4f, accuracy %.3f"
+            % (steps, steps - resumed_from, loss, accuracy))
     return 0
 
 

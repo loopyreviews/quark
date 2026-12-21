@@ -26,9 +26,10 @@ jobs:
       - {name: moons, path: /data, size: 1Gi}
 
   # Trains on 4 cores: the gradient of each batch is split across 4 processes; timed at 1, 2, 4
-  # and 8, 4 is where more cores stop paying for themselves. The run takes about a minute; 10
+  # and 8, 4 is where more cores stop paying for themselves. The run takes about three minutes,
+  # long enough to watch on the dashboard and to stop and start from the control page; 10
   # minutes leaves room for slower cores and a cold start. Rate 4 CU/h: at most 0.67 CU an
-  # attempt, about 0.07 CU used. Checkpoints go to the volume, so a retry (or start on the
+  # attempt, about 0.2 CU used. Checkpoints go to the volume, so a retry (or start on the
   # control page) resumes from the last one.
   - name: train
     image: ada/moons:1
@@ -39,7 +40,7 @@ jobs:
     max_runtime: 10m
     retries: 2
     env:
-      STEPS: "3000"
+      STEPS: "12000"
       BATCH: "512"
       LR: "0.3"
     volumes:

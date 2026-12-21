@@ -31,10 +31,10 @@ hour.
 | moons-status | 0.25 core, 256Mi | 0.25 CU/h | 4h | 1 CU |
 
 The worst case is 2 CU, or 3.3 CU if training failed and used both of its retries to the limit
-(an estimate prices one attempt). 3000 steps on 4 cores take about a minute (35 seconds on a recent laptop), so a real run
-uses about 0.1 CU for the jobs, plus the status page's time. `max_runtime` is 10 minutes, ten
-times the run, because a cold start pulls the image and cluster cores may be slower than a
-laptop's; at 4 CU/h the headroom costs nothing unless it is used.
+(an estimate prices one attempt). 12000 steps on 4 cores take about three minutes, so a real
+run uses about 0.2 CU for the jobs, plus the status page's time. `max_runtime` is 10 minutes,
+three times the run, because a cold start pulls the image and cluster cores may be slower than
+a laptop's; at 4 CU/h the headroom costs nothing unless it is used.
 
 Why 4 cores: measured on 400 steps, 4 processes run 3.5 times as fast as 1 for 13% more
 core-seconds, while 8 run 5.4 times as fast for 50% more. Four is the knee: past it each extra

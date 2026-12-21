@@ -940,6 +940,20 @@ fn the_training_example_runs_with_the_mounts_its_manifest_gives_it() {
             );
         }
     }
+    // Training again on the same volume, as a second apply or a retry of the stage does: the
+    // checkpoint is already at the last step, and the run says so with the numbers it holds.
+    let train = &manifest.jobs[1];
+    let out = stage(&train.args, &train.env, volume).output().unwrap();
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.status.success(), "{text}");
+    assert!(
+        text.contains("nothing left to train") && !text.contains("nan"),
+        "{text}"
+    );
     let written = contents(volume);
     for file in ["dataset.json", "checkpoints/latest.json", "eval.json"] {
         assert!(
