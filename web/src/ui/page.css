@@ -191,7 +191,7 @@ button.row:hover,
   left: 2px;
   width: 2px;
   border-radius: 2px;
-  background: var(--select);
+  background: var(--ink);
 }
 .row-main {
   display: flex;

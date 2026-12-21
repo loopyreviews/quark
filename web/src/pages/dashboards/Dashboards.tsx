@@ -24,7 +24,7 @@ function DashboardRow({ d }: { d: Dashboard }) {
       sub={
         <>
           {plural(d.spec.charts.length, "chart")}
-          {target ? <> · <span className="mono">{target}</span></> : null}
+          {target ? <> · <span className="handle">{target}</span></> : null}
           {!d.builtin ? (
             <>
               {" · "}changed <RelativeTime at={d.updated_at} />

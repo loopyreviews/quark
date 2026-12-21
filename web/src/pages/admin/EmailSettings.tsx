@@ -25,9 +25,9 @@ type Choice = "off" | "ses" | "smtp";
 const AWS_ORANGE = "#ff9900";
 
 const PROVIDERS: PickerOption<Choice>[] = [
-  { value: "off", title: "Off", desc: "Links are passed on by hand", icon: "ban" },
-  { value: "ses", title: "Amazon SES", desc: "Through its SMTP interface", icon: "brand-aws", iconColor: AWS_ORANGE },
-  { value: "smtp", title: "SMTP", desc: "Any mail server", icon: "mail" },
+  { value: "off", title: "Off", icon: "ban" },
+  { value: "ses", title: "Amazon SES", icon: "brand-aws", iconColor: AWS_ORANGE },
+  { value: "smtp", title: "SMTP", icon: "mail" },
 ];
 
 const REGION_NAMES: Record<string, string> = {
@@ -55,17 +55,17 @@ const REGION_NAMES: Record<string, string> = {
   "us-gov-west-1": "GovCloud (US-West)",
 };
 
-const REGIONS: PickerOption<string>[] = SES_REGIONS.map((r) => ({ value: r, title: r, desc: REGION_NAMES[r], icon: "world" }));
+const REGIONS: PickerOption<string>[] = SES_REGIONS.map((r) => ({ value: r, title: r, hint: REGION_NAMES[r], icon: "world" }));
 
 const SES_PORTS: PickerOption<"465" | "587">[] = [
-  { value: "465", title: "465", desc: "TLS", icon: "lock" },
-  { value: "587", title: "587", desc: "STARTTLS", icon: "lock-open" },
+  { value: "465", title: "465", hint: "TLS", icon: "lock" },
+  { value: "587", title: "587", hint: "STARTTLS", icon: "lock-open" },
 ];
 
 const SECURITY: PickerOption<SmtpSecurity>[] = [
-  { value: "starttls", title: "STARTTLS", desc: "Required, usually on 587", icon: "lock-open" },
-  { value: "tls", title: "TLS", desc: "From the first byte, usually on 465", icon: "lock" },
-  { value: "none", title: "None", desc: "Only for a relay on a trusted network", icon: "alert-triangle" },
+  { value: "starttls", title: "STARTTLS", hint: "587", icon: "lock-open" },
+  { value: "tls", title: "TLS", hint: "465", icon: "lock" },
+  { value: "none", title: "None", icon: "alert-triangle" },
 ];
 
 /** Every field of the card as text, for either provider. */
@@ -330,7 +330,7 @@ function EmailCard({ initial }: { initial: MailSettings }) {
 
   const providerRow = (
     <SettingRow name="Provider" why={saved === "off" && choice === "off" ? "Invites and resets give links to pass on by hand." : undefined}>
-      <Picker label="Provider" value={choice} options={PROVIDERS} onChange={pick} menuWidth={300} align="end" />
+      <Picker label="Provider" value={choice} options={PROVIDERS} onChange={pick} align="end" />
     </SettingRow>
   );
 
@@ -364,10 +364,10 @@ function EmailCard({ initial }: { initial: MailSettings }) {
               <TextField aria-label="Port" inputMode="numeric" {...draftField("port")} />
             </SettingRow>
             <SettingRow name="Security">
-              <Picker label="Security" value={draft.security} options={SECURITY} onChange={(v) => setDraft((d) => ({ ...d, security: v }))} align="end" menuWidth={320} />
+              <Picker label="Security" value={draft.security} options={SECURITY} onChange={(v) => setDraft((d) => ({ ...d, security: v }))} align="end" />
             </SettingRow>
             <SettingRow name="Username">
-              <TextField aria-label="Username" mono placeholder="Optional" autoComplete="off" {...draftField("username")} />
+              <TextField aria-label="Username" placeholder="Optional" autoComplete="off" {...draftField("username")} />
             </SettingRow>
             <SettingRow name="Password">
               <PasswordField aria-label="Password" placeholder="Optional" autoComplete="new-password" {...draftField("secret")} />
@@ -413,10 +413,10 @@ function EmailCard({ initial }: { initial: MailSettings }) {
               <AutoTextField label="Port" inputMode="numeric" value={String(m.smtp.port)} validate={mailPortError} save={(v) => saveField({ port: v })} />
             </SettingRow>
             <SettingRow name="Security">
-              <AutoPicker label="Security" value={m.smtp.security} options={SECURITY} menuWidth={320} save={(security) => saveField({ security })} />
+              <AutoPicker label="Security" value={m.smtp.security} options={SECURITY} save={(security) => saveField({ security })} />
             </SettingRow>
             <SettingRow name="Username">
-              <AutoTextField label="Username" mono value={m.smtp.username} placeholder="None" save={(v) => saveField({ username: v })} />
+              <AutoTextField label="Username" value={m.smtp.username} placeholder="None" save={(v) => saveField({ username: v })} />
             </SettingRow>
             <SettingRow name="Password">
               <AutoTextField

@@ -79,7 +79,7 @@ pub struct Email<'a> {
 /// The dashboard's avatar colours and pick (`web/src/ui/controls.tsx`, `avatarColor`): a wrapping
 /// 31× hash of the name's bytes.
 const AVATAR_COLORS: [&str; 7] = [
-    "#146ddd", "#2f8f3a", "#1593c9", "#c56a1c", "#7c5cd6", "#0e8f9b", "#b34d6b",
+    "#9b4f96", "#2f8f3a", "#986d18", "#c56a1c", "#8f55d0", "#11836b", "#b34d6b",
 ];
 
 pub(crate) fn avatar_color(name: &str) -> &'static str {

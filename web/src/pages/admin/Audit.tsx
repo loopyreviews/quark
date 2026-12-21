@@ -89,7 +89,7 @@ function EventRow({ e }: { e: AuditEvent }) {
         <span className="audit-sub">
           <MonoPill>{e.action}</MonoPill>
           <span>{e.actor}</span>
-          {e.target ? <span className="mono">{e.target}</span> : null}
+          {e.target ? <span className="handle">{e.target}</span> : null}
           {e.token ? <Chip icon="key">{e.token}</Chip> : null}
           {e.agent ? <Chip icon="robot">{e.agent}</Chip> : null}
           {e.ip ? <span className="mono faint">{e.ip}</span> : null}
@@ -167,13 +167,13 @@ function AuditView() {
   const people: PickerOption<string>[] = useMemo(
     () => [
       { value: "", title: "Everyone", icon: "users" },
-      ...(directory.data ?? []).map((p) => ({ value: p.username, title: p.display_name || p.username, desc: p.username, icon: "user" as const })),
-      { value: "system", title: "Quark", desc: "What the platform did by itself", icon: "sparkles" as const },
+      ...(directory.data ?? []).map((p) => ({ value: p.username, title: p.display_name || p.username, hint: <span className="handle">{p.username}</span>, icon: "user" as const })),
+      { value: "system", title: "Quark", icon: "sparkles" as const },
     ],
     [directory.data],
   );
   const actions: PickerOption<string>[] = useMemo(
-    () => [{ value: "", title: "Every action", icon: "list-details" }, ...Object.entries(ACTIONS).map(([code, desc]) => ({ value: code, title: code, desc, icon: iconOf(code) }))],
+    () => [{ value: "", title: "Every action", icon: "list-details" }, ...Object.entries(ACTIONS).map(([code, what]) => ({ value: code, title: what, hint: <span className="handle">{code}</span>, icon: iconOf(code) }))],
     [],
   );
   const items = [...(first.data?.items ?? []), ...more.items];
@@ -183,8 +183,8 @@ function AuditView() {
     <Page>
       <PageHeader title="Audit log" />
       <div className="toolbar">
-        <Picker compact searchable label="Person" value={actor} options={people} onChange={(v) => set("actor", v)} menuWidth={280} />
-        <Picker compact searchable label="Action" value={action} options={actions} onChange={(v) => set("action", v)} menuWidth={320} />
+        <Picker compact searchable label="Person" value={actor} options={people} onChange={(v) => set("actor", v)} />
+        <Picker compact searchable label="Action" value={action} options={actions} onChange={(v) => set("action", v)} />
         <SearchField label="Target" placeholder="Target, such as j-7f3k2a" value={targetDraft} onChange={setTargetDraft} width={240} />
         {filtered ? (
           <Button size="chip" icon="x" onClick={() => navigate(paths.audit(), { replace: true, keepScroll: true })}>

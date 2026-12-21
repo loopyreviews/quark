@@ -20,7 +20,7 @@
 }
 /* Only once a key was pressed on it: see AvatarCrop. */
 .crop-stage.is-keys:focus {
-  box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--select);
+  box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--ink);
 }
 .crop-stage img {
   position: absolute;
@@ -109,10 +109,10 @@
   transform: scale(1.12);
 }
 .crop-zoom:focus-visible::-webkit-slider-thumb {
-  box-shadow: 0 0 0 3px var(--card), 0 0 0 5px var(--select);
+  box-shadow: 0 0 0 3px var(--card), 0 0 0 5px var(--ink);
 }
 .crop-zoom:focus-visible::-moz-range-thumb {
-  box-shadow: 0 0 0 3px var(--card), 0 0 0 5px var(--select);
+  box-shadow: 0 0 0 3px var(--card), 0 0 0 5px var(--ink);
 }
 .crop-zoom:disabled {
   cursor: default;

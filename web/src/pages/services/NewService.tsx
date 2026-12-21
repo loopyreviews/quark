@@ -385,7 +385,7 @@ export function NewService() {
           <Card>
             <Settings>
               <SettingRow name="Environment" why="One NAME=value per line. Keep passwords in secrets." top>
-                <TextArea mono rows={3} placeholder={"MODEL=resnet50\nLOG_LEVEL=info"} {...bind("env")} />
+                <TextArea aria-label="Environment" mono rows={3} placeholder={"MODEL=resnet50\nLOG_LEVEL=info"} {...bind("env")} />
               </SettingRow>
             </Settings>
           </Card>

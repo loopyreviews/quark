@@ -47,19 +47,20 @@
   --night-faint: #6f746c;
   --night-line: rgba(236, 236, 234, 0.1);
 
-  /* Selection: menu highlight and the focused row. Menus only, as in the canvas. */
-  --select: #146ddd;
-  --select-ink: #ffffff;
-  --select-soft: rgba(20, 109, 221, 0.1);
+  /* Selection: the highlighted row of a menu, and selected text. Ink at a fraction, like every
+     other fill: the chrome carries no colour outside status. */
+  --select: rgba(24, 29, 22, 0.08);
+  --select-text: rgba(24, 29, 22, 0.16);
 
-  /* Status, the only colour in the chrome: done, waiting, failed (Rex), plus info. */
+  /* Status, the only colour in the chrome: done, waiting, failed (Rex). Work that is under way
+     has no colour of its own: it is ink, and it turns. */
   --ok: #4f9e2c;
   --ok-dot: #7fce4a;
   --wait: #c98a12;
   --wait-dot: #f1bd50;
   --err: #c93a32;
   --err-dot: #ec776b;
-  --info-dot: #6aa6f0;
+  --info-dot: var(--ink);
 
   /* Solid badge and button fills, the same in both themes (Qubit). White on green is 3.3:1 and on
      red 3.9:1: the deliberate vibrant exception for 10.5px badges. Yellow takes black text. */
@@ -67,17 +68,22 @@
   --red: #e5484d;
   --orange: #f76b15;
   --yellow: #f5c518;
-  --blue: #146ddd;
   --grey: #6b6f6a;
   --violet: #8b5cf6;
 
-  /* Data series, distinct per theme and the same in every chart and legend. */
+  /* Data series, the same in every chart, meter and legend. The first is ink: what is used or
+     allocated, and a chart's only line. The hues after it are taken in this order and never
+     cycled. Each theme has its own steps, and the order is what keeps neighbours apart for
+     colour-blind readers: both sets pass the palette checks on the card (worst neighbouring pair
+     11.3 light and 10.1 dark under simulated colour blindness, where 8 is the target; every step
+     3:1 or better against the card). Reorder or restep them only with the checks run again. */
   --series-1: #181d16;
-  --series-2: #146ddd;
-  --series-3: #d9822b;
-  --series-4: #8b5cf6;
-  --series-5: #2f9e6b;
-  --series-6: #d6457a;
+  --series-2: #8a43c8;
+  --series-3: #ef6d2a;
+  --series-4: #05a686;
+  --series-5: #c58707;
+  --series-6: #dd6f9d;
+  --series-7: #008a17;
 
   /* Geometry. */
   --radius: 14px;
@@ -137,17 +143,18 @@
     --night: #0a0b0a;
     --night-pane: #141613;
     --night-code: #1d201c;
-    --select: #2f7fe6;
-    --select-soft: rgba(47, 127, 230, 0.18);
+    --select: rgba(236, 236, 234, 0.1);
+    --select-text: rgba(236, 236, 234, 0.24);
     --ok: #7fce4a;
     --wait: #f1bd50;
     --err: #ff7b6e;
     --series-1: #ececea;
-    --series-2: #5a9ff0;
-    --series-3: #f0a04b;
-    --series-4: #a98bfa;
-    --series-5: #4cc38a;
-    --series-6: #ec6e9b;
+    --series-2: #b07be6;
+    --series-3: #e76624;
+    --series-4: #00a888;
+    --series-5: #d28e05;
+    --series-6: #e24d8b;
+    --series-7: #0aac23;
   }
 }
 
@@ -175,15 +182,16 @@
   --night: #0a0b0a;
   --night-pane: #141613;
   --night-code: #1d201c;
-  --select: #2f7fe6;
-  --select-soft: rgba(47, 127, 230, 0.18);
+  --select: rgba(236, 236, 234, 0.1);
+  --select-text: rgba(236, 236, 234, 0.24);
   --ok: #7fce4a;
   --wait: #f1bd50;
   --err: #ff7b6e;
   --series-1: #ececea;
-  --series-2: #5a9ff0;
-  --series-3: #f0a04b;
-  --series-4: #a98bfa;
-  --series-5: #4cc38a;
-  --series-6: #ec6e9b;
+  --series-2: #b07be6;
+  --series-3: #e76624;
+  --series-4: #00a888;
+  --series-5: #d28e05;
+  --series-6: #e24d8b;
+  --series-7: #0aac23;
 }

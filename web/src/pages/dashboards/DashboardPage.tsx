@@ -22,10 +22,10 @@ import { RANGE_PRESETS, chartSpan, grafanaQuery, rangeWindow, runOf, runWindow, 
 import { MetricsOff, dashboardTitle, targetLabel, useCanEdit } from "./parts.tsx";
 
 const REFRESH = [
-  { value: "off", title: "Off", desc: "Only when the range changes", seconds: 0 },
-  { value: "30s", title: "30s", desc: "Every 30 seconds", seconds: 30 },
-  { value: "1m", title: "1m", desc: "Every minute", seconds: 60 },
-  { value: "5m", title: "5m", desc: "Every 5 minutes", seconds: 300 },
+  { value: "off", title: "Off", seconds: 0 },
+  { value: "30s", title: "30s", seconds: 30 },
+  { value: "1m", title: "1m", seconds: 60 },
+  { value: "5m", title: "5m", seconds: 300 },
 ];
 
 /**
@@ -68,7 +68,7 @@ export function useRangeControls(base: (q: Record<string, string>) => string, ru
   };
   const controls = (
     <>
-      <Picker compact label="Refresh" value={refresh.value} options={REFRESH.map((r) => ({ value: r.value, title: r.title, desc: r.desc, icon: "refresh" as const }))} onChange={(v) => set("refresh", v)} align="end" />
+      <Picker compact label="Refresh" value={refresh.value} options={REFRESH.map((r) => ({ value: r.value, title: r.title, icon: "refresh" as const }))} onChange={(v) => set("refresh", v)} align="end" />
       <Segmented<RangeChoice>
         quiet
         label="Range"
@@ -198,7 +198,7 @@ export function DashboardPage({ id }: { id: string }) {
         <iframe className="embed-frame" src={`${d.embed_path}${grafanaRange}`} title={`${dashboardTitle(d)} in Grafana`} />
       ) : (
         <>
-          {targetLabel(d.spec.target) ? <p className="footnote mono">{targetLabel(d.spec.target)}</p> : null}
+          {targetLabel(d.spec.target) ? <p className="footnote">{targetLabel(d.spec.target)}</p> : null}
           <div className="chart-grid-24">
             {d.spec.charts.map((c, i) => (
               <Card pad key={i} style={{ "--span": chartSpan(c.width) } as CSSProperties}>

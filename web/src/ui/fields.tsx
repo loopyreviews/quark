@@ -160,6 +160,8 @@ export const PasswordField = forwardRef(function PasswordField(props: Omit<TextF
 
 export interface TextAreaProps {
   label?: string;
+  /** The field's name where no label is drawn, as in a setting row that names it beside it. */
+  "aria-label"?: string;
   hint?: ReactNode;
   error?: string | null;
   value: string;
@@ -174,7 +176,7 @@ export interface TextAreaProps {
   className?: string;
 }
 
-export function TextArea({ label, hint, error, value, onChange, mono, rows = 4, placeholder, id, name, disabled, onBlur, className }: TextAreaProps) {
+export function TextArea({ label, "aria-label": ariaLabel, hint, error, value, onChange, mono, rows = 4, placeholder, id, name, disabled, onBlur, className }: TextAreaProps) {
   const auto = useId();
   const inputId = id ?? auto;
   const errorId = `${inputId}-error`;
@@ -191,6 +193,7 @@ export function TextArea({ label, hint, error, value, onChange, mono, rows = 4, 
           placeholder={placeholder}
           disabled={disabled}
           spellCheck={mono ? false : undefined}
+          aria-label={label ? undefined : ariaLabel}
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? errorId : hint ? hintId : undefined}
           onChange={(e) => onChange(e.target.value)}
@@ -253,7 +256,8 @@ export const SearchField = forwardRef(function SearchField(
 export interface PickerOption<T extends string> {
   value: T;
   title: string;
-  desc?: string;
+  /** A short value at the row's end: a unit's example, a username, a date. Never a sentence. */
+  hint?: ReactNode;
   icon?: IconName;
   iconColor?: string;
 }
@@ -277,7 +281,7 @@ export interface PickerProps<T extends string> {
   className?: string;
 }
 
-/** A dropdown built from our menu: each option an icon, a title and a one-line description. */
+/** A dropdown built from our menu: each option one line, an icon and its name. */
 export function Picker<T extends string>({
   value,
   options,
@@ -303,17 +307,17 @@ export function Picker<T extends string>({
 
   useLayoutEffect(() => {
     if (open && anchor.current) {
-      // At least as wide as the field, and wide enough that descriptions don't truncate.
-      setWidth(Math.max(anchor.current.offsetWidth, menuWidth ?? (options.some((o) => o.desc) ? 320 : 200)));
+      // At least as wide as the field; past that the longest row decides.
+      setWidth(Math.max(anchor.current.offsetWidth, menuWidth ?? 160));
     }
     if (!open) {
       setQuery("");
     }
-  }, [open, menuWidth, options]);
+  }, [open, menuWidth]);
 
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return q ? options.filter((o) => `${o.title} ${o.desc ?? ""} ${o.value}`.toLowerCase().includes(q)) : options;
+    return q ? options.filter((o) => `${o.title} ${typeof o.hint === "string" ? o.hint : ""} ${o.value}`.toLowerCase().includes(q)) : options;
   }, [options, query]);
 
   const trigger = (
@@ -354,7 +358,7 @@ export function Picker<T extends string>({
   );
 
   const menu = (
-    <Menu anchor={anchor} open={open} onClose={() => setOpen(false)} width={width} align={align} label={label} autoFocus={!searchable}>
+    <Menu anchor={anchor} open={open} onClose={() => setOpen(false)} minWidth={width ?? 160} align={align} label={label} autoFocus={!searchable}>
       {searchable ? (
         <div className="menu-search">
           <SearchField
@@ -381,7 +385,7 @@ export function Picker<T extends string>({
           icon={o.icon}
           iconColor={o.iconColor}
           title={o.title}
-          desc={o.desc}
+          hint={o.hint}
           selected={o.value === value}
           onSelect={() => {
             onChange(o.value);
@@ -440,8 +444,12 @@ export function Segmented<T extends string>({ value, options, onChange, label, q
   useLayoutEffect(() => {
     const measure = () => {
       const el = root.current?.querySelector<HTMLElement>(".segmented-tab.is-active");
-      if (el) {
-        setGeo({ x: el.offsetLeft, w: el.offsetWidth });
+      if (el && root.current) {
+        // The tab's real box, to the fraction of a pixel: offsetLeft rounds, and a pill a third of
+        // a pixel off its tab shows.
+        const tab = el.getBoundingClientRect();
+        const box = root.current.getBoundingClientRect();
+        setGeo(tab.width ? { x: tab.left - box.left, w: tab.width } : { x: el.offsetLeft, w: el.offsetWidth });
       }
     };
     measure();
@@ -473,7 +481,7 @@ export function Segmented<T extends string>({ value, options, onChange, label, q
       role="tablist"
       aria-label={label}
       className={`segmented ${quiet ? "is-quiet" : ""} ${block ? "is-block" : ""} ${fresh ? "is-fresh" : ""} ${className ?? ""}`}
-      style={geo ? ({ "--x": `${geo.x - 3}px`, "--w": `${geo.w}px` } as React.CSSProperties) : undefined}
+      style={geo ? ({ "--x": `${geo.x}px`, "--w": `${geo.w}px` } as React.CSSProperties) : undefined}
       onKeyDown={(e) => {
         if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
           e.preventDefault();

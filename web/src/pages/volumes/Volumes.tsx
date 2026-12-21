@@ -87,7 +87,7 @@ function VolumeRow({ volume, names, canWrite, onDelete }: { volume: Volume; name
           <Icon name="database" size={15} />
         </span>
       }
-      name={<span className="mono">{volume.name}</span>}
+      name={volume.name}
       sub={
         <>
           {used.length ? (
@@ -118,7 +118,7 @@ function VolumeRow({ volume, names, canWrite, onDelete }: { volume: Volume; name
               icon="trash"
               label="Delete"
               danger
-              detail={used.length ? `Mounted by ${plural(used.length, "workload")}` : undefined}
+              note={used.length ? `Mounted by ${plural(used.length, "workload")}` : undefined}
               onSelect={() => {
                 menu.close();
                 onDelete();

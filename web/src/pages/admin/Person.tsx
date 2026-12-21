@@ -332,7 +332,7 @@ function PersonView({ username }: { username: string }) {
                   </span>
                 </SettingRow>
                 <SettingRow name="Role" why="Their policy starts from the role's.">
-                  <AutoPicker label="Role" value={u.role} options={ROLE_OPTIONS} save={(role) => change({ role })} menuWidth={300} />
+                  <AutoPicker label="Role" value={u.role} options={ROLE_OPTIONS} save={(role) => change({ role })} />
                 </SettingRow>
                 <SettingRow name="Name">
                   <AutoTextField label="Name" value={u.display_name} validate={(v) => (v.trim() ? displayNameError(v) : "Enter a name.")} save={(v) => change({ display_name: v.trim() })} />
@@ -341,7 +341,7 @@ function PersonView({ username }: { username: string }) {
                   <AutoTextField label="Email" value={u.email ?? ""} placeholder="None" validate={optionalEmailError} save={(v) => change({ email: v.trim() })} />
                 </SettingRow>
                 <SettingRow name="Username">
-                  <span className="setting-value mono">{u.username}</span>
+                  <span className="setting-value handle">{u.username}</span>
                 </SettingRow>
                 <SettingRow name="Joined">
                   <span className="setting-value">{dateTime(u.created_at)}</span>

@@ -162,7 +162,7 @@ export function Images() {
                       </span>
                     )
                   }
-                  name={<span className="mono">{r.name}</span>}
+                  name={r.name}
                   sub={
                     <>
                       {plural(r.tags, "tag")}

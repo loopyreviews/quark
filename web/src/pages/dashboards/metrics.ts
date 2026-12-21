@@ -7,21 +7,22 @@ import { isTerminal, type Job, type MetricSeries } from "../../api/types.ts";
 export interface UnitInfo {
   value: string;
   title: string;
-  desc: string;
+  /** How a value reads in this unit, shown at the end of its row in the picker. */
+  hint?: string;
 }
 
 export const UNITS: UnitInfo[] = [
-  { value: "short", title: "Number", desc: "1.2K, 3.4M" },
-  { value: "percentunit", title: "Ratio", desc: "0.25 is shown as 25%" },
-  { value: "percent", title: "Percent", desc: "25 is shown as 25%" },
-  { value: "bytes", title: "Bytes", desc: "KiB, MiB, GiB" },
-  { value: "decbytes", title: "Bytes (decimal)", desc: "kB, MB, GB" },
-  { value: "Bps", title: "Bytes per second", desc: "MiB/s" },
-  { value: "s", title: "Seconds", desc: "ms, s, m, h" },
-  { value: "ms", title: "Milliseconds", desc: "ms, s, m" },
-  { value: "cores", title: "Cores", desc: "CPU cores" },
-  { value: "reqps", title: "Requests per second", desc: "req/s" },
-  { value: "none", title: "Plain", desc: "The value as it is" },
+  { value: "short", title: "Number", hint: "1.2K" },
+  { value: "percentunit", title: "Ratio", hint: "0.25 as 25%" },
+  { value: "percent", title: "Percent", hint: "25 as 25%" },
+  { value: "bytes", title: "Bytes", hint: "MiB" },
+  { value: "decbytes", title: "Bytes (decimal)", hint: "MB" },
+  { value: "Bps", title: "Bytes per second", hint: "MiB/s" },
+  { value: "s", title: "Seconds", hint: "s" },
+  { value: "ms", title: "Milliseconds", hint: "ms" },
+  { value: "cores", title: "Cores" },
+  { value: "reqps", title: "Requests per second", hint: "req/s" },
+  { value: "none", title: "Plain" },
 ];
 
 function trim(n: number, digits: number): string {

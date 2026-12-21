@@ -190,7 +190,7 @@ export function Overview() {
                     compact
                     label={m.label}
                     aside={`${m.unit(m.used)} of ${m.unit(m.total)}`}
-                    segments={[{ label: "Allocated", value: m.used, color: "var(--series-2)" }]}
+                    segments={[{ label: "Allocated", value: m.used, color: "var(--series-1)" }]}
                     limit={m.total}
                     format={m.unit}
                   />
@@ -219,7 +219,7 @@ export function Overview() {
                     name={s.spec.name}
                     sub={
                       <>
-                        <span className="mono">{s.urls[0]?.url.replace(/^https?:\/\//, "") ?? s.internal_address}</span> · {rate(s.cu.rate)}
+                        <span className="handle">{s.urls[0]?.url.replace(/^https?:\/\//, "") ?? s.internal_address}</span> · {rate(s.cu.rate)}
                       </>
                     }
                     end={<StatePill tone={st.tone} label={st.label} live={st.live} />}

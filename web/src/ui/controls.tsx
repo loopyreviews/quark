@@ -44,7 +44,7 @@ export const IconButton = forwardRef<HTMLButtonElement, ButtonHTMLAttributes<HTM
   },
 );
 
-export type BadgeTone = "green" | "red" | "orange" | "yellow" | "blue" | "violet" | "grey";
+export type BadgeTone = "green" | "red" | "orange" | "yellow" | "violet" | "grey";
 
 /** A solid, vibrant status or role badge. Its text is upper case; pass it that way. */
 export function Badge({ tone, icon, children }: { tone: BadgeTone; icon?: IconName; children: ReactNode }) {
@@ -66,11 +66,14 @@ const DOT: Record<StateTone, string> = {
   idle: "var(--ink-faint)",
 };
 
-/** A workload's state: a quiet pill with a coloured dot, or an icon in the dot's place. `live` pulses the dot. */
+/**
+ * A workload's state: a quiet pill with a coloured dot, or an icon in the dot's place. `live` is
+ * work under way: a small ring that turns stands where the dot would.
+ */
 export function StatePill({ tone, label, icon, live, quiet }: { tone: StateTone; label: string; icon?: IconName; live?: boolean; quiet?: boolean }) {
   return (
     <span className={`state ${live ? "is-live" : ""} ${quiet ? "is-quiet" : ""}`} style={{ ["--dot" as string]: DOT[tone] }}>
-      {icon ? <Icon name={icon} size={12} stroke={2} /> : <span className="state-dot" aria-hidden="true" />}
+      {icon ? <Icon name={icon} size={12} stroke={2} /> : <span className={live ? "state-ring" : "state-dot"} aria-hidden="true" />}
       {label}
     </span>
   );
@@ -117,7 +120,8 @@ export function Kbd({ children }: { children: ReactNode }) {
   return <kbd className="kbd">{children}</kbd>;
 }
 
-const AVATAR_COLORS = ["#146ddd", "#2f8f3a", "#1593c9", "#c56a1c", "#7c5cd6", "#0e8f9b", "#b34d6b"];
+// No blue among them. The mail templates draw the same initials: keep `quark-mail`'s list in step.
+const AVATAR_COLORS = ["#9b4f96", "#2f8f3a", "#986d18", "#c56a1c", "#8f55d0", "#11836b", "#b34d6b"];
 
 /** Qubit's colour pick: a wrapping 31× hash of the name's bytes. */
 export function avatarColor(name: string): string {

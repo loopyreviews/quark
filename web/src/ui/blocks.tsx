@@ -2,6 +2,7 @@
 // makes one clear choice, code annotated line by line, a chain of stages, and a value that must be copied whole on its own line.
 import { useRef, type CSSProperties, type ReactNode } from "react";
 import { Avatar } from "./controls.tsx";
+import { Brand, type BrandName } from "./icons/Brand.tsx";
 import { Icon, type IconName } from "./icons/Icon.tsx";
 import "./blocks.css";
 
@@ -58,6 +59,8 @@ export interface Choice<T extends string> {
   title: string;
   desc?: string;
   icon?: IconName;
+  /** A product's logo, in place of the icon, where the option names the product. */
+  brand?: BrandName;
   /** Shown instead of being choosable, with one line that says why. */
   disabled?: string | false;
 }
@@ -126,7 +129,11 @@ export function ChoiceList<T extends string>({
               className="choice-head"
               onClick={() => onChange(o.value)}
             >
-              {o.icon ? (
+              {o.brand ? (
+                <span className="choice-icon is-brand">
+                  <Brand name={o.brand} size={20} />
+                </span>
+              ) : o.icon ? (
                 <span className="choice-icon">
                   <Icon name={o.icon} size={17} />
                 </span>

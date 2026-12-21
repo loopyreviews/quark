@@ -1,7 +1,8 @@
 // SVG charts with Qubit's conventions: drawn at their final state (no entry animation), a hairline
 // grid, axis labels in the soft ink, a crosshair and a night tooltip on hover, and a legend whose
 // entries focus one series (the rest fade) until clicked again or Escape. Named with aria-label on
-// the figure, never an SVG <title>.
+// the figure, never an SVG <title>. A line is filled down to the axis with a flat wash of its own
+// colour where that reads: under a chart's only line, and in every band of a stack.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 /** A round maximum and evenly spaced ticks for a value axis. Exported for tests. */
@@ -72,6 +73,58 @@ function Legend({ items, focus, onFocus }: { items: { key: string; label: string
 
 const PAD = { top: 8, right: 8, bottom: 22, left: 40 };
 
+/**
+ * The series colours in the one order every chart takes them: ink first, then the hues of
+ * `tokens.css`. Take them from the front and never cycle: a chart with more series than it has
+ * colours for folds the rest into one "Others" line.
+ */
+export const SERIES_COLORS = [1, 2, 3, 4, 5, 6, 7].map((n) => `var(--series-${n})`);
+
+/**
+ * A place in `SERIES_COLORS` for each key, kept from one draw to the next. A series already on
+ * the chart keeps its place whatever its rank becomes; a new one takes the first place nobody
+ * holds; one that left gives its place up. Exported for tests.
+ */
+export function keepSlots(held: ReadonlyMap<string, number>, keys: string[]): Map<string, number> {
+  const next = new Map<string, number>();
+  for (const k of keys) {
+    const slot = held.get(k);
+    if (slot != null) {
+      next.set(k, slot);
+    }
+  }
+  const taken = new Set(next.values());
+  let free = 0;
+  for (const k of keys) {
+    if (next.has(k)) {
+      continue;
+    }
+    while (taken.has(free)) {
+      free += 1;
+    }
+    next.set(k, free);
+    taken.add(free);
+  }
+  return next;
+}
+
+/**
+ * Colour follows the series, never its rank: the place each key holds in `SERIES_COLORS` while
+ * it stays on the chart. A new `scope` (another grouping) starts over, and `null` for the keys
+ * (nothing to draw yet) keeps the places as they are, so a reload repaints nobody.
+ */
+export function useSeriesSlots(keys: string[] | null, scope: string): Map<string, number> {
+  const held = useRef<{ scope: string; slots: Map<string, number> }>({ scope, slots: new Map() });
+  if (held.current.scope !== scope) {
+    held.current = { scope, slots: new Map() };
+  }
+  if (keys) {
+    // The same keys give the same places, so rendering twice changes nothing.
+    held.current.slots = keepSlots(held.current.slots, keys);
+  }
+  return held.current.slots;
+}
+
 export interface Series {
   key: string;
   label: string;
@@ -107,6 +160,26 @@ export function segments(values: (number | null)[]): { runs: number[][]; dots: n
   return { runs, dots };
 }
 
+/**
+ * Series laid on top of each other, the first at the bottom: where each one's band starts and ends
+ * at every step. A step a series has nothing for adds nothing. Exported for tests.
+ */
+export function stack(values: (number | null)[][]): { base: number[]; top: number[] }[] {
+  const n = Math.max(0, ...values.map((v) => v.length));
+  const floor = new Array<number>(n).fill(0);
+  return values.map((v) => {
+    const base = floor.slice();
+    for (let i = 0; i < n; i++) {
+      floor[i] += Math.max(0, v[i] ?? 0);
+    }
+    return { base, top: floor.slice() };
+  });
+}
+
+/** How strong a line's fill is: a wash, never a block of colour. */
+const WASH = 0.1;
+const BAND = 0.18;
+
 export interface TimeSeriesProps {
   /** The figure's name for screen readers, and its visible title unless `hideTitle`. */
   title: string;
@@ -123,16 +196,25 @@ export interface TimeSeriesProps {
   empty?: string;
   /** Draw series that are zero throughout, for measurements where zero is a reading (metrics), not an absence (usage). */
   zeroIsData?: boolean;
+  /**
+   * The series are parts of one total (units by person, by node): each is a filled band on top of
+   * the one before it, so the top edge is the total and the tooltip adds it up.
+   */
+  stacked?: boolean;
 }
 
-/** Lines over time, one per series, with a crosshair that reads every series at once. */
-export function TimeSeries({ title, hideTitle, aside, series, start, step, format, formatTime, height = 200, empty = "Nothing was used in this range.", zeroIsData }: TimeSeriesProps) {
+/**
+ * Lines over time, one per series, with a crosshair that reads every series at once. A chart's
+ * only line is filled down to the axis; `stacked` series are bands, the first at the bottom.
+ */
+export function TimeSeries({ title, hideTitle, aside, series, start, step, format, formatTime, height = 200, empty = "Nothing was used in this range.", zeroIsData, stacked }: TimeSeriesProps) {
   const [plotRef, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
   const keys = useMemo(() => series.map((s) => s.key), [series]);
   const [focus, toggle] = useFocus(keys);
   const n = Math.max(0, ...series.map((s) => s.values.length));
-  const peak = Math.max(0, ...series.flatMap((s) => s.values.map((v) => v ?? 0)));
+  const bands = useMemo(() => (stacked && series.length > 1 ? stack(series.map((s) => s.values)) : null), [stacked, series]);
+  const peak = bands ? Math.max(0, ...bands[bands.length - 1].top) : Math.max(0, ...series.flatMap((s) => s.values.map((v) => v ?? 0)));
   const any = series.some((s) => s.values.some((v) => v != null));
   const { max, ticks } = niceScale(peak);
   const iw = Math.max(0, width - PAD.left - PAD.right);
@@ -150,6 +232,8 @@ export function TimeSeries({ title, hideTitle, aside, series, start, step, forma
   };
   // Draw the focused series last so it sits on top of the faded ones.
   const order = focus ? [...series.filter((s) => s.key !== focus), ...series.filter((s) => s.key === focus)] : series;
+  const at = (i: number, v: number) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`;
+  const faded = (key: string) => focus != null && focus !== key;
 
   return (
     <figure className="chart" aria-label={title}>
@@ -181,23 +265,68 @@ export function TimeSeries({ title, hideTitle, aside, series, start, step, forma
               </text>
             ))}
             {hover != null ? <line className="chart-cursor" x1={Math.round(x(hover)) + 0.5} x2={Math.round(x(hover)) + 0.5} y1={PAD.top} y2={PAD.top + ih} /> : null}
-            {order.map((s) => {
-              const dim = focus != null && focus !== s.key;
-              const { runs, dots } = segments(s.values);
-              const d = runs.map((r) => r.map((i, k) => `${k ? "L" : "M"}${x(i).toFixed(1)},${y(s.values[i] ?? 0).toFixed(1)}`).join("")).join("");
-              // A solid grey for faded series, so overlapping lines never stack into two greys.
-              const color = dim ? "var(--skeleton)" : s.color;
-              const at = hover != null ? s.values[hover] : null;
-              return (
-                <g key={s.key}>
-                  {d ? <path d={d} fill="none" stroke={color} strokeWidth={dim ? 1.5 : 2} strokeLinejoin="round" strokeLinecap="round" /> : null}
-                  {dots.map((i) => (
-                    <circle key={i} cx={x(i)} cy={y(s.values[i] ?? 0)} r={dim ? 2 : 2.5} fill={color} />
-                  ))}
-                  {hover != null && at != null && !dim ? <circle cx={x(hover)} cy={y(at)} r={3.5} fill={s.color} stroke="var(--card)" strokeWidth={2} /> : null}
-                </g>
-              );
-            })}
+            {bands ? (
+              <>
+                {series.map((s, k) => {
+                  if (n < 2) {
+                    return null;
+                  }
+                  const { base, top } = bands[k];
+                  const up = top.map((v, i) => `${i ? "L" : "M"}${at(i, v)}`).join("");
+                  const down = base.map((v, i) => `L${at(i, v)}`).reverse().join("");
+                  // A solid grey for faded bands, as for faded lines.
+                  return <path key={s.key} d={`${up}${down}Z`} fill={faded(s.key) ? "var(--skeleton)" : s.color} fillOpacity={faded(s.key) ? 1 : BAND} />;
+                })}
+                {/* The top band's line first: where a band is nothing, the one under it keeps its colour. */}
+                {series
+                  .map((s, k) => ({ s, ...bands[k] }))
+                  .reverse()
+                  .map(({ s, base, top }) => {
+                    const dim = faded(s.key);
+                    const color = dim ? "var(--skeleton)" : s.color;
+                    // Only where the band has some height at one end or the other: a part that is nothing draws nothing.
+                    let d = "";
+                    let open = false;
+                    for (let i = 0; i < n - 1; i++) {
+                      const here = top[i] > base[i] || top[i + 1] > base[i + 1];
+                      if (here) {
+                        d += `${open ? "" : `M${at(i, top[i])}`}L${at(i + 1, top[i + 1])}`;
+                      }
+                      open = here;
+                    }
+                    const lone = n === 1 && top[0] > base[0];
+                    const on = hover != null && !dim && top[hover] > base[hover];
+                    return (
+                      <g key={s.key}>
+                        {d ? <path d={d} fill="none" stroke={color} strokeWidth={dim ? 1.5 : 2} strokeLinejoin="round" strokeLinecap="round" /> : null}
+                        {lone ? <circle cx={x(0)} cy={y(top[0])} r={dim ? 2 : 2.5} fill={color} /> : null}
+                        {on ? <circle cx={x(hover)} cy={y(top[hover])} r={4} fill={s.color} stroke="var(--card)" strokeWidth={2} /> : null}
+                      </g>
+                    );
+                  })}
+              </>
+            ) : (
+              order.map((s) => {
+                const dim = faded(s.key);
+                const { runs, dots } = segments(s.values);
+                const d = runs.map((r) => r.map((i, k) => `${k ? "L" : "M"}${at(i, s.values[i] ?? 0)}`).join("")).join("");
+                // A chart's only line is filled down to the axis. Several lines would wash over each other.
+                const wash = series.length === 1 ? runs.map((r) => `${r.map((i, k) => `${k ? "L" : "M"}${at(i, s.values[i] ?? 0)}`).join("")}L${at(r[r.length - 1], 0)}L${at(r[0], 0)}Z`).join("") : "";
+                // A solid grey for faded series, so overlapping lines never stack into two greys.
+                const color = dim ? "var(--skeleton)" : s.color;
+                const v = hover != null ? s.values[hover] : null;
+                return (
+                  <g key={s.key}>
+                    {wash ? <path d={wash} fill={s.color} fillOpacity={WASH} /> : null}
+                    {d ? <path d={d} fill="none" stroke={color} strokeWidth={dim ? 1.5 : 2} strokeLinejoin="round" strokeLinecap="round" /> : null}
+                    {dots.map((i) => (
+                      <circle key={i} cx={x(i)} cy={y(s.values[i] ?? 0)} r={dim ? 2 : 2.5} fill={color} />
+                    ))}
+                    {hover != null && v != null && !dim ? <circle cx={x(hover)} cy={y(v)} r={4} fill={s.color} stroke="var(--card)" strokeWidth={2} /> : null}
+                  </g>
+                );
+              })
+            )}
           </svg>
         ) : null}
         {hover != null && !blank ? (
@@ -215,6 +344,12 @@ export function TimeSeries({ title, hideTitle, aside, series, start, step, forma
                   </div>
                 );
               })}
+            {bands && !focus ? (
+              <div className="chart-tip-row is-total">
+                Total
+                <b>{format(bands[bands.length - 1].top[hover] ?? 0)}</b>
+              </div>
+            ) : null}
           </div>
         ) : null}
       </div>

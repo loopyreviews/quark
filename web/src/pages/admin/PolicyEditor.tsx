@@ -11,11 +11,11 @@ import { POLICY_GROUPS, fieldText, originOf, parseField, type FieldInfo, type Po
 
 type Value = Policy[PolicyKey];
 
-const PRIORITY_OPTIONS: { value: Priority; title: string; desc: string; icon: "arrow-narrow-down" | "arrow-right" | "arrow-narrow-up" | "alert-triangle" }[] = [
-  { value: "low", title: "Low", desc: "Only background work", icon: "arrow-narrow-down" },
-  { value: "normal", title: "Normal", desc: "Up to the default", icon: "arrow-right" },
-  { value: "high", title: "High", desc: "Ahead of normal work", icon: "arrow-narrow-up" },
-  { value: "urgent", title: "Urgent", desc: "First in the queue", icon: "alert-triangle" },
+const PRIORITY_OPTIONS: { value: Priority; title: string; icon: "arrow-narrow-down" | "arrow-right" | "arrow-narrow-up" | "alert-triangle" }[] = [
+  { value: "low", title: "Low", icon: "arrow-narrow-down" },
+  { value: "normal", title: "Normal", icon: "arrow-right" },
+  { value: "high", title: "High", icon: "arrow-narrow-up" },
+  { value: "urgent", title: "Urgent", icon: "alert-triangle" },
 ];
 
 export interface PolicyEditorProps {
@@ -33,7 +33,7 @@ function Control({ f, value, save, disabled }: { f: FieldInfo; value: Value; sav
     return <AutoSwitch label={f.label} checked={value as boolean} disabled={disabled} save={(v) => save(v)} />;
   }
   if (f.kind === "priority") {
-    return <AutoPicker label={f.label} value={value as Priority} options={PRIORITY_OPTIONS} disabled={disabled} save={(v) => save(v)} menuWidth={260} />;
+    return <AutoPicker label={f.label} value={value as Priority} options={PRIORITY_OPTIONS} disabled={disabled} save={(v) => save(v)} />;
   }
   const placeholder = f.nullable ? (f.kind === "pools" ? "Every pool" : "No limit") : undefined;
   return (

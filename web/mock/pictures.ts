@@ -185,7 +185,7 @@ export async function pictureRoute(c: PictureContext): Promise<boolean> {
 function seed(world: World, m: WeakMap<Account, Picture>) {
   const art: [string, () => Buffer][] = [
     ["grace", () => png(128, [0x2f, 0x6f, 0x5e], (x, y) => (Math.hypot(x - 64, y - 64) < 34 ? [0xe9, 0xc4, 0x6a] : null))],
-    ["linus", () => png(128, [0x3b, 0x4a, 0x9c], (x, y) => (Math.abs(x - 64) + Math.abs(y - 64) < 40 ? [0xf2, 0xf2, 0xf1] : null))],
+    ["linus", () => png(128, [0x6d, 0x3f, 0x8c], (x, y) => (Math.abs(x - 64) + Math.abs(y - 64) < 40 ? [0xf2, 0xf2, 0xf1] : null))],
     ["noor", () => png(128, [0xc2, 0x5b, 0x3f], (x, y) => (Math.floor(y / 32) % 2 === 0 && x > 24 && x < 104 ? [0xf6, 0xd8, 0xc8] : null))],
   ];
   for (const [username, draw] of art) {

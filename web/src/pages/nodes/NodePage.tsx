@@ -178,7 +178,7 @@ export function NodePage({ name }: { name: string }) {
   return (
     <Page>
       <PageHeader
-        title={<span className="mono">{n.name}</span>}
+        title={n.name}
         back={back}
         lead={
           <>

@@ -19,6 +19,7 @@ import { Meter } from "../ui/Meter.tsx";
 import { Menu, MenuHeading, MenuOption, MenuRow, MenuSeparator, Modal, Submenu, Tooltip, useMenu, useToast } from "../ui/overlay.tsx";
 import { Card, EmptyState, ErrorLine, ErrorState, Kv, Page, PageHeader, Row, Rows, RowsSkeleton, Section, SettingRow, Settings, Stat, Stats, StatsSkeleton } from "../ui/page.tsx";
 import { Elapsed, RelativeTime } from "../ui/RelativeTime.tsx";
+import { StepActions, Steps } from "../ui/steps.tsx";
 import { ResourceBlocks } from "./ResourceKit.tsx";
 import { KitPart2 } from "./KitPart2.tsx";
 
@@ -66,6 +67,7 @@ const SWATCHES = [
   ["--series-4", "Series 4"],
   ["--series-5", "Series 5"],
   ["--series-6", "Series 6"],
+  ["--series-7", "Series 7"],
 ];
 
 const ESC = "\x1b";
@@ -158,7 +160,7 @@ function Marks() {
       <Line label="Badges">
         <Badge tone="red">URGENT</Badge>
         <Badge tone="orange">HIGH</Badge>
-        <Badge tone="blue">NORMAL</Badge>
+        <Badge tone="grey">NORMAL</Badge>
         <Badge tone="grey">LOW</Badge>
         <Badge tone="yellow">P2</Badge>
         <Badge tone="green" icon="check">
@@ -248,10 +250,10 @@ function Fields() {
             value={p}
             onChange={setP}
             options={[
-              { value: "low", title: "Low", desc: "Starts after everything else that waits.", icon: "arrow-down" },
-              { value: "normal", title: "Normal", desc: "The default. First come, first served.", icon: "list" },
-              { value: "high", title: "High", desc: "Goes ahead of normal and low work.", icon: "arrow-up" },
-              { value: "urgent", title: "Urgent", desc: "Goes first, and may stop preemptible work.", icon: "alarm" },
+              { value: "low", title: "Low", icon: "arrow-down" },
+              { value: "normal", title: "Normal", icon: "list" },
+              { value: "high", title: "High", icon: "arrow-up" },
+              { value: "urgent", title: "Urgent", icon: "alarm" },
             ]}
           />
         </div>
@@ -324,12 +326,12 @@ function Overlays() {
         </Button>
         <Menu anchor={menu.anchor} open={menu.open} onClose={menu.close} label="Example menu" width={240}>
           <MenuHeading>train-resnet</MenuHeading>
-          <Submenu icon="flag" label="Priority" width={300}>
-            <MenuOption icon="arrow-up" title="High" desc="Goes ahead of normal and low work." selected onSelect={menu.close} />
-            <MenuOption icon="list" title="Normal" desc="The default. First come, first served." onSelect={menu.close} />
+          <Submenu icon="flag" label="Priority" width={180}>
+            <MenuOption icon="arrow-up" title="High" selected onSelect={menu.close} />
+            <MenuOption icon="list" title="Normal" onSelect={menu.close} />
           </Submenu>
           <MenuRow icon="player-pause" label="Hold" onSelect={menu.close} />
-          <MenuRow icon="copy" label="Copy ID" detail={<span className="mono">j-4k2x9a</span>} onSelect={menu.close} />
+          <MenuRow icon="copy" label="Copy ID" detail={<span className="handle">j-4k2x9a</span>} onSelect={menu.close} />
           <MenuSeparator />
           <MenuRow icon="ban" label="Cancel" danger onSelect={menu.close} />
         </Menu>
@@ -405,7 +407,7 @@ function Lists() {
               line={<Badge tone="orange">HIGH</Badge>}
               sub={
                 <>
-                  <span className="mono">j-4k2x9a</span> · ada · 2 × 16 cores · 128 GiB · 4 GPUs
+                  <span className="handle">j-4k2x9a</span> · ada · 2 × 16 cores · 128 GiB · 4 GPUs
                 </>
               }
               end={
@@ -530,9 +532,9 @@ function Meters() {
         <Meter label="This month" figure={<>3,920<span className="soft"> CU, no limit</span></>} segments={[{ label: "Used", value: 3920, color: "var(--ink)" }]} scale={5000} format={(n) => `${cu(n)} CU`} />
       </div>
       <div className="grid-3">
-        <Meter compact label="CPU" aside="62 of 220 cores" segments={[{ label: "Allocated", value: 62, color: "var(--series-2)" }]} limit={220} />
-        <Meter compact label="Memory" aside="448 of 1,392 GiB" segments={[{ label: "Allocated", value: 448, color: "var(--series-2)" }]} limit={1392} />
-        <Meter compact label="GPUs" aside="13 of 16" segments={[{ label: "Allocated", value: 13, color: "var(--series-2)" }]} limit={16} />
+        <Meter compact label="CPU" aside="62 of 220 cores" segments={[{ label: "Allocated", value: 62, color: "var(--series-1)" }]} limit={220} />
+        <Meter compact label="Memory" aside="448 of 1,392 GiB" segments={[{ label: "Allocated", value: 448, color: "var(--series-1)" }]} limit={1392} />
+        <Meter compact label="GPUs" aside="13 of 16" segments={[{ label: "Allocated", value: 13, color: "var(--series-1)" }]} limit={16} />
       </div>
     </Block>
   );
@@ -588,7 +590,7 @@ function Logs() {
         status={
           live ? (
             <>
-              <span className="state-dot" style={{ background: "var(--info-dot)" }} /> Following
+              <span className="state-dot is-following" /> Following
             </>
           ) : null
         }
@@ -670,6 +672,43 @@ function FormDemo() {
   );
 }
 
+const KIT_STEPS = [
+  { key: "details", label: "Details" },
+  { key: "resources", label: "Resources" },
+  { key: "queue", label: "Queue" },
+  { key: "review", label: "Review" },
+] as const;
+type KitStep = (typeof KIT_STEPS)[number]["key"];
+
+/** A creation flow in steps: the rail, and the actions under each step. */
+function StepsDemo() {
+  const [step, setStep] = useState<KitStep>("resources");
+  const [reached, setReached] = useState(1);
+  const at = KIT_STEPS.findIndex((s) => s.key === step);
+  const go = (to: KitStep) => {
+    setStep(to);
+    setReached((r) => Math.max(r, KIT_STEPS.findIndex((s) => s.key === to)));
+  };
+  return (
+    <Block title="Steps">
+      <form
+        className="wizard"
+        style={{ gridTemplateColumns: "152px minmax(0, 1fr)" }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          go(KIT_STEPS[Math.min(at + 1, KIT_STEPS.length - 1)].key);
+        }}
+      >
+        <Steps steps={[...KIT_STEPS]} current={step} reached={reached} onGo={go} label="Example steps" />
+        <div className="wizard-main">
+          <p className="soft">A step is left with Next once its fields are right; a step ahead opens only once it has been reached.</p>
+          <StepActions onCancel={() => go("details")} onPrevious={at > 0 ? () => go(KIT_STEPS[at - 1].key) : undefined} next={step === "review" ? "Submit" : "Next"} nextIcon={step === "review" ? "player-play" : undefined} />
+        </div>
+      </form>
+    </Block>
+  );
+}
+
 export default function Kit() {
   useTitle("Kit");
   return (
@@ -689,7 +728,10 @@ export default function Kit() {
           <span style={{ fontSize: 15 }}>Section title, Geist 15</span>
           <span>Body, Geist 13.5. Emphasis comes from ink level, not weight.</span>
           <span className="soft">Soft ink, for the line under a name.</span>
-          <span className="mono">JetBrains Mono for ids, images and commands: j-4k2x9a</span>
+          <span className="mono">JetBrains Mono for images and commands: python train.py</span>
+          <span>
+            Geist 200 for usernames, ids and hosts in a line: <span className="handle">j-4k2x9a</span>
+          </span>
         </div>
       </Block>
       <Brand />
@@ -697,6 +739,7 @@ export default function Kit() {
       <Marks />
       <Fields />
       <FormDemo />
+      <StepsDemo />
       <Overlays />
       <Lists />
       <Section title="Empty, error and loading">

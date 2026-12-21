@@ -160,7 +160,7 @@ function AddPerson({ open, onClose, onCreated }: { open: boolean; onClose: () =>
       }
     >
       <div className="stack is-form">
-        <TextField label="Username" placeholder="grace" mono autoComplete="off" {...form.field("username")} />
+        <TextField label="Username" placeholder="grace" autoComplete="off" {...form.field("username")} />
         <TextField label="Name" placeholder="Grace Hale" {...form.field("display_name")} />
         <TextField label="Email" placeholder="grace@example.com" autoComplete="off" {...form.field("email")} />
         <Picker label="Role" showLabel value={form.values.role} onChange={(v) => form.set("role", v)} options={ROLE_OPTIONS} />
@@ -205,7 +205,7 @@ function PersonRow({ u, usage, me }: { u: User; usage?: UserUsage; me: string })
       }
       sub={
         <>
-          <span className="mono">{u.username}</span> · {lastSeen(u, now)}
+          <span className="handle">{u.username}</span> · {lastSeen(u, now)}
         </>
       }
       end={

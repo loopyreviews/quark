@@ -232,8 +232,10 @@ const SHOTS = [
     {
       wait: 1200,
       act: async (p) => {
+        // The second of its four steps, where the estimate has something to say.
         await typeInto(p, "Name", "train-resnet");
         await typeInto(p, "Image", "ada/trainer:1.4");
+        await p.keyboard.press("Enter");
         await typeInto(p, "Memory", "64Gi");
         await typeInto(p, "Time limit", "12h");
       },

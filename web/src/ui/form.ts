@@ -213,6 +213,12 @@ export function useForm<V extends Record<string, unknown>>({ initial, rules = {}
 
   const valid = Object.keys(problems).length === 0;
 
+  /** Whether any of these fields has a problem, shown or not: one step of a longer form. */
+  const wrong = (ks: readonly K[]): boolean => ks.some((k) => problems[k] !== undefined);
+
+  /** Lets these fields speak, as leaving each of them would: what "Next" does for its own step. */
+  const touch = (ks: readonly K[]) => setTouched((t) => (ks.every((k) => t[k]) ? t : { ...t, ...Object.fromEntries(ks.map((k) => [k, true])) }));
+
   /**
    * Runs `send` when every field is fine. A failure maps onto the fields and the form's line; an
    * abort (the form went away) is ignored. Returns whether `send` succeeded.
@@ -246,5 +252,20 @@ export function useForm<V extends Record<string, unknown>>({ initial, rules = {}
     setServer({ fields: {}, line: null });
   };
 
-  return { values, set, field, errorOf, valid, busy, submitted, submit, reset, serverLine: server.line, setServerLine: (line: string | null) => setServer((s) => ({ ...s, line })) };
+  return {
+    values,
+    set,
+    field,
+    errorOf,
+    valid,
+    wrong,
+    touch,
+    busy,
+    submitted,
+    submit,
+    reset,
+    serverFields: server.fields,
+    serverLine: server.line,
+    setServerLine: (line: string | null) => setServer((s) => ({ ...s, line })),
+  };
 }

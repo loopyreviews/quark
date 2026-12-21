@@ -44,7 +44,7 @@ function ControlRow({ c, onDelete }: { c: Control; onDelete: () => void }) {
       name={c.spec.title ?? c.spec.name}
       sub={
         <>
-          {url ? <span className="mono">{hostOf(url.url)}</span> : "No address"} · {controlLine(c)}
+          {url ? <span className="handle">{hostOf(url.url)}</span> : "No address"} · {controlLine(c)}
           {c.expires_at ? (
             <>
               {" "}
@@ -71,7 +71,7 @@ function ControlRow({ c, onDelete }: { c: Control; onDelete: () => void }) {
             <MenuRow
               icon="copy"
               label="Copy ID"
-              detail={<span className="mono">{c.id}</span>}
+              detail={<span className="handle">{c.id}</span>}
               onSelect={() => {
                 menu.close();
                 void copyText(c.id);

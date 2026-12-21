@@ -51,6 +51,11 @@
 .choice.is-on .choice-icon {
   color: var(--ink);
 }
+/* A maker's logo keeps its own colours, chosen or not. It is drawn a little wider than a line
+   icon and takes the same room, so the titles of a list still start on one line. */
+.choice-icon.is-brand {
+  margin: -1px -1.5px 0;
+}
 .choice-text {
   display: flex;
   flex: 1;
@@ -583,6 +588,6 @@
 .card-pad.is-snug-top {
   padding-top: 4px;
 }
-.state-dot.is-info {
-  background: var(--info-dot);
+.state-dot.is-following {
+  background: var(--ok-dot);
 }

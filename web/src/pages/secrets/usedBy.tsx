@@ -73,7 +73,7 @@ export function UsedBy({ ids, names, none = "Nothing uses it." }: { ids: string[
                 {n.name}
               </a>
             ) : (
-              <span className="mono">{n?.name ?? id}</span>
+              <span>{n?.name ?? id}</span>
             )}
           </Fragment>
         );

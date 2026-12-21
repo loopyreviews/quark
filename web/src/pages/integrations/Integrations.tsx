@@ -10,9 +10,8 @@ import { useTitle } from "../../shell/frame.tsx";
 import { Notice } from "../../ui/blocks.tsx";
 import { PartOff, isOff } from "../../ui/PartOff.tsx";
 import { Button } from "../../ui/controls.tsx";
-import { Icon } from "../../ui/icons/Icon.tsx";
 import { Card, EmptyState, ErrorState, Page, PageHeader, Row, Rows, RowsSkeleton, Section } from "../../ui/page.tsx";
-import { IntegrationState, kindOf } from "./parts.tsx";
+import { IntegrationState, KindMark, kindOf } from "./parts.tsx";
 
 function IntegrationRow({ i }: { i: Integration }) {
   const k = kindOf(i.kind);
@@ -21,13 +20,13 @@ function IntegrationRow({ i }: { i: Integration }) {
       href={paths.integration(i.id)}
       lead={
         <span className="row-icon" aria-hidden="true">
-          <Icon name={k.icon} size={15} />
+          <KindMark kind={i.kind} />
         </span>
       }
       name={i.name}
       sub={
         <>
-          <span className="mono">{i.domain}</span> · {k.title} · {i.hostnames ? `${plural(i.hostnames, "hostname")} published` : "nothing published"}
+          <span className="handle">{i.domain}</span> · {k.title} · {i.hostnames ? `${plural(i.hostnames, "hostname")} published` : "nothing published"}
         </>
       }
       end={<IntegrationState i={i} />}

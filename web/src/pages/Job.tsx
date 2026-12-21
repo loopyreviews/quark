@@ -71,13 +71,12 @@ function Actions({ job, actions }: { job: JobT; actions: ReturnType<typeof useJo
       <IconButton ref={menu.anchor} icon="dots" label="More actions" aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle} />
       <Menu anchor={menu.anchor} open={menu.open} onClose={menu.close} label="Job actions" align="end" width={220}>
         {job.state === "queued" ? (
-          <Submenu icon="flag" label="Priority" width={300}>
+          <Submenu icon="flag" label="Priority" width={180}>
             {PRIORITIES.map((p) => (
               <MenuOption
                 key={p}
                 icon={PRIORITY[p].icon}
                 title={PRIORITY_NAME[p]}
-                desc={PRIORITY[p].desc}
                 selected={p === priority}
                 onSelect={() => {
                   menu.close();
@@ -102,7 +101,7 @@ function Actions({ job, actions }: { job: JobT; actions: ReturnType<typeof useJo
         <MenuRow
           icon="copy"
           label="Copy ID"
-          detail={<span className="mono">{job.id}</span>}
+          detail={<span className="handle">{job.id}</span>}
           onSelect={() => {
             menu.close();
             void copyText(job.id);
@@ -288,7 +287,7 @@ function Logs({ job }: { job: JobT }) {
       </>
     ) : stream.status === "streaming" && follow ? (
       <>
-        <span className="state-dot" style={{ background: "var(--info-dot)" }} /> Following
+        <span className="state-dot is-following" /> Following
       </>
     ) : stream.status === "error" ? (
       <>
@@ -334,7 +333,7 @@ function Logs({ job }: { job: JobT }) {
               label="Attempt"
               value={String(attempt)}
               onChange={(v) => setAttempt(Number(v))}
-              options={Array.from({ length: job.attempt }, (_, i) => ({ value: String(i + 1), title: `Attempt ${i + 1}`, desc: i + 1 === job.attempt ? "The latest" : undefined }))}
+              options={Array.from({ length: job.attempt }, (_, i) => ({ value: String(i + 1), title: `Attempt ${i + 1}`, hint: i + 1 === job.attempt ? "Latest" : undefined }))}
             />
           ) : null}
           {workers > 1 ? (
@@ -343,7 +342,7 @@ function Logs({ job }: { job: JobT }) {
               label="Worker"
               value={worker}
               onChange={setWorker}
-              options={[{ value: "all", title: "All workers", desc: "Each line marked with its worker." }, ...Array.from({ length: workers }, (_, i) => ({ value: String(i), title: `Worker ${i}` }))]}
+              options={[{ value: "all", title: "All workers" }, ...Array.from({ length: workers }, (_, i) => ({ value: String(i), title: `Worker ${i}` }))]}
             />
           ) : null}
         </div>

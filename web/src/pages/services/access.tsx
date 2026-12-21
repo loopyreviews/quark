@@ -29,7 +29,7 @@ export function PeopleField({ chosen, onChange, owner }: { chosen: string[]; onC
             label="Add a person"
             value={"" as string}
             onChange={(u) => u && onChange([...chosen, u])}
-            options={[{ value: "", title: "Add a person" }, ...others.map((p) => ({ value: p.username, title: p.display_name || p.username, desc: p.username }))]}
+            options={[{ value: "", title: "Add a person" }, ...others.map((p) => ({ value: p.username, title: p.display_name || p.username, hint: <span className="handle">{p.username}</span> }))]}
           />
         </div>
       ) : null}
@@ -41,7 +41,7 @@ export function SecretField({ secret, name, value }: { secret: FieldBinding<stri
   const secrets = useResource((signal) => listSecrets({ signal }), []);
   const options = [
     ...(secrets.data ?? []).map((s) => ({ value: s.name, title: s.name, icon: "key" as const })),
-    { value: NEW_SECRET, title: "New secret", desc: "Set the password here; it is stored encrypted.", icon: "plus" as const },
+    { value: NEW_SECRET, title: "New secret", icon: "plus" as const },
   ];
   return (
     <div className="stack gap-10">

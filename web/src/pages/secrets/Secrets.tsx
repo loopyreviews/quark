@@ -174,7 +174,7 @@ function SecretRow({ secret, names, canWrite, onReplace, onDelete }: { secret: S
           <Icon name="key" size={15} />
         </span>
       }
-      name={<span className="mono">{secret.name}</span>}
+      name={secret.name}
       sub={
         <>
           {used.length ? (
@@ -213,7 +213,7 @@ function SecretRow({ secret, names, canWrite, onReplace, onDelete }: { secret: S
                 icon="trash"
                 label="Delete"
                 danger
-                detail={used.length ? `In use by ${plural(used.length, "workload")}` : undefined}
+                note={used.length ? `In use by ${plural(used.length, "workload")}` : undefined}
                 onSelect={() => {
                   menu.close();
                   onDelete();

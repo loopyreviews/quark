@@ -87,11 +87,28 @@ function menuKeys(e: React.KeyboardEvent, root: HTMLElement | null) {
   }
 }
 
+/**
+ * One row is lit at a time, and only the one being pointed at: the pointer takes the keyboard's
+ * place on the row it is over, so a row the keys had reached does not stay lit beside it. Not
+ * while a filter is being typed into, which keeps the keys.
+ */
+function followPointer(e: React.PointerEvent<HTMLElement>) {
+  if (e.pointerType !== "mouse" || document.activeElement instanceof HTMLInputElement) {
+    return;
+  }
+  const row = (e.target as Element).closest<HTMLElement>("[role^=menuitem]:not([aria-disabled=true])");
+  if (row && row !== document.activeElement && e.currentTarget.contains(row)) {
+    row.focus({ preventScroll: true });
+  }
+}
+
 export interface MenuProps {
   anchor: RefObject<HTMLElement | null>;
   open: boolean;
   onClose: () => void;
   width?: number;
+  /** In place of `width`: as wide as its longest row, and never narrower than this. */
+  minWidth?: number;
   align?: "start" | "end";
   label: string;
   /** Focus the first item on open. Off for menus that focus their own search. */
@@ -99,7 +116,7 @@ export interface MenuProps {
   children: ReactNode;
 }
 
-export function Menu({ anchor, open, onClose, width, align = "start", label, autoFocus = true, children }: MenuProps) {
+export function Menu({ anchor, open, onClose, width, minWidth, align = "start", label, autoFocus = true, children }: MenuProps) {
   const panel = useRef<HTMLDivElement>(null);
   const pos = useAnchoredPosition(anchor, panel, open, align);
 
@@ -149,8 +166,9 @@ export function Menu({ anchor, open, onClose, width, align = "start", label, aut
       role="menu"
       aria-label={label}
       className={`menu ${pos ? "is-placed" : ""}`}
-      style={{ width: width ?? 232, top: pos?.top ?? -9999, left: pos?.left ?? -9999 }}
+      style={{ ...(minWidth === undefined ? { width: width ?? 232 } : { width: "max-content", minWidth }), top: pos?.top ?? -9999, left: pos?.left ?? -9999 }}
       onKeyDown={(e) => menuKeys(e, panel.current)}
+      onPointerMove={followPointer}
     >
       {children}
     </div>,
@@ -171,14 +189,15 @@ export interface OptionProps {
   icon?: IconName;
   iconColor?: string;
   title: string;
-  desc?: string;
+  /** A short value at the row's end: a unit's example, a username, a date. Never a sentence. */
+  hint?: ReactNode;
   selected?: boolean;
   disabled?: boolean;
   onSelect: () => void;
 }
 
-/** A choice: an icon, the title and a one-line description, a check on the chosen one. */
-export function MenuOption({ icon, iconColor, title, desc, selected, disabled, onSelect }: OptionProps) {
+/** A choice: one line with an icon and its name, a short value at the end, a check on the chosen one. */
+export function MenuOption({ icon, iconColor, title, hint, selected, disabled, onSelect }: OptionProps) {
   return (
     <button
       type="button"
@@ -190,23 +209,28 @@ export function MenuOption({ icon, iconColor, title, desc, selected, disabled, o
     >
       {icon ? (
         <span className="menu-option-icon" style={iconColor ? { color: iconColor } : undefined}>
-          <Icon name={icon} size={15} />
+          <Icon name={icon} size={16} />
         </span>
       ) : null}
-      <span className="menu-option-text">
-        <span className="menu-option-title">{title}</span>
-        {desc ? <span className="menu-option-desc">{desc}</span> : null}
+      <span className="menu-option-title">{title}</span>
+      {hint ? <span className="menu-option-hint">{hint}</span> : null}
+      <span className="menu-check" aria-hidden="true">
+        {selected ? <Icon name="check" size={16} stroke={1.8} /> : null}
       </span>
-      {selected ? <Icon name="check" size={14} stroke={2} className="menu-check" /> : null}
     </button>
   );
 }
 
-/** An action: one line, an icon, an optional detail on the right. Danger rows go last, in red. */
+/**
+ * An action: one line, an icon, an optional value at its end (`detail`: an id, a count), cut with
+ * an ellipsis where the menu is too narrow for it. `note` is a second line under the label, for
+ * why the action is held back ("Mounted by 2 workloads"). Danger rows go last, in red.
+ */
 export function MenuRow({
   icon,
   label,
   detail,
+  note,
   danger,
   disabled,
   onSelect,
@@ -214,6 +238,7 @@ export function MenuRow({
   icon?: IconName;
   label: string;
   detail?: ReactNode;
+  note?: ReactNode;
   danger?: boolean;
   disabled?: boolean;
   onSelect: () => void;
@@ -223,11 +248,18 @@ export function MenuRow({
       type="button"
       role="menuitem"
       aria-disabled={disabled || undefined}
-      className={`menu-row ${danger ? "is-danger" : ""}`}
+      className={`menu-row ${danger ? "is-danger" : ""} ${note ? "has-note" : ""}`}
       onClick={() => !disabled && onSelect()}
     >
-      {icon ? <Icon name={icon} size={14} /> : null}
-      <span>{label}</span>
+      {icon ? <Icon name={icon} size={16} /> : null}
+      {note ? (
+        <span className="menu-row-text">
+          <span>{label}</span>
+          <span className="menu-row-note">{note}</span>
+        </span>
+      ) : (
+        <span className="menu-row-label">{label}</span>
+      )}
       {detail ? <span className="menu-row-detail">{detail}</span> : null}
     </button>
   );
@@ -306,9 +338,9 @@ export function Submenu({ icon, label, width = 220, children }: { icon?: IconNam
           }
         }}
       >
-        {icon ? <Icon name={icon} size={14} /> : null}
-        <span>{label}</span>
-        <Icon name="chevron-right" size={13} className="menu-row-chev" />
+        {icon ? <Icon name={icon} size={16} /> : null}
+        <span className="menu-row-label">{label}</span>
+        <Icon name="chevron-right" size={16} className="menu-row-chev" />
       </button>
       {open
         ? createPortal(
@@ -320,6 +352,7 @@ export function Submenu({ icon, label, width = 220, children }: { icon?: IconNam
               style={{ width: pos?.width ?? width, top: pos?.top ?? -9999, left: pos?.left ?? -9999 }}
               onPointerEnter={hoverOpen}
               onPointerLeave={hoverClose}
+              onPointerMove={followPointer}
               onKeyDown={(e) => {
                 if (e.key === "ArrowLeft" || e.key === "Escape") {
                   e.stopPropagation();

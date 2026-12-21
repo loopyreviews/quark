@@ -19,7 +19,7 @@ function NodeCard({ node }: { node: Node }) {
   return (
     <a href={href} className="link-card" onClick={(e) => linkClick(e, href)} aria-label={`Node ${node.name}`}>
       <div className="link-card-head">
-        <span className="link-card-title mono">{node.name}</span>
+        <span className="link-card-title">{node.name}</span>
         <PoolChip pool={node.pool} />
         <NodeState node={node} />
         <Icon name="chevron-right" size={14} className="row-chev" />

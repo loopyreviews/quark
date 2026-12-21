@@ -9,7 +9,7 @@ import { useResource } from "../../lib/resource.ts";
 import { navigate, paths, useLocation } from "../../router.ts";
 import { useMe } from "../../session.tsx";
 import { useTitle } from "../../shell/frame.tsx";
-import { TimeSeries, type Series } from "../../ui/charts.tsx";
+import { SERIES_COLORS, TimeSeries, useSeriesSlots, type Series } from "../../ui/charts.tsx";
 import { Avatar } from "../../ui/controls.tsx";
 import { Segmented } from "../../ui/fields.tsx";
 import { Bone, Card, EmptyState, ErrorState, Page, PageHeader, RowsSkeleton, Section } from "../../ui/page.tsx";
@@ -17,7 +17,8 @@ import { SortTable, type Column } from "../../ui/SortTable.tsx";
 import { RANGES, STEPS, pickStep, stepsFor, topLines, unitSentence, windowFor, type RangeKey, type StepKey } from "./cu.ts";
 import { WindowCell, WindowMeter } from "./parts.tsx";
 
-const COLORS = ["var(--series-2)", "var(--series-3)", "var(--series-4)", "var(--series-5)", "var(--series-6)"];
+/** How many named lines the chart draws; the rest are summed into "Others". */
+const LINES = 5;
 
 const GROUP_LABEL: Record<UsageGroup, string> = { total: "Total", user: "People", node: "Nodes", kind: "Kind", workload: "Workloads" };
 
@@ -76,7 +77,7 @@ function UsageChart({ admin }: { admin: boolean }) {
   const series = useResource((signal) => getUsageSeries({ group, from: win.from, to: win.to, step: win.step }, { signal }), [group, win], {
     live: { topics: ["usage"] },
   });
-  const lines = useMemo(() => topLines(series.data?.series ?? [], 5), [series.data]);
+  const lines = useMemo(() => topLines(series.data?.series ?? [], LINES), [series.data]);
   const names = useWorkloadNames(group === "workload" ? lines.filter((l) => !l.others).map((l) => l.key) : []);
 
   const label = (key: string, others?: boolean) => {
@@ -94,10 +95,12 @@ function UsageChart({ admin }: { admin: boolean }) {
         return key;
     }
   };
+  // Loading keeps the last places, so a new range repaints nobody who is still on the chart.
+  const slots = useSeriesSlots(series.data ? lines.filter((l) => !l.others).map((l) => l.key) : null, group);
   const drawn: Series[] = lines.map((l, i) => ({
     key: l.key,
     label: label(l.key, l.others),
-    color: l.others ? "var(--ink-faint)" : group === "total" ? "var(--series-2)" : COLORS[i % COLORS.length],
+    color: l.others ? "var(--ink-faint)" : SERIES_COLORS[slots.get(l.key) ?? i],
     values: l.values,
   }));
   const formatTime = (ms: number) => {
@@ -133,6 +136,7 @@ function UsageChart({ admin }: { admin: boolean }) {
             formatTime={formatTime}
             height={240}
             empty="Nothing was used in this range."
+            stacked={group !== "total"}
           />
         )}
       </div>
@@ -150,7 +154,7 @@ const PEOPLE: Column<UserUsage>[] = [
       <span className="cell-person">
         <Avatar name={u.display_name} seed={u.username} src={u.avatar_url} size={22} />
         <span>{u.display_name}</span>
-        <span className="soft mono">{u.username}</span>
+        <span className="handle">{u.username}</span>
       </span>
     ),
   },
@@ -163,7 +167,7 @@ const PEOPLE: Column<UserUsage>[] = [
 ];
 
 const NODES: Column<NodeUsage>[] = [
-  { key: "node", label: "Node", wide: true, sort: (n) => n.node, render: (n) => <span className="mono">{n.node}</span> },
+  { key: "node", label: "Node", wide: true, sort: (n) => n.node, render: (n) => n.node },
   { key: "rate", label: "Rate", num: true, sort: (n) => n.rate, render: (n) => `${cu(n.rate)} of ${rate(n.capacity_rate)}` },
   { key: "week", label: "Week", num: true, sort: (n) => n.week, render: (n) => cu(n.week) },
   { key: "month", label: "Month", num: true, sort: (n) => n.month, render: (n) => cu(n.month) },

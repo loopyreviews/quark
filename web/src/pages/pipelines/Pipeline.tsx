@@ -267,7 +267,7 @@ export function PipelinePage({ name }: { name: string }) {
                     </span>
                   }
                   name={c.spec.title ?? c.spec.name}
-                  sub={<span className="mono">{c.urls[0]?.url.replace(/^https?:\/\//, "") ?? "No address"}</span>}
+                  sub={c.urls[0] ? <span className="handle">{c.urls[0].url.replace(/^https?:\/\//, "")}</span> : "No address"}
                   end={c.urls[0] ? <CopyButton text={c.urls[0].url} size="chip" label="Copy URL" /> : undefined}
                 />
               ))}

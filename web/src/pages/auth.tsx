@@ -122,7 +122,7 @@ export function Setup() {
         <p className="standalone-line">Create the first admin. The setup token is in the server's log from its first start, and in the quark-setup secret.</p>
         <div className="standalone-form">
           <TextField label="Setup token" mono autoFocus autoComplete="off" {...form.field("setup_token")} />
-          <TextField label="Username" mono autoComplete="username" hint="Lowercase letters, numbers and hyphens." {...form.field("username")} />
+          <TextField label="Username" autoComplete="username" hint="Lowercase letters, numbers and hyphens." {...form.field("username")} />
           <TextField label="Display name" autoComplete="name" placeholder="Optional" {...form.field("display_name")} />
           <TextField label="Email" type="email" autoComplete="email" placeholder="Optional" {...form.field("email")} />
           <PasswordField label="Password" autoComplete="new-password" hint={`At least ${PASSWORD_MIN} characters.`} {...form.field("password")} />
@@ -345,13 +345,13 @@ export function AcceptInvite({ token }: { token: string }) {
           <>
             <h1 className="standalone-title">New password</h1>
             <p className="standalone-line">
-              For <span className="mono">{inv.username}</span>. Your other sessions end when you save it.
+              For <span className="handle">{inv.username}</span>. Your other sessions end when you save it.
             </p>
           </>
         ) : (
           <>
             <h1 className="standalone-title">
-              Join as <span className="mono">{inv.username}</span>
+              Join as <span className="handle">{inv.username}</span>
             </h1>
             <p className="standalone-line">
               Invited by {inv.created_by}. The link ends <RelativeTime at={inv.expires_at} kind="until" />.

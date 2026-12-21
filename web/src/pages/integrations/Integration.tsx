@@ -15,7 +15,7 @@ import { Icon } from "../../ui/icons/Icon.tsx";
 import { Menu, MenuRow, MenuSeparator, Modal, useMenu } from "../../ui/overlay.tsx";
 import { Bone, Card, EmptyState, ErrorLine, ErrorState, Kv, Page, PageHeader, Rows, RowsSkeleton, Section } from "../../ui/page.tsx";
 import { ServiceRow } from "../services/parts.tsx";
-import { IntegrationState, kindOf, statusLine } from "./parts.tsx";
+import { IntegrationState, KindMark, kindOf, statusLine } from "./parts.tsx";
 
 export function IntegrationPage({ id }: { id: string }) {
   const me = useMe();
@@ -73,7 +73,10 @@ export function IntegrationPage({ id }: { id: string }) {
     [
       "Kind",
       <>
-        <Icon name={k.icon} size={14} className="soft" /> {k.title}
+        <span className="soft">
+          <KindMark kind={i.kind} size={14} />
+        </span>{" "}
+        {k.title}
       </>,
     ],
     ["Domain", <span className="mono">{i.domain}</span>],
@@ -127,7 +130,7 @@ export function IntegrationPage({ id }: { id: string }) {
           <MenuRow
             icon="copy"
             label="Copy ID"
-            detail={<span className="mono">{i.id}</span>}
+            detail={<span className="handle">{i.id}</span>}
             onSelect={() => {
               menu.close();
               void copyText(i.id);
@@ -140,7 +143,7 @@ export function IntegrationPage({ id }: { id: string }) {
                 icon="trash"
                 label="Remove"
                 danger
-                detail={i.hostnames ? "Still publishing" : undefined}
+                note={i.hostnames ? "Still publishing" : undefined}
                 onSelect={() => {
                   menu.close();
                   setRemoving(true);

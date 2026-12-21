@@ -56,7 +56,7 @@ export function ServiceRow({ service, showOwner, mine }: { service: Service; sho
           {url ? (
             <>
               {" "}
-              · <span className="mono">{hostOf(url.url)}</span>
+              · <span className="handle">{hostOf(url.url)}</span>
             </>
           ) : null}
           {service.expires_at && isActive(service) ? (

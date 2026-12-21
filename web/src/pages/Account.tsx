@@ -12,13 +12,14 @@ import { emailError, nameError, newPasswordError } from "../lib/validation.ts";
 import { useInfo, useMe, useSession } from "../session.tsx";
 import { useTitle } from "../shell/frame.tsx";
 import { AvatarCrop, usePictureFile, type OpenedPicture } from "../ui/AvatarCrop.tsx";
-import { Avatar, Badge, Button, Chips, CopyButton, MonoPill } from "../ui/controls.tsx";
+import { Avatar, Button, Chips, CopyButton, MonoPill } from "../ui/controls.tsx";
 import { CheckRow, PasswordField, Picker, TextField } from "../ui/fields.tsx";
 import { useForm } from "../ui/form.ts";
 import { Icon } from "../ui/icons/Icon.tsx";
 import { Modal, useToast } from "../ui/overlay.tsx";
 import { Card, EmptyState, ErrorLine, ErrorState, Kv, Page, PageHeader, Row, Rows, RowsSkeleton, Section, SettingRow, Settings } from "../ui/page.tsx";
 import { RelativeTime, useNow } from "../ui/RelativeTime.tsx";
+import { RoleBadge } from "./admin/parts.tsx";
 
 const SCOPES: { value: Scope; title: string; desc: string; admin?: boolean }[] = [
   { value: "read", title: "Read", desc: "See jobs, services, logs and usage." },
@@ -28,10 +29,10 @@ const SCOPES: { value: Scope; title: string; desc: string; admin?: boolean }[] =
 ];
 
 const EXPIRY = [
-  { value: "7d", title: "7 days", desc: "For a short task." },
-  { value: "30d", title: "30 days", desc: "The default." },
-  { value: "90d", title: "90 days", desc: "For a long-running script." },
-  { value: "never", title: "Never", desc: "Lasts until you revoke it." },
+  { value: "7d", title: "7 days" },
+  { value: "30d", title: "30 days" },
+  { value: "90d", title: "90 days" },
+  { value: "never", title: "Never" },
 ];
 
 /** Change or remove your own picture: choose a file, crop it, save. */
@@ -93,12 +94,10 @@ function Profile() {
         <div style={{ display: "flex", flexDirection: "column", gap: 2, minWidth: 0 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 16 }}>
             {u.display_name || u.username}
-            <Badge tone={u.role === "admin" ? "red" : u.role === "viewer" ? "grey" : "blue"} icon={u.role === "admin" ? "shield" : "user"}>
-              {u.role.toUpperCase()}
-            </Badge>
+            <RoleBadge role={u.role} />
           </div>
           <span className="soft">
-            <span className="mono">{u.username}</span>
+            <span className="handle">{u.username}</span>
             {u.email ? <> · {u.email}</> : null} · joined {shortDate(u.created_at)}
           </span>
           <div className="profile-actions">

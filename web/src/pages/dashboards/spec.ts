@@ -124,10 +124,10 @@ export function draftProblems(d: Draft): Record<string, string> {
   return out;
 }
 
-export const KIND_OPTIONS: { value: ChartKind; title: string; desc: string; icon: "chart-line" | "number" | "gauge" | "chart-bar" | "table" }[] = [
-  { value: "timeseries", title: "Line", desc: "Values over the page's range", icon: "chart-line" },
-  { value: "stat", title: "Figure", desc: "The latest value, large", icon: "number" },
-  { value: "gauge", title: "Gauge", desc: "The latest value against its full scale", icon: "gauge" },
-  { value: "bar", title: "Bars", desc: "The latest value of each series", icon: "chart-bar" },
-  { value: "table", title: "Table", desc: "The latest value of each series, by label", icon: "table" },
+export const KIND_OPTIONS: { value: ChartKind; title: string; icon: "chart-line" | "number" | "gauge" | "chart-bar" | "table" }[] = [
+  { value: "timeseries", title: "Line", icon: "chart-line" },
+  { value: "stat", title: "Figure", icon: "number" },
+  { value: "gauge", title: "Gauge", icon: "gauge" },
+  { value: "bar", title: "Bars", icon: "chart-bar" },
+  { value: "table", title: "Table", icon: "table" },
 ];

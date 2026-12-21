@@ -7,7 +7,7 @@ import { useTheme } from "../lib/theme.ts";
 import { navigate, paths, type SectionKey } from "../router.ts";
 import { useMe, useSession } from "../session.tsx";
 import { CommandPalette, type Command } from "../ui/CommandPalette.tsx";
-import { Avatar, IconButton, Kbd, Spinner } from "../ui/controls.tsx";
+import { Avatar, IconButton, Spinner } from "../ui/controls.tsx";
 import { Icon, type IconName } from "../ui/icons/Icon.tsx";
 import { Menu, MenuOption, MenuRow, MenuSeparator } from "../ui/overlay.tsx";
 import { Logo } from "./Brand.tsx";
@@ -166,10 +166,10 @@ function AccountMenu() {
       </button>
       <Menu anchor={trigger} open={open} onClose={() => setOpen(false)} label="Account" align="end" width={240}>
         <div className="account-head">
-          <Avatar name={name} seed={me.user.username} src={me.user.avatar_url} size={34} />
+          <Avatar name={name} seed={me.user.username} src={me.user.avatar_url} size={22} />
           <div className="account-who">
             <span className="account-name">{name}</span>
-            <span className="account-sub mono">{me.user.username}</span>
+            <span className="account-sub handle">{me.user.username}</span>
           </div>
         </div>
         <MenuSeparator />
@@ -184,6 +184,7 @@ function AccountMenu() {
         <MenuRow
           icon="logout"
           label="Sign out"
+          danger
           onSelect={async () => {
             setOpen(false);
             await signOut().catch(() => undefined);
@@ -261,7 +262,7 @@ export function Shell({ active, children }: { active: NavKey; children: ReactNod
       id: `job-${j.id}`,
       group: "Jobs",
       title: j.spec.name,
-      sub: <span className="mono">{j.id}</span>,
+      sub: <span className="handle">{j.id}</span>,
       icon: "terminal-2" as IconName,
       run: () => navigate(paths.job(j.id)),
     }));
@@ -305,7 +306,6 @@ export function Shell({ active, children }: { active: NavKey; children: ReactNod
           <button type="button" className="jump" onClick={() => setPalette(true)} aria-label="Search and commands" aria-keyshortcuts={isMac ? "Meta+K" : "Control+K"}>
             <Icon name="search" size={14} />
             <span className="jump-text">Search</span>
-            <Kbd>{isMac ? "⌘K" : "Ctrl K"}</Kbd>
           </button>
           {/* The docs are the server's own pages: a full load, never the app's router. */}
           <a className="topbar-link" href="/docs" aria-label="Docs">

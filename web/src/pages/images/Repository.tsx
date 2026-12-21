@@ -30,7 +30,7 @@ function TagRow({ tag, canChange, onDelete }: { tag: ImageTag; canChange: boolea
   };
   return (
     <Row
-      name={<span className="mono">{tag.tag}</span>}
+      name={tag.tag}
       line={tag.in_use ? <Chip icon="player-play">In use by {plural(tag.in_use, "workload")}</Chip> : null}
       sub={
         <>
@@ -48,12 +48,12 @@ function TagRow({ tag, canChange, onDelete }: { tag: ImageTag; canChange: boolea
           <span className="row-figure">{bytes(tag.size_bytes)}</span>
           <IconButton ref={menu.anchor} icon="dots" label={`Actions for ${tag.tag}`} aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle} />
           <Menu anchor={menu.anchor} open={menu.open} onClose={menu.close} label="Tag actions" align="end" width={240}>
-            <MenuRow icon="copy" label="Copy image name" detail={<span className="mono">{tag.reference}</span>} onSelect={close(() => void copyText(tag.reference))} />
+            <MenuRow icon="copy" label="Copy image name" detail={<span className="handle">{tag.reference}</span>} onSelect={close(() => void copyText(tag.reference))} />
             <MenuRow icon="copy" label="Copy digest" onSelect={close(() => void copyText(tag.digest))} />
             {canChange ? (
               <>
                 <MenuSeparator />
-                <MenuRow icon="trash" label="Delete tag" danger detail={tag.in_use ? "In use" : undefined} onSelect={close(onDelete)} />
+                <MenuRow icon="trash" label="Delete tag" danger note={tag.in_use ? "In use" : undefined} onSelect={close(onDelete)} />
               </>
             ) : null}
           </Menu>
@@ -245,7 +245,7 @@ export function RepositoryPage({ repo }: { repo: string }) {
   const inUse = list.filter((t) => t.in_use > 0);
   return (
     <Page>
-      <PageHeader title={<span className="mono">{r.name}</span>} back={back} lead={r.owner !== me.user.username ? <Badge tone="grey">{r.owner}</Badge> : null}>
+      <PageHeader title={r.name} back={back} lead={r.owner !== me.user.username ? <Badge tone="grey">{r.owner}</Badge> : null}>
         <IconButton ref={menu.anchor} icon="dots" label="More actions" aria-haspopup="menu" aria-expanded={menu.open} onClick={menu.toggle} />
         <Menu anchor={menu.anchor} open={menu.open} onClose={menu.close} label="Repository actions" align="end" width={230}>
           <MenuRow
@@ -263,7 +263,7 @@ export function RepositoryPage({ repo }: { repo: string }) {
                 icon="trash"
                 label="Delete repository"
                 danger
-                detail={inUse.length ? "A tag is in use" : undefined}
+                note={inUse.length ? "A tag is in use" : undefined}
                 onSelect={() => {
                   menu.close();
                   setDel({ open: true, tag: null, all: true });

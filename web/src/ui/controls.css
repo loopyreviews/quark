@@ -157,9 +157,6 @@
   background: var(--yellow);
   color: #111;
 }
-.badge-blue {
-  background: var(--blue);
-}
 .badge-violet {
   background: var(--violet);
 }
@@ -192,23 +189,18 @@
 .state .icon {
   color: var(--dot, var(--ink-soft));
 }
-.state.is-live .state-dot {
-  animation: pulse 1.2s linear infinite;
+/* Work under way: a thin ring with a gap, turning, in the state's colour. Never a pulsing dot. */
+.state-ring {
+  width: 9px;
+  height: 9px;
+  flex-shrink: 0;
+  border: 1.5px solid color-mix(in srgb, var(--dot, var(--ink)) 26%, transparent);
+  border-top-color: var(--dot, var(--ink));
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
 }
 .state.is-quiet {
   color: var(--ink-soft);
-}
-@keyframes pulse {
-  0% {
-    opacity: 0.35;
-  }
-  25% {
-    opacity: 1;
-  }
-  50%,
-  100% {
-    opacity: 0.35;
-  }
 }
 
 /* A bare dot, for tight rows. */
@@ -289,6 +281,12 @@
   line-height: 1;
   letter-spacing: 0;
   user-select: none;
+}
+/* A box with a picture has no text, and an empty box takes its baseline from its bottom edge: in
+   a line of text it then sat higher than a box with initials, and pulled its row's text up with
+   it. A character of no width gives both the same baseline. */
+.avatar::before {
+  content: "\200b";
 }
 
 /* The picture sits over the initials and shows only once it has loaded, so a slow or broken

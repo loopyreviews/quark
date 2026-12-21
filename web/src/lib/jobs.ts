@@ -58,11 +58,11 @@ export function reasonLabel(job: Pick<Job, "reason" | "exit_code" | "state">): s
   return REASON[job.reason] ?? job.reason.replace(/_/g, " ");
 }
 
-export const PRIORITY: Record<Priority, { label: string; tone: BadgeTone; desc: string; icon: IconName }> = {
-  low: { label: "LOW", tone: "grey", desc: "Starts after everything else that waits.", icon: "arrow-down" },
-  normal: { label: "NORMAL", tone: "blue", desc: "The default. First come, first served.", icon: "list" },
-  high: { label: "HIGH", tone: "orange", desc: "Goes ahead of normal and low work.", icon: "arrow-up" },
-  urgent: { label: "URGENT", tone: "red", desc: "Goes first, and may stop preemptible work to start.", icon: "alarm" },
+export const PRIORITY: Record<Priority, { label: string; tone: BadgeTone; icon: IconName }> = {
+  low: { label: "LOW", tone: "grey", icon: "arrow-down" },
+  normal: { label: "NORMAL", tone: "grey", icon: "list" },
+  high: { label: "HIGH", tone: "orange", icon: "arrow-up" },
+  urgent: { label: "URGENT", tone: "red", icon: "alarm" },
 };
 
 /** Sentence-case priority names, for pickers and prose. */

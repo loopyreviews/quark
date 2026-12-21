@@ -1,0 +1,197 @@
+/* A creation flow in steps: the rail that names them, and the row of actions under each one.
+   The rail stands left of the form; on a narrow screen it lies across the top, where only the
+   step in hand keeps its name. */
+
+.wizard {
+  display: grid;
+  grid-template-columns: 152px minmax(0, 1fr) 320px;
+  gap: 14px;
+  align-items: start;
+}
+.wizard-main {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.wizard-rail {
+  position: sticky;
+  top: calc(var(--topbar-h) + 14px);
+}
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  padding: 6px 0;
+}
+.step {
+  position: relative;
+  display: flex;
+}
+/* The line down to the next step: ink once this step is done, a hairline until then. */
+.step:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 31px;
+  bottom: -5px;
+  left: 16.5px;
+  width: 1px;
+  background: var(--line-strong);
+}
+.step.is-done:not(:last-child)::after {
+  background: var(--ink);
+}
+.step-button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 10px 0 6px;
+  margin-bottom: 8px;
+  border-radius: 999px;
+  color: var(--ink-soft);
+  font-size: 13.5px;
+  line-height: 18px;
+  text-align: left;
+  transition:
+    background-color var(--dur-hover) ease,
+    color var(--dur-hover) ease;
+}
+.step:last-child .step-button {
+  margin-bottom: 0;
+}
+.step-button:not(:disabled):hover {
+  background: var(--tint);
+  color: var(--ink);
+}
+.step-button:disabled {
+  cursor: default;
+}
+.step.is-current .step-button,
+.step.is-done .step-button {
+  color: var(--ink);
+}
+/* The step's place in the order: its number, a check once it is done. Solid ink from the step in
+   hand back to the first, an outline for what is still ahead. */
+.step-dot {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--ink-soft);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.step.is-current .step-dot,
+.step.is-done .step-dot {
+  background: var(--ink);
+  box-shadow: none;
+  color: var(--on-ink);
+}
+.step-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Under a step: leaving on the left, moving between steps on the right. */
+.step-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.step-actions-move {
+  display: flex;
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* The review: one card a step, its name and an Edit at the top, its values under them. */
+.review-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 24px;
+  margin-bottom: 12px;
+}
+.review-title {
+  font-size: 14px;
+  line-height: 20px;
+}
+.review-value {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.review-value.is-code {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+.review-value.is-block {
+  white-space: pre-wrap;
+}
+
+@media (max-width: 1180px) {
+  /* The estimate goes under the form; the rail keeps its column. */
+  .wizard {
+    grid-template-columns: 152px minmax(0, 1fr);
+  }
+  .wizard > .split-aside {
+    position: static;
+    grid-column: 2;
+  }
+}
+@media (max-width: 760px) {
+  .wizard {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wizard > .split-aside {
+    grid-column: 1;
+  }
+  .wizard-rail {
+    position: static;
+  }
+  /* Across the top: the dots in a row with a line between them, the name only where you are. */
+  .steps {
+    flex-direction: row;
+    align-items: center;
+    padding: 0;
+  }
+  .step {
+    flex: 0 0 auto;
+    align-items: center;
+  }
+  .step:not(:last-child) {
+    flex: 1 1 auto;
+  }
+  .step:not(:last-child)::after {
+    position: static;
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 10px;
+    height: 1px;
+    margin: 0 4px;
+  }
+  .step-button {
+    width: auto;
+    min-height: 34px;
+    margin-bottom: 0;
+    padding: 0 6px;
+  }
+  .step.is-current .step-button {
+    padding-right: 10px;
+  }
+  .step:not(.is-current) .step-name {
+    display: none;
+  }
+}

@@ -70,8 +70,24 @@ pre,
   font-variant-ligatures: none;
 }
 
+/* A handle: a username, an id or an address that names something in a line of text. Geist at its
+   thinnest weight that still reads at 12px, in full ink so the thin strokes keep their contrast
+   (in the soft ink they wash out on white). The mono face is kept for what is typed or copied as
+   code: commands, image references, the values of a detail table. */
+.handle {
+  font-family: var(--font-sans);
+  font-weight: 200;
+  letter-spacing: 0.01em;
+  color: var(--ink);
+}
+/* A hint in a field for code is a sentence or an example, not code: it reads in the text face. */
+input.mono::placeholder,
+textarea.mono::placeholder {
+  font-family: var(--font-sans);
+}
+
 ::selection {
-  background: var(--select-soft);
+  background: var(--select-text);
 }
 
 /* The canvas's focus ring: 2px of ink, 2px off the control. */
@@ -166,7 +182,6 @@ input[type="number"]::-webkit-outer-spin-button {
     scrollbar-color: var(--scroll-thumb) transparent;
   }
 }
-
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

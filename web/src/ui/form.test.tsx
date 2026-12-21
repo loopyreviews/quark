@@ -111,6 +111,20 @@ describe("useForm", () => {
     expect(result.current.field("name").error).toBe("Name the job.");
   });
 
+  it("checks one step's fields, and lets them speak, without waking the rest", () => {
+    const { result } = setup();
+    expect(result.current.wrong(["name"])).toBe(true);
+    expect(result.current.wrong(["memory"])).toBe(false);
+    act(() => result.current.set("memory", "4"));
+    act(() => result.current.reset({ name: "", memory: "4" }));
+    // A reset form is quiet: nothing has been typed or left.
+    expect(result.current.wrong(["memory"])).toBe(true);
+    expect(result.current.field("memory").error).toBeNull();
+    act(() => result.current.touch(["memory"]));
+    expect(result.current.field("memory").error).toBe("Add a unit.");
+    expect(result.current.field("name").error).toBeNull();
+  });
+
   it("speaks as soon as a wrong value is typed", () => {
     const { result } = setup();
     act(() => result.current.set("name", "Train"));

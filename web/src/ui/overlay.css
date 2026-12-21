@@ -4,18 +4,23 @@
 
 /* ------------------------------------------------------------------ Menu */
 
+/* One line a row, and the same measures everywhere a menu opens: 7px around the rows, rows 32px
+   tall that touch, a highlight rounded 13px, 14px text, a 16px icon 10px in with the label 8.5px
+   after it, and hairlines that start under the icons. */
 .menu {
+  --menu-pad: 7px;
   position: fixed;
   z-index: var(--z-menu);
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  min-width: 180px;
+  min-width: 160px;
   max-width: calc(100vw - 16px);
   max-height: min(420px, calc(100dvh - 24px));
+  /* Rows never scroll sideways: a long value is cut with an ellipsis instead. */
+  overflow-x: hidden;
   overflow-y: auto;
-  padding: 5px;
-  border-radius: 12px;
+  padding: var(--menu-pad);
+  border-radius: 18px;
   background: var(--raised);
   -webkit-backdrop-filter: blur(14px) saturate(1.6);
   backdrop-filter: blur(14px) saturate(1.6);
@@ -61,48 +66,79 @@
 
 .menu-heading {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 7px;
-  padding: 6px 9px 3px;
+  padding: 7px 10px 4px;
   color: var(--ink-soft);
-  font-size: 12px;
-  line-height: 15px;
+  font-size: 12.5px;
+  line-height: 16px;
 }
 
-/* A plain action row: one line, an icon, the canvas's blue highlight. */
-.menu-row {
+/* A row, an action or a choice: one line, an icon in the text's own colour, and a fill of ink at
+   a fraction under the pointer. */
+.menu-row,
+.menu-option {
   position: relative;
   display: flex;
+  flex: none;
   align-items: center;
-  gap: 9px;
+  gap: 8.5px;
   width: 100%;
-  min-height: 28px;
-  padding: 0 9px;
-  border-radius: 7px;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 13px;
   color: var(--ink);
-  font-size: 13px;
-  line-height: 16px;
+  font-size: 14px;
+  line-height: 18px;
   text-align: left;
+  white-space: nowrap;
   outline: 0;
 }
-.menu-row .icon {
-  color: var(--ink-soft);
+.menu-row > .icon,
+.menu-option-icon {
+  flex: none;
 }
-.menu-row-detail {
+.menu-row-label {
+  flex: none;
+}
+/* A value at the row's end (an id, a shortcut, a unit's example). It gives way to the label and is
+   cut, never wrapped. */
+.menu-row-detail,
+.menu-option-hint {
+  min-width: 0;
   margin-left: auto;
-  padding-left: 12px;
+  padding-left: 14px;
+  overflow: hidden;
   color: var(--ink-soft);
-  font-size: 12px;
+  text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* The one row with a second line: why the action is held back, directly under its name. */
+.menu-row.has-note {
+  align-items: flex-start;
+  padding-top: 7px;
+  padding-bottom: 7px;
+  white-space: normal;
+}
+.menu-row.has-note > .icon {
+  margin-top: 1px;
+}
+.menu-row-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.menu-row-note {
+  color: var(--ink-soft);
+  font-size: 12.5px;
+  line-height: 16px;
+  overflow-wrap: anywhere;
 }
 .menu-row:is(:hover, :focus-visible, .is-open),
 .menu-option:is(:hover, :focus-visible) {
   background: var(--select);
-  color: var(--select-ink);
-}
-.menu-row:is(:hover, :focus-visible, .is-open) :is(.icon, .menu-row-detail),
-.menu-option:is(:hover, :focus-visible) :is(.icon, .menu-option-desc) {
-  color: color-mix(in srgb, var(--select-ink) 78%, transparent);
 }
 .menu-row[aria-disabled="true"],
 .menu-option[aria-disabled="true"] {
@@ -112,14 +148,16 @@
 }
 .menu-row-chev {
   margin-left: auto;
+  color: var(--ink-soft);
 }
-/* Destructive rows: solid red, last in the menu. */
+/* Destructive rows: solid red, last in the menu. Everything on the red is white, the note under
+   the label too: white on this red is 3.9:1, and a dimmer note would fall under 3:1. */
 .menu-row.is-danger {
-  margin-top: 2px;
+  margin-top: 3px;
   background: var(--red);
   color: #fff;
 }
-.menu-row.is-danger .icon {
+.menu-row.is-danger :is(.icon, .menu-row-detail, .menu-row-note) {
   color: #fff;
 }
 .menu-row.is-danger:is(:hover, :focus-visible) {
@@ -128,71 +166,80 @@
   opacity: 0.86;
 }
 
-/* A choice with an icon and a one-line description, title over description, almost no gap. */
-.menu-option {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 6px 9px;
-  border-radius: 7px;
-  text-align: left;
-  outline: 0;
-}
+/* A choice: the same row, its name, then a short value at the end and a check on the chosen one. */
 .menu-option-icon {
   display: inline-flex;
-  color: var(--ink-soft);
-}
-.menu-option-text {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
 }
 .menu-option-title {
+  min-width: 0;
   overflow: hidden;
-  font-size: 13px;
-  line-height: 16px;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
-.menu-option-desc {
-  overflow: hidden;
-  color: var(--ink-soft);
-  font-size: 12px;
-  line-height: 16px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+/* The check has its place whether or not it is drawn, so no row's value moves when the choice does. */
 .menu-check {
-  margin-left: 6px;
+  flex: none;
+  width: 16px;
+  margin-left: 2px;
+}
+.menu-option-hint + .menu-check {
+  margin-left: 0;
+}
+.menu-option-title + .menu-check {
+  margin-left: auto;
 }
 
+/* A hairline between groups. It starts under the icons, 9px inside the rows. */
 .menu-sep {
   flex: none;
   height: 1px;
-  margin: 4px 8px;
+  margin: 4px 9px;
   background: var(--line);
 }
 
+/* A menu's filter: the shared search pill, floating over the list. It keeps the panel's own
+   padding from the top and both sides whatever the list does, and the rows slide away under it: a
+   cap in the panel's own colour hides them down to the pill's middle, and the pill covers the rest. */
 .menu-search {
   position: sticky;
-  top: -5px;
+  /* Sticky offsets count from inside the panel's padding, so this is the panel's own top edge. */
+  top: calc(0px - var(--menu-pad));
   z-index: 1;
   flex: none;
-  margin: -5px -5px 4px;
-  padding: 5px 5px 0;
+  margin: calc(0px - var(--menu-pad)) 0 5px;
+  padding-top: var(--menu-pad);
+}
+.menu-search::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 16px;
   background: var(--raised-solid);
-  border-radius: 12px 12px 0 0;
 }
 .menu-search .search {
+  position: relative;
   width: 100%;
   height: 32px;
+  /* Solid, so a row passing under it never shows through, and one step off the panel. */
+  background: color-mix(in srgb, var(--ink) 7%, var(--raised-solid));
+  box-shadow:
+    0 0 0 0.5px var(--line),
+    0 3px 8px -3px rgba(0, 0, 0, 0.28);
+}
+.menu-search .search:is(:hover, :focus-within) {
+  background: color-mix(in srgb, var(--ink) 10%, var(--raised-solid));
+}
+/* A panel with a filter is solid, so the cap over its rows is not a band of another shade; a
+   row brought into view by the keyboard stops under the pill, not behind it. */
+.menu:has(> .menu-search) {
+  background: var(--raised-solid);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  scroll-padding-top: 46px;
 }
 .menu-empty {
-  padding: 10px;
+  padding: 8px 10px;
   color: var(--ink-soft);
-  font-size: 12.5px;
+  font-size: 13px;
+  line-height: 18px;
   text-align: center;
 }
 
@@ -460,12 +507,14 @@ body.has-modal {
 .palette-backdrop.is-shown .palette {
   opacity: 1;
 }
+/* The field and the foot keep their height; only the list between them gives way and scrolls. */
 .palette-field {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 10px;
   height: 48px;
-  padding: 0 14px 0 16px;
+  padding: 0 16px;
   border-bottom: 1px solid var(--line);
 }
 .palette-field input {
@@ -480,6 +529,9 @@ body.has-modal {
   color: var(--ink-soft);
 }
 .palette-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   padding: 6px;
 }
@@ -517,14 +569,6 @@ body.has-modal {
 }
 .palette-item.is-active {
   background: var(--select);
-  color: var(--select-ink);
-}
-.palette-item.is-active :is(.icon, .palette-item-sub) {
-  color: color-mix(in srgb, var(--select-ink) 78%, transparent);
-}
-.palette-item.is-active .kbd {
-  background: rgba(255, 255, 255, 0.18);
-  color: #fff;
 }
 .palette-empty {
   padding: 24px 12px;
@@ -533,9 +577,10 @@ body.has-modal {
 }
 .palette-foot {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 14px;
-  padding: 8px 14px;
+  padding: 8px 16px;
   border-top: 1px solid var(--line);
   color: var(--ink-soft);
   font-size: 12px;
@@ -544,4 +589,42 @@ body.has-modal {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+}
+
+/* ------------------------------------------------------------------ Scrollbar lane */
+
+/* A menu pads its rows 7px on the left and the command palette 6px, so each one's scrollbar is a
+   lane that wide on the right that is always there, thumb or no thumb: the rows keep the same room
+   on both sides whether or not the list scrolls. The thumb is 4px in that lane, and stops short of
+   the panel's rounded corners. */
+@supports selector(::-webkit-scrollbar) {
+  .menu,
+  .palette-list {
+    overflow-y: scroll;
+    padding-right: 0;
+  }
+  .menu::-webkit-scrollbar {
+    width: 7px;
+    height: 0;
+  }
+  .palette-list::-webkit-scrollbar {
+    width: 6px;
+    height: 0;
+  }
+  .menu::-webkit-scrollbar-track {
+    margin: 12px 0;
+  }
+  .palette-list::-webkit-scrollbar-track {
+    margin: 8px 0;
+  }
+  .menu::-webkit-scrollbar-thumb {
+    border-width: 1.5px;
+  }
+  .palette-list::-webkit-scrollbar-thumb {
+    border-width: 1px;
+  }
+  /* Under a floating filter the thumb starts below the pill. */
+  .menu:has(> .menu-search)::-webkit-scrollbar-track {
+    margin-top: 46px;
+  }
 }

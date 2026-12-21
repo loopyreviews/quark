@@ -81,8 +81,8 @@ export function KitPart2() {
                 label="Mode"
                 value={mode}
                 options={[
-                  { value: "max", title: "Largest", desc: "Pay for the resource used most", icon: "arrow-narrow-up" },
-                  { value: "sum", title: "Sum", desc: "Pay for every resource", icon: "plus" },
+                  { value: "max", title: "Largest", icon: "arrow-narrow-up" },
+                  { value: "sum", title: "Sum", icon: "plus" },
                 ]}
                 save={async (v) => {
                   await wait(600);

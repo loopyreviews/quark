@@ -130,7 +130,7 @@ export function NewIntegration() {
   const kinds: Choice<IntegrationKind>[] = [
     {
       value: "cloudflare",
-      icon: "cloud",
+      brand: "cloudflare",
       title: "Quark manages Cloudflare",
       desc: "Give it a Cloudflare zone and an API token. Quark makes the tunnel and its DNS records.",
     },

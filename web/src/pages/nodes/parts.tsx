@@ -6,9 +6,9 @@ import type { Split } from "./split.ts";
 
 /** Quark's work, the reserve, other tenants, then free: the same four colours on every bar. */
 export const SPLIT_COLORS = {
-  allocated: "var(--series-2)",
+  allocated: "var(--series-1)",
   reserve: "var(--series-3)",
-  other: "var(--series-4)",
+  other: "var(--series-2)",
   free: "var(--line-strong)",
 };
 

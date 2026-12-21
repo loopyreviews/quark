@@ -271,7 +271,7 @@ function TimeDialog({ svc, open, onClose, set, start }: { svc: ServiceT; open: b
               showLabel
               value={secs}
               onChange={setSecs}
-              options={options.map((o) => ({ value: String(o.secs), title: o.label, desc: `Until ${dateTime(new Date(ends + o.secs * 1000).toISOString())}` }))}
+              options={options.map((o) => ({ value: String(o.secs), title: o.label, hint: dateTime(new Date(ends + o.secs * 1000).toISOString()) }))}
               error={e}
             />
           </div>
@@ -360,7 +360,7 @@ function Actions({ svc, actions, open, persistentAllowed }: { svc: ServiceT; act
         {temporary && persistentAllowed ? <MenuRow icon="rotate-clockwise" label="Keep it running" detail="Persistent" onSelect={pick(() => void actions.persistent(true))} /> : null}
         {!temporary ? <MenuRow icon="hourglass" label="Make temporary" onSelect={pick(() => void actions.persistent(false))} /> : null}
         {isActive(svc) ? <MenuRow icon="player-stop" label="Stop" onSelect={pick(() => void actions.stop())} /> : null}
-        <MenuRow icon="copy" label="Copy ID" detail={<span className="mono">{svc.id}</span>} onSelect={pick(() => void copyText(svc.id))} />
+        <MenuRow icon="copy" label="Copy ID" detail={<span className="handle">{svc.id}</span>} onSelect={pick(() => void copyText(svc.id))} />
         <MenuSeparator />
         <MenuRow icon="trash" label="Delete" danger onSelect={pick(() => open("delete"))} />
       </Menu>
@@ -533,7 +533,7 @@ function Logs({ svc }: { svc: ServiceT }) {
       </>
     ) : stream.status === "streaming" && follow ? (
       <>
-        <span className="state-dot is-info" /> Following
+        <span className="state-dot is-following" /> Following
       </>
     ) : stream.status === "error" ? (
       <>
@@ -576,7 +576,7 @@ function Logs({ svc }: { svc: ServiceT }) {
             value={replica}
             onChange={setReplica}
             options={[
-              { value: "all", title: "All replicas", desc: "Each line marked with its replica." },
+              { value: "all", title: "All replicas" },
               ...Array.from({ length: replicas }, (_, i) => ({ value: String(i), title: `Replica ${i}` })),
             ]}
           />

@@ -56,9 +56,9 @@ function Example({ w }: { w: CuWeights }) {
   );
 }
 
-const MODE_OPTIONS: { value: CuMode; title: string; desc: string; icon: "arrow-narrow-up" | "plus" }[] = [
-  { value: "max", title: "Largest", desc: "Pay for the resource used most", icon: "arrow-narrow-up" },
-  { value: "sum", title: "Sum", desc: "Pay for every resource", icon: "plus" },
+const MODE_OPTIONS: { value: CuMode; title: string; icon: "arrow-narrow-up" | "plus" }[] = [
+  { value: "max", title: "Largest", icon: "arrow-narrow-up" },
+  { value: "sum", title: "Sum", icon: "plus" },
 ];
 
 function SettingsView() {
@@ -132,8 +132,8 @@ function SettingsView() {
                 {weightRow("cpu_core", "CPU", "Units an hour for each core.")}
                 {weightRow("memory_gib", "Memory", "Units an hour for each GiB.")}
                 {weightRow("gpu", "GPU", "Units an hour for each GPU.")}
-                <SettingRow name="Mode" why="How the three make one rate.">
-                  <AutoPicker label="Mode" value={s.cu.mode} options={MODE_OPTIONS} save={(mode) => change((x) => void (x.cu.mode = mode))} menuWidth={300} />
+                <SettingRow name="Mode" why="Largest charges the resource used most. Sum charges all three.">
+                  <AutoPicker label="Mode" value={s.cu.mode} options={MODE_OPTIONS} save={(mode) => change((x) => void (x.cu.mode = mode))} />
                 </SettingRow>
               </Settings>
               <div className="card-pad card-rule">

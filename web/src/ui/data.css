@@ -180,7 +180,12 @@
 .chart-bar.is-dim {
   opacity: 0.35;
 }
+/* The tip is night in both themes, so ink takes the night's ink inside it: the first series
+   is ink, and its swatch would vanish here in the light theme. */
 .chart-tip {
+  --ink: var(--night-ink);
+  --ink-faint: var(--night-faint);
+  --series-1: var(--night-ink);
   position: absolute;
   z-index: 2;
   min-width: 140px;
@@ -206,6 +211,16 @@
   margin-left: auto;
   padding-left: 14px;
   font-weight: 400;
+}
+/* What a stack adds up to at the crosshair, under its parts. */
+.chart-tip-row.is-total {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--night-line);
+  color: var(--night-soft);
+}
+.chart-tip-row.is-total b {
+  color: var(--night-ink);
 }
 .chart-empty {
   display: grid;

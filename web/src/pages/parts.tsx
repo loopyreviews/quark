@@ -77,7 +77,7 @@ export function JobRow({ job, showOwner, mine, position }: { job: Job; showOwner
       }
       sub={
         <>
-          <span className="mono">{job.id}</span>
+          <span className="handle">{job.id}</span>
           {showOwner ? <> · {job.owner}</> : null} · {resourcesLabel(job.spec.resources, job.spec.workers)}
           {job.finished_at ? (
             <>

@@ -37,9 +37,10 @@ export function AdminOnly({ title, children }: { title: string; children: ReactN
   );
 }
 
+/** A role's badge: an admin is the one in colour; a member and a viewer differ by their icon. */
 export function RoleBadge({ role }: { role: Role }) {
   return (
-    <Badge tone={role === "admin" ? "red" : role === "viewer" ? "grey" : "blue"} icon={role === "admin" ? "shield" : "user"}>
+    <Badge tone={role === "admin" ? "red" : "grey"} icon={role === "admin" ? "shield" : role === "viewer" ? "eye" : "user"}>
       {role}
     </Badge>
   );
@@ -54,9 +55,9 @@ export function DisabledBadge() {
 }
 
 export const ROLE_OPTIONS: PickerOption<Role>[] = [
-  { value: "admin", title: "Admin", desc: "Everything, including people and settings", icon: "shield", iconColor: "var(--red)" },
-  { value: "member", title: "Member", desc: "Runs jobs and services within limits", icon: "user", iconColor: "var(--blue)" },
-  { value: "viewer", title: "Viewer", desc: "Sees work, changes nothing", icon: "eye" },
+  { value: "admin", title: "Admin", icon: "shield", iconColor: "var(--red)" },
+  { value: "member", title: "Member", icon: "user" },
+  { value: "viewer", title: "Viewer", icon: "eye" },
 ];
 
 export const ROLE_NAME: Record<Role, string> = { admin: "Admin", member: "Member", viewer: "Viewer" };

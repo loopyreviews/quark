@@ -6,15 +6,17 @@ import { ApiError, isAbort } from "../../api/client.ts";
 import { queryMetrics } from "../../api/endpoints.ts";
 import type { Chart, DashboardTarget, MetricResult } from "../../api/types.ts";
 import { clock, clockSeconds, shortDate } from "../../lib/format.ts";
-import { BarChart, TimeSeries } from "../../ui/charts.tsx";
+import { BarChart, SERIES_COLORS, TimeSeries } from "../../ui/charts.tsx";
 import { Meter } from "../../ui/Meter.tsx";
 import { Bone, ErrorLine } from "../../ui/page.tsx";
 import { PartOff, isOff } from "../../ui/PartOff.tsx";
 import { SortTable, type Column } from "../../ui/SortTable.tsx";
 import { alignSeries, formatValue, lastValue, latestIn, seriesName } from "./metrics.ts";
 
-const COLORS = ["var(--series-2)", "var(--series-3)", "var(--series-4)", "var(--series-5)", "var(--series-6)", "var(--series-1)"];
+// One colour per line, taken in order. A row of gauges or bars names each value beside it, so they
+// all wear the first.
 const MAX_LINES = 6;
+const COLORS = SERIES_COLORS.slice(0, MAX_LINES);
 
 export interface Window {
   start: number;
@@ -55,7 +57,7 @@ function Body({ chart, data, win }: { chart: Chart; data: MetricResult; win: Win
       <TimeSeries
         title={chart.title}
         aside={hidden > 0 ? <span className="soft">{hidden} more</span> : undefined}
-        series={shown.map((n, i) => ({ key: n.key, label: n.name, color: COLORS[i % COLORS.length], values: n.values }))}
+        series={shown.map((n, i) => ({ key: n.key, label: n.name, color: COLORS[i], values: n.values }))}
         start={win.start * 1000}
         step={win.step}
         format={fmt}
@@ -112,7 +114,7 @@ function Body({ chart, data, win }: { chart: Chart; data: MetricResult; win: Win
       <>
         <ChartHead title={chart.title} />
         <div className={named.length === 1 ? "stack is-tight chart-end" : "stack is-tight"}>
-          {named.slice(0, 6).map((n, i) => {
+          {named.slice(0, 6).map((n) => {
             const v = lastValue(n.s);
             return (
               <Meter
@@ -120,7 +122,7 @@ function Body({ chart, data, win }: { chart: Chart; data: MetricResult; win: Win
                 label={named.length > 1 ? n.name : null}
                 aside={named.length > 1 ? fmt(v) : undefined}
                 figure={named.length > 1 ? undefined : fmt(v)}
-                segments={[{ label: n.name, value: Number.isFinite(v) ? v : 0, color: COLORS[i % COLORS.length] }]}
+                segments={[{ label: n.name, value: Number.isFinite(v) ? v : 0, color: COLORS[0] }]}
                 scale={full}
                 format={fmt}
                 compact={named.length > 1}
@@ -136,7 +138,7 @@ function Body({ chart, data, win }: { chart: Chart; data: MetricResult; win: Win
     return (
       <BarChart
         title={chart.title}
-        bars={named.slice(0, 24).map((n, i) => ({ key: n.key, label: n.name, value: lastValue(n.s), color: COLORS[i % COLORS.length] }))}
+        bars={named.slice(0, 24).map((n) => ({ key: n.key, label: n.name, value: lastValue(n.s) }))}
         format={fmt}
         height={180}
         empty="No data in this range."
