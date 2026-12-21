@@ -73,7 +73,7 @@ jobs:
           cache-dependency-path: web/package-lock.json
       - if: hashFiles('web/package.json') != ''
         working-directory: web
-        run: npm ci && npm run typecheck && npm run build
+        run: npm ci && npm run typecheck && npm test && npm run build
 
   chart:
     runs-on: ubuntu-24.04
