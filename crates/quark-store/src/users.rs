@@ -14,6 +14,8 @@ pub struct UserRow {
     pub id: String,
     pub username: String,
     pub email: Option<String>,
+    /// The address is known to be theirs: an admin set it, or a link mailed to it was opened.
+    pub email_confirmed: bool,
     pub display_name: String,
     pub role: Role,
     pub status: UserStatus,
@@ -53,6 +55,7 @@ impl UserRow {
             id: self.id.clone(),
             username: self.username.clone(),
             email: self.email.clone(),
+            email_confirmed: self.email.is_some() && self.email_confirmed,
             display_name: self.display_name.clone(),
             role: self.role,
             status: self.status,
@@ -78,6 +81,8 @@ pub struct NewUser {
     pub id: String,
     pub username: String,
     pub email: Option<String>,
+    /// Whether `email` is known to be theirs (an admin set it).
+    pub email_confirmed: bool,
     pub display_name: String,
     pub role: Role,
     pub password_hash: Option<String>,
@@ -89,6 +94,8 @@ pub struct NewUser {
 #[derive(Clone, Debug, Default)]
 pub struct UserChanges {
     pub email: Option<Option<String>>,
+    /// Whether the address is confirmed. Left alone, a changed address is unconfirmed.
+    pub email_confirmed: Option<bool>,
     pub display_name: Option<String>,
     pub role: Option<Role>,
     pub status: Option<UserStatus>,
@@ -125,7 +132,7 @@ fn parse_status(s: &str) -> Result<UserStatus> {
 
 /// The columns of `users`, in the order [`user_from_row`] reads them, prefixed by `p`.
 pub(crate) const USER_COLUMNS: &str = "u.id, u.username, u.email, u.display_name, u.role, u.status, \
-     u.password_hash, u.overrides, u.created_at, u.updated_at, u.last_seen_at";
+     u.password_hash, u.overrides, u.created_at, u.updated_at, u.last_seen_at, u.email_confirmed";
 
 /// Reads a user from a row that selected [`USER_COLUMNS`] (with any columns before them).
 pub(crate) fn user_from_row(r: &SqliteRow, offset: usize) -> Result<UserRow> {
@@ -146,13 +153,15 @@ pub(crate) fn user_from_row(r: &SqliteRow, offset: usize) -> Result<UserRow> {
         created_at: dt(r.try_get(offset + 8)?)?,
         updated_at: dt(r.try_get(offset + 9)?)?,
         last_seen_at: opt_dt(r.try_get(offset + 10)?)?,
+        email_confirmed: r.try_get::<i64, _>(offset + 11)? != 0,
     })
 }
 
 async fn insert(c: &mut SqliteConnection, u: &NewUser) -> Result<UserRow> {
     sqlx::query(
         "INSERT INTO users (id, username, email, display_name, role, status, password_hash, \
-         overrides, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)",
+         overrides, created_at, updated_at, email_confirmed) \
+         VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?)",
     )
     .bind(&u.id)
     .bind(&u.username)
@@ -163,6 +172,7 @@ async fn insert(c: &mut SqliteConnection, u: &NewUser) -> Result<UserRow> {
     .bind(to_json(&u.overrides))
     .bind(ms(u.now))
     .bind(ms(u.now))
+    .bind(u.email.is_some() && u.email_confirmed)
     .execute(&mut *c)
     .await?;
     by_id(c, &u.id).await?.ok_or(StoreError::NotFound("user"))
@@ -228,9 +238,17 @@ async fn update(
         Some(e) => e.clone(),
         None => current.email.clone(),
     };
+    let same_address = match (&email, &current.email) {
+        (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
+        _ => false,
+    };
+    let confirmed = email.is_some()
+        && ch
+            .email_confirmed
+            .unwrap_or(same_address && current.email_confirmed);
     sqlx::query(
         "UPDATE users SET email = ?, display_name = ?, role = ?, status = ?, overrides = ?, \
-         updated_at = ? WHERE id = ?",
+         updated_at = ?, email_confirmed = ? WHERE id = ?",
     )
     .bind(email)
     .bind(ch.display_name.as_ref().unwrap_or(&current.display_name))
@@ -238,6 +256,7 @@ async fn update(
     .bind(status_str(ch.status.unwrap_or(current.status)))
     .bind(to_json(ch.overrides.as_ref().unwrap_or(&current.overrides)))
     .bind(ms(now))
+    .bind(confirmed)
     .bind(id)
     .execute(&mut *c)
     .await?;
@@ -350,6 +369,7 @@ pub(crate) mod tests {
             id: new_id(IdKind::User),
             username: username.into(),
             email: Some(format!("{username}@example.com")),
+            email_confirmed: true,
             display_name: username.to_uppercase(),
             role,
             password_hash: Some("$argon2id$fake".into()),
@@ -473,6 +493,65 @@ pub(crate) mod tests {
             .await
             .unwrap_err();
         assert!(matches!(e, StoreError::NotFound("user")));
+    }
+
+    #[tokio::test]
+    async fn a_new_address_is_unconfirmed_unless_said_otherwise() {
+        let s = store().await;
+        let g = user(&s, "grace", Role::Member).await;
+        assert!(g.email_confirmed);
+        let set = |email: &str, confirmed: Option<bool>| UserChanges {
+            email: Some(Some(email.into())),
+            email_confirmed: confirmed,
+            ..Default::default()
+        };
+        let u = s
+            .update_user(&g.id, &set("GRACE@example.com", None), at(1))
+            .await
+            .unwrap();
+        assert!(
+            u.email_confirmed,
+            "the same address, in another case, stays confirmed"
+        );
+        let u = s
+            .update_user(&g.id, &set("grace@new.example.com", None), at(2))
+            .await
+            .unwrap();
+        assert!(!u.email_confirmed);
+        assert!(
+            !u.to_user(&Policy::default_for(Role::Member))
+                .email_confirmed
+        );
+        let u = s
+            .update_user(&g.id, &set("grace@new.example.com", Some(true)), at(3))
+            .await
+            .unwrap();
+        assert!(u.email_confirmed);
+        let u = s
+            .update_user(
+                &g.id,
+                &UserChanges {
+                    display_name: Some("G".into()),
+                    ..Default::default()
+                },
+                at(4),
+            )
+            .await
+            .unwrap();
+        assert!(u.email_confirmed, "other changes leave it alone");
+        let u = s
+            .update_user(
+                &g.id,
+                &UserChanges {
+                    email: Some(None),
+                    email_confirmed: Some(true),
+                    ..Default::default()
+                },
+                at(5),
+            )
+            .await
+            .unwrap();
+        assert!(!u.email_confirmed, "no address is never confirmed");
     }
 
     #[tokio::test]

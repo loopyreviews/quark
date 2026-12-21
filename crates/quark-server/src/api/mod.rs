@@ -10,6 +10,7 @@ use crate::state::AppState;
 pub mod auth;
 pub mod compute;
 pub mod jobs;
+pub mod mail;
 pub mod pipelines;
 pub mod platform;
 pub mod resources;
@@ -24,6 +25,7 @@ pub fn routes(state: &AppState) -> Router<AppState> {
         .merge(auth::routes())
         .merge(tokens::routes(state))
         .merge(users::routes(state))
+        .merge(mail::routes())
         .merge(jobs::routes(state))
         .merge(services::routes(state))
         .merge(pipelines::routes(state))

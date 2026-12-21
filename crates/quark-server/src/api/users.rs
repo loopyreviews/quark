@@ -10,8 +10,8 @@ use axum::routing::{get, post};
 use chrono::Duration;
 use quark_model::ids::validate_username;
 use quark_model::{
-    ApiError, AuditOutcome, CreateUser, CreatedUser, IdKind, Invite, Page, Role, UpdateUser, User,
-    UserRef, UserStatus, Violation, new_id,
+    ApiError, AuditOutcome, CreateUser, CreatedUser, Delivery, IdKind, Invite, InviteKind, Page,
+    Role, UpdateUser, User, UserRef, UserStatus, Violation, new_id,
 };
 use quark_store::{InviteRow, NewInvite, NewUser, Tx, UserChanges, UserRow};
 use serde::Deserialize;
@@ -136,26 +136,78 @@ async fn list(
     }))
 }
 
-/// Creates an invite for `user` inside `tx`, ending earlier ones, and returns it with its link.
-async fn new_invite(
+/// The page a link of `kind` opens, with its token.
+pub fn invite_path(kind: InviteKind, token: &str) -> String {
+    match kind {
+        InviteKind::Invite => format!("/invite/{token}"),
+        InviteKind::Reset => format!("/reset/{token}"),
+    }
+}
+
+/// Creates a link for `user` to choose a password inside `tx`, ending earlier ones, and returns
+/// it with its address. It is a reset when they have a password, an invite when they do not.
+pub async fn new_invite(
     state: &AppState,
     tx: &mut Tx,
     user: &UserRow,
     created_by: &str,
+    ttl: Duration,
 ) -> ApiResult<(InviteRow, String)> {
     let now = state.now();
     let token = secrets::opaque();
+    let kind = if user.password_hash.is_some() {
+        InviteKind::Reset
+    } else {
+        InviteKind::Invite
+    };
     let row = tx
         .replace_invite(&NewInvite {
             id: new_id(IdKind::Invite),
+            kind,
             user_id: user.id.clone(),
             hash: secrets::hash(&token),
             created_by: created_by.into(),
             created_at: now,
-            expires_at: now + INVITE_TTL,
+            expires_at: now + ttl,
         })
         .await?;
-    Ok((row, state.config.link(&format!("/invite/{token}"))))
+    Ok((row, state.config.link(&invite_path(kind, &token))))
+}
+
+/// Emails an admin's link to `user` when that is wanted and possible, and says how it went.
+async fn email_invite(
+    state: &AppState,
+    admin: &UserRow,
+    user: &UserRow,
+    invite: &InviteRow,
+    link: &str,
+    wanted: bool,
+) -> Delivery {
+    let minutes = (invite.expires_at - invite.created_at).num_minutes().max(1) as u64;
+    let site = crate::mail::site(state);
+    let letter = || match invite.kind {
+        InviteKind::Invite => {
+            quark_mail::invite_letter(&site, &admin.display_name, &user.username, link, minutes)
+        }
+        InviteKind::Reset => quark_mail::admin_reset_letter(
+            &site,
+            &admin.display_name,
+            &user.username,
+            link,
+            minutes,
+        ),
+    };
+    crate::mail::deliver(state, wanted, user.email.as_deref(), letter, "invite").await
+}
+
+/// How a delivery reads at the end of an audit summary. Never the address's reply in full: the
+/// answer went to the admin who asked.
+fn delivery_words(d: &Delivery) -> &'static str {
+    match d {
+        Delivery::Sent { .. } => ", and emailed the link",
+        Delivery::Failed { .. } => "; emailing the link failed",
+        Delivery::Off | Delivery::NoAddress | Delivery::Skipped => "",
+    }
 }
 
 async fn create(
@@ -199,6 +251,8 @@ async fn create(
             id: new_id(IdKind::User),
             username: username.clone(),
             email: email.clone(),
+            // An admin vouches for the address they give.
+            email_confirmed: true,
             display_name,
             role: req.role,
             password_hash,
@@ -224,13 +278,19 @@ async fn create(
             });
         }
     };
-    let invite_url = if req.password.is_none() {
-        Some(new_invite(&state, &mut tx, &user, auth.username()).await?.1)
+    let invite = if req.password.is_none() {
+        Some(new_invite(&state, &mut tx, &user, auth.username(), INVITE_TTL).await?)
     } else {
         None
     };
     tx.commit().await?;
 
+    let invite_email = match &invite {
+        Some((row, link)) => {
+            Some(email_invite(&state, &auth.user, &user, row, link, req.send_email).await)
+        }
+        None => None,
+    };
     state
         .audit(
             &auth.actor(),
@@ -238,15 +298,16 @@ async fn create(
             Some(&user.username),
             AuditOutcome::Ok,
             format!(
-                "{} created the {} {}{}.",
+                "{} created the {} {}{}{}.",
                 auth.username(),
                 user.role.as_str(),
                 user.username,
-                if invite_url.is_some() {
+                if invite.is_some() {
                     " and invited them"
                 } else {
                     ""
-                }
+                },
+                invite_email.as_ref().map_or("", delivery_words),
             ),
         )
         .await;
@@ -255,7 +316,8 @@ async fn create(
         .changed("users", Some(&user.id), Some(&user.username));
     Ok(Json(CreatedUser {
         user: state.user_view(&user),
-        invite_url,
+        invite_url: invite.map(|(_, link)| link),
+        invite_email,
     }))
 }
 
@@ -371,6 +433,22 @@ async fn update(
     if !violations.is_empty() {
         return Err(ApiError::validation(violations).into());
     }
+    // With email on, a new address of one's own takes effect only from the link mailed to it.
+    if is_self
+        && state.mail.is_on()
+        && let Some(Some(new)) = &email
+        && !auth
+            .user
+            .email
+            .as_deref()
+            .is_some_and(|old| old.eq_ignore_ascii_case(new))
+    {
+        return Err(ApiError::conflict(
+            "A new address of your own is confirmed by email before it takes effect.",
+        )
+        .hint("POST /api/v1/auth/email with the address and your password, then open the link it mails.")
+        .into());
+    }
 
     let now = state.now();
     let actor = auth.actor();
@@ -387,6 +465,9 @@ async fn update(
     }
     let changes = UserChanges {
         email: email.clone(),
+        // An admin vouches for an address they set for someone else. One's own is confirmed by
+        // the link mailed to it.
+        email_confirmed: (email.is_some() && !is_self).then_some(true),
         display_name: display_name.clone(),
         role: req.role,
         status: req.status,
@@ -399,6 +480,16 @@ async fn update(
         }
         Err(e) => return Err(e.into()),
     };
+    let address_changed = email.is_some()
+        && !updated
+            .email
+            .as_deref()
+            .zip(target.email.as_deref())
+            .is_some_and(|(a, b)| a.eq_ignore_ascii_case(b));
+    if email.is_some() && !is_self {
+        // The admin's address replaces any change the person had waiting.
+        tx.cancel_email_change(&target.id).await?;
+    }
     let mut ended = 0;
     if updated.status == UserStatus::Disabled && target.status == UserStatus::Active {
         // Disabling signs them out everywhere at once; their tokens stop working because every
@@ -457,24 +548,48 @@ async fn update(
             summary,
         )
         .await;
+    // The old address hears that it no longer gets the account's mail.
+    if address_changed
+        && state.mail.is_on()
+        && let Some(old) = &target.email
+        && let Some(new) = &updated.email
+    {
+        let letter =
+            quark_mail::email_changed_letter(&crate::mail::site(&state), &updated.username, new);
+        crate::mail::send_later(&state, old.clone(), letter, "email changed");
+    }
     state
         .hub
         .changed("users", Some(&updated.id), Some(&updated.username));
     Ok(Json(state.user_view(&updated)))
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InviteQuery {
+    /// Email the link when email is on. Defaults to true.
+    #[serde(default = "yes")]
+    send_email: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
 async fn invite(
     State(state): State<AppState>,
     Admin(auth): Admin,
     Path(username): Path<String>,
+    Query(q): Query<InviteQuery>,
 ) -> ApiResult<Json<Invite>> {
     let mut tx = state.store.begin().await?;
     let user = tx
         .user_by_username(&username)
         .await?
         .ok_or_else(|| no_user(&username))?;
-    let (row, url) = new_invite(&state, &mut tx, &user, auth.username()).await?;
+    let (row, url) = new_invite(&state, &mut tx, &user, auth.username(), INVITE_TTL).await?;
     tx.commit().await?;
+    let delivery = email_invite(&state, &auth.user, &user, &row, &url, q.send_email).await;
     state
         .audit(
             &auth.actor(),
@@ -482,13 +597,16 @@ async fn invite(
             Some(&user.username),
             AuditOutcome::Ok,
             format!(
-                "{} made a new link for {} to set a password, ending earlier ones.",
+                "{} made a new link for {} to set a password, ending earlier ones{}.",
                 auth.username(),
-                user.username
+                user.username,
+                delivery_words(&delivery),
             ),
         )
         .await;
-    Ok(Json(row.to_invite(Some(url))))
+    let mut invite = row.to_invite(Some(url));
+    invite.email = Some(delivery);
+    Ok(Json(invite))
 }
 
 #[derive(Debug, Deserialize)]

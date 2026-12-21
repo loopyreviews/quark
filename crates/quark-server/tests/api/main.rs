@@ -13,6 +13,7 @@ mod images;
 mod invites;
 mod jobs;
 mod login;
+mod mail;
 mod pipelines;
 mod resources;
 mod scopes;

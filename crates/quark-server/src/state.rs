@@ -37,6 +37,8 @@ pub struct Inner {
     pub clock: Arc<dyn Clock>,
     pub passwords: Passwords,
     pub limiter: Limiter,
+    /// Email: the mailer in use and where its settings came from.
+    pub mail: crate::mail::Mail,
     pub token_use: TokenUse,
     /// Nudges for the controllers: a handler that changes work wakes the controller that acts on
     /// it instead of waiting for its timer.
@@ -111,6 +113,7 @@ impl AppState {
         let seams = Seams::default();
         let extensions = Extensions::default();
         let modules = crate::ext::all(&parts.config);
+        let mail = crate::mail::Mail::new(&parts.config)?;
         for m in &modules {
             m.register(&seams, &extensions);
         }
@@ -123,6 +126,7 @@ impl AppState {
             clock: parts.clock,
             passwords: Passwords::default(),
             limiter: Limiter::default(),
+            mail,
             token_use: TokenUse::default(),
             wake: Wake::default(),
             admission: tokio::sync::Mutex::new(()),
@@ -133,6 +137,7 @@ impl AppState {
             settings: RwLock::new(Arc::new(settings)),
             shutdown,
         }));
+        crate::mail::load(&state).await?;
         let generated_setup_token = crate::auth::setup::prepare(&state).await?;
         Ok((
             state,

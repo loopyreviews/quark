@@ -32,6 +32,7 @@ pub mod hub;
 pub mod idempotency;
 mod images;
 pub mod keys;
+pub mod mail;
 pub mod middleware;
 pub mod observability;
 pub mod seams;

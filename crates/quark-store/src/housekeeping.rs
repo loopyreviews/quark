@@ -39,6 +39,8 @@ pub struct Housekeeping {
     pub sessions: u64,
     pub device_codes: u64,
     pub invites: u64,
+    /// Changes of address whose link expired unopened.
+    pub email_changes: u64,
     pub idempotency_keys: u64,
     pub audit_entries: u64,
 }
@@ -48,6 +50,7 @@ impl Housekeeping {
         self.sessions
             + self.device_codes
             + self.invites
+            + self.email_changes
             + self.idempotency_keys
             + self.audit_entries
     }
@@ -75,6 +78,11 @@ async fn run(c: &mut SqliteConnection, now: DateTime<Utc>, r: Retention) -> Resu
     .execute(&mut *c)
     .await?
     .rows_affected();
+    let email_changes = sqlx::query("DELETE FROM email_changes WHERE expires_at <= ?")
+        .bind(ms(now))
+        .execute(&mut *c)
+        .await?
+        .rows_affected();
     let idempotency_keys = sqlx::query("DELETE FROM idempotency_keys WHERE created_at <= ?")
         .bind(before(now, r.idempotency))
         .execute(&mut *c)
@@ -89,6 +97,7 @@ async fn run(c: &mut SqliteConnection, now: DateTime<Utc>, r: Retention) -> Resu
         sessions,
         device_codes,
         invites,
+        email_changes,
         idempotency_keys,
         audit_entries,
     })
@@ -138,6 +147,7 @@ mod tests {
         }
         s.replace_invite(&NewInvite {
             id: new_id(IdKind::Invite),
+            kind: quark_model::InviteKind::Reset,
             user_id: g.id.clone(),
             hash: "inv".into(),
             created_by: "ada".into(),
@@ -164,6 +174,15 @@ mod tests {
             Duration::from_secs(1),
             Duration::from_secs(1),
         )
+        .await
+        .unwrap();
+        s.replace_email_change(&crate::NewEmailChange {
+            user_id: g.id.clone(),
+            hash: "ec".into(),
+            new_email: "grace@new.example.com".into(),
+            created_at: t0(),
+            expires_at: at(100),
+        })
         .await
         .unwrap();
         for secs in [0, 4000] {
@@ -195,11 +214,12 @@ mod tests {
                 sessions: 1,
                 device_codes: 1,
                 invites: 1,
+                email_changes: 1,
                 idempotency_keys: 1,
                 audit_entries: 1,
             }
         );
-        assert_eq!(done.total(), 5);
+        assert_eq!(done.total(), 6);
         assert!(
             s.session_with_user("live", at(4000))
                 .await

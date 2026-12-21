@@ -9,6 +9,7 @@ members = [
     "crates/quark-gateway",
     "crates/quark-cloudflare",
     "crates/quark-observe",
+    "crates/quark-mail",
     "crates/quark-server",
     "crates/quark-cli",
 ]
@@ -70,6 +71,7 @@ quark-registry = { path = "crates/quark-registry" }
 quark-gateway = { path = "crates/quark-gateway" }
 quark-cloudflare = { path = "crates/quark-cloudflare" }
 quark-observe = { path = "crates/quark-observe" }
+quark-mail = { path = "crates/quark-mail" }
 
 [profile.dev]
 opt-level = 1

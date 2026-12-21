@@ -1,0 +1,22 @@
+[package]
+name = "quark-mail"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+description = "Email for Quark: SMTP and Amazon SES transports, a file and a capture transport, and the templates."
+
+[dependencies]
+base64.workspace = true
+hmac.workspace = true
+# rustls with the ring provider only: the image has neither an aws-lc toolchain nor OpenSSL.
+# Server certificates are checked against the system's roots, like the rest of the workspace.
+lettre = { version = "0.11", default-features = false, features = ["builder", "smtp-transport", "tokio1", "tokio1-rustls", "ring", "rustls-platform-verifier"] }
+rand.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

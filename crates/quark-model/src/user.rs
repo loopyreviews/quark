@@ -3,6 +3,7 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::mail::Delivery;
 use crate::policy::{Policy, PolicyPatch, Role};
 use crate::resources::DurationSecs;
 use crate::usage::UsageSummary;
@@ -23,6 +24,10 @@ pub struct User {
     pub username: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub email: Option<String>,
+    /// The address is known to be theirs: an admin set it, or they opened a link mailed to it.
+    /// Password reset links are mailed only to a confirmed address.
+    #[serde(default)]
+    pub email_confirmed: bool,
     pub display_name: String,
     pub role: Role,
     pub status: UserStatus,
@@ -52,6 +57,60 @@ pub struct Me {
     /// Present when the request was authenticated by an API token rather than a browser session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub token: Option<Token>,
+    /// A change of their own address waiting for the link mailed to the new address.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_email: Option<PendingEmail>,
+}
+
+/// A new address waiting to be confirmed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingEmail {
+    pub email: String,
+    pub expires_at: DateTime<Utc>,
+}
+
+/// Changing one's own address. Needs the current password.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChangeEmail {
+    pub email: String,
+    pub password: String,
+}
+
+/// What became of a change of address: waiting for the link mailed to it (email on), or made at
+/// once (email off).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum EmailChange {
+    Pending {
+        email: String,
+        expires_at: DateTime<Utc>,
+    },
+    Changed {
+        email: String,
+    },
+}
+
+/// The token of a link that confirms an address.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConfirmEmail {
+    pub token: String,
+}
+
+/// The address a link confirmed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ConfirmedEmail {
+    pub username: String,
+    pub email: String,
+}
+
+/// Asks for a password reset link by email. The answer is the same whatever the account.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ForgotPassword {
+    /// A username or an email address.
+    pub login: String,
 }
 
 /// An admin creating a user. With a password the account is ready; without, an invite link is returned.
@@ -69,6 +128,13 @@ pub struct CreateUser {
     pub password: Option<String>,
     #[serde(default)]
     pub overrides: PolicyPatch,
+    /// Email the invite link to `email` when email is on. Defaults to true.
+    #[serde(default = "yes")]
+    pub send_email: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// The result of creating a user.
@@ -78,6 +144,9 @@ pub struct CreatedUser {
     /// A one-time link for the user to choose their password, when none was given.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub invite_url: Option<String>,
+    /// Whether the link was emailed, when there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub invite_email: Option<Delivery>,
 }
 
 /// Changes to a user. Users may change their own email and display name; the rest is for admins.
@@ -217,10 +286,23 @@ pub struct CreatedToken {
 /// The prefix of every Quark API token, so secret scanners and people can recognise one.
 pub const TOKEN_PREFIX: &str = "qk_";
 
+/// What a link to choose a password is for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum InviteKind {
+    /// The first password of a new account.
+    #[default]
+    Invite,
+    /// A new password for an account that has one.
+    Reset,
+}
+
 /// An invite or a password reset that has not been used yet.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Invite {
     pub id: String,
+    #[serde(default)]
+    pub kind: InviteKind,
     pub username: String,
     pub created_by: String,
     pub created_at: DateTime<Utc>,
@@ -228,6 +310,9 @@ pub struct Invite {
     /// Only present in the response that created it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
+    /// Whether the link was emailed. Only present in the response that created it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<Delivery>,
 }
 
 /// Starts signing a command-line client in from a browser.
@@ -343,6 +428,7 @@ mod tests {
         let c: CreateUser = serde_json::from_str(r#"{"username":"grace"}"#).unwrap();
         assert_eq!(c.role, Role::Member);
         assert!(c.overrides.is_empty());
+        assert!(c.send_email, "an invite is emailed unless asked not to");
         assert!(
             serde_json::from_str::<CreateUser>(r#"{"username":"grace","admin":true}"#).is_err()
         );
