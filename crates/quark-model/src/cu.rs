@@ -26,8 +26,9 @@ impl Cu {
         self.0
     }
 
+    /// To four decimal places. Never negative zero, which would print as `-0`.
     pub fn rounded(self) -> f64 {
-        (self.0 * 10_000.0).round() / 10_000.0
+        (self.0 * 10_000.0).round() / 10_000.0 + 0.0
     }
 }
 
@@ -37,7 +38,14 @@ impl fmt::Display for Cu {
         if v == v.trunc() {
             write!(f, "{v:.0}")
         } else {
-            write!(f, "{}", format!("{v:.2}").trim_end_matches('0'))
+            // 96.999 is "97.00" to two places: trim the dot with the zeros.
+            write!(
+                f,
+                "{}",
+                format!("{v:.2}")
+                    .trim_end_matches('0')
+                    .trim_end_matches('.')
+            )
         }
     }
 }
@@ -344,5 +352,8 @@ mod tests {
         assert_eq!(Cu(12.0).to_string(), "12");
         assert_eq!(Cu(2.5).to_string(), "2.5");
         assert_eq!(Cu(1.0 / 3.0).to_string(), "0.33");
+        assert_eq!(Cu(96.999).to_string(), "97");
+        assert_eq!(Cu(-0.00001).to_string(), "0");
+        assert_eq!(serde_json::to_string(&Cu(-0.0)).unwrap(), "0.0");
     }
 }
