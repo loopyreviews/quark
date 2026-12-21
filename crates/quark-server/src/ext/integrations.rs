@@ -1,13 +1,11 @@
-//! The integrations module slot. Cloudflare integrations. Registers `crate::seams::Integrations` so services can be published.
-//!
-//! Not built yet: this build has no integrations module, so the slot offers nothing.
+//! The integrations module slot: the domains services are published under, the Cloudflare reconciler and the tunnel connectors. See [`crate::exposure`].
 
 use std::sync::Arc;
 
 use super::Module;
 use crate::config::Config;
 
-/// The integrations module for this configuration, or `None` when there is none.
-pub fn module(_config: &Config) -> Option<Arc<dyn Module>> {
-    None
+/// The integrations module for this configuration. Always present.
+pub fn module(config: &Config) -> Option<Arc<dyn Module>> {
+    Some(Arc::new(crate::exposure::IntegrationsModule::new(config)))
 }

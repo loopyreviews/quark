@@ -358,6 +358,18 @@ impl FakeCluster {
         }
     }
 
+    /// The plan a pod was created from, as submitted.
+    pub fn plan_of(&self, ns: &str, name: &str) -> Option<PodPlan> {
+        self.lock().pods.get(&key(ns, name)).map(|p| p.plan.clone())
+    }
+
+    /// The data of an opaque secret.
+    pub fn secret_data(&self, ns: &str, name: &str) -> Option<BTreeMap<String, Vec<u8>>> {
+        let s = self.lock();
+        let data = s.secrets.get(&key(ns, name))?.data.clone()?;
+        Some(data.into_iter().map(|(k, v)| (k, v.0)).collect())
+    }
+
     /// Simulate a disappearance outside Quark.
     pub fn lose_pod(&self, ns: &str, name: &str) {
         self.lock().remove(&key(ns, name), false)

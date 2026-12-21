@@ -45,6 +45,13 @@ pub trait Module: Send + Sync {
         Router::new()
     }
 
+    /// Takes what the module needs before the server starts serving, like its own ports. A
+    /// failure stops the server from starting; its message names the setting to fix. Runs once,
+    /// after the state is built and before [`Module::start`].
+    fn prepare(&self, _state: &AppState) -> anyhow::Result<()> {
+        Ok(())
+    }
+
     /// Starts background tasks. Each must end when the server shuts down
     /// ([`AppState::shutdown_signal`]).
     fn start(&self, _state: &AppState) -> Vec<JoinHandle<()>> {

@@ -6,7 +6,7 @@
 //! public hostname, `<label>.<domain>` or `expose.hostname`, under a domain of a ready integration
 //! the owner may use. Hostnames are unique across the platform.
 
-use quark_model::{ApiError, ServiceSpec, ServiceUrl, Violation, ids};
+use quark_model::{ApiError, Expose, ServiceSpec, ServiceUrl, Violation, ids};
 use quark_store::{RouteRow, StoreError, Tx, UserRow};
 
 use crate::error::AppError;
@@ -43,6 +43,26 @@ pub fn url_of(state: &AppState, route: &RouteRow) -> String {
     format!("http://{}", route.hostname)
 }
 
+/// The hostnames Quark itself answers on: the dashboard's and the registry's. No service or
+/// control may take one of them, whatever its owner may publish on.
+pub fn own_hostnames(state: &AppState) -> Vec<String> {
+    let c = &state.config;
+    let mut out = Vec::new();
+    for url in [&c.base_url, &c.api_internal_url] {
+        if let Some(h) = url.host_str() {
+            out.push(h.to_ascii_lowercase());
+        }
+    }
+    for host in [&c.registry.push_host, &c.registry.pull_host] {
+        if let Some(h) = host_of(&format!("http://{host}")) {
+            out.push(h.to_ascii_lowercase());
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
 /// The routes a service with `spec` owned by `owner` should have. Refuses a public service when
 /// no integration is ready, a hostname under a domain the owner cannot use, and a hostname that
 /// is taken by something else.
@@ -52,16 +72,29 @@ pub async fn plan_routes(
     spec: &ServiceSpec,
     service_id: &str,
 ) -> Result<Vec<RouteRow>, AppError> {
+    plan_routes_for(state, owner, SERVICE, &spec.name, &spec.expose, service_id).await
+}
+
+/// [`plan_routes`] for anything that gets hostnames the way a service does, like a control:
+/// `kind` is the route kind, `name` the thing's name.
+pub async fn plan_routes_for(
+    state: &AppState,
+    owner: &UserRow,
+    kind: &str,
+    name: &str,
+    expose: &Expose,
+    target_id: &str,
+) -> Result<Vec<RouteRow>, AppError> {
     let now = state.now();
-    let label = ids::service_host_label(&spec.name, &owner.username);
+    let label = ids::service_host_label(name, &owner.username);
     let mut routes = Vec::new();
     if let Some(url) = private_url(state, &label)
         && let Some(hostname) = host_of(&url)
     {
         routes.push(RouteRow {
             hostname,
-            kind: SERVICE.into(),
-            target_id: service_id.into(),
+            kind: kind.into(),
+            target_id: target_id.into(),
             user_id: owner.id.clone(),
             public: false,
             integration_id: None,
@@ -69,7 +102,7 @@ pub async fn plan_routes(
             created_at: now,
         });
     }
-    if spec.expose.public {
+    if expose.public {
         let domains = state
             .seams
             .integrations()
@@ -83,7 +116,7 @@ pub async fn plan_routes(
             .hint("Connect Cloudflare under integrations, or ask an admin to connect one for the platform. Without expose.public the service still gets its private address.")
             .into());
         }
-        let (hostname, integration) = match &spec.expose.hostname {
+        let (hostname, integration) = match &expose.hostname {
             Some(h) => {
                 let h = h.to_ascii_lowercase();
                 let Some(d) = domains
@@ -111,8 +144,8 @@ pub async fn plan_routes(
         };
         routes.push(RouteRow {
             hostname,
-            kind: SERVICE.into(),
-            target_id: service_id.into(),
+            kind: kind.into(),
+            target_id: target_id.into(),
             user_id: owner.id.clone(),
             public: true,
             integration_id: Some(integration),
@@ -120,9 +153,21 @@ pub async fn plan_routes(
             created_at: now,
         });
     }
+    let own = own_hostnames(state);
     for r in &routes {
+        if own.contains(&r.hostname) {
+            return Err(ApiError::validation(vec![Violation::new(
+                "expose.hostname",
+                "hostname_reserved",
+                format!(
+                    "The hostname {} is Quark's own address, so nothing else can be published on it.",
+                    r.hostname
+                ),
+            )])
+            .into());
+        }
         if let Some(existing) = state.store.route(&r.hostname).await?
-            && existing.target_id != service_id
+            && existing.target_id != target_id
         {
             return Err(taken(&r.hostname));
         }
