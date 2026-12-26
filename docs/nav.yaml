@@ -7,7 +7,7 @@
 #   icon         a Tabler outline icon (web/node_modules/@tabler/icons/icons/outline/<icon>.svg)
 #   description  one sentence: the page's meta description, its search entry, llms.txt and cards
 
-repository: https://github.com/loopyreviews/quark
+repository: https://github.com/breezyindustries/quark
 
 groups:
   - title: Get started

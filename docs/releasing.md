@@ -26,7 +26,7 @@ system, where its tarball is, its SHA-256 and its size:
   "version": "0.2.0",
   "assets": {
     "aarch64-apple-darwin": {
-      "url": "https://github.com/loopyreviews/quark/releases/download/v0.2.0/quark-0.2.0-aarch64-apple-darwin.tar.gz",
+      "url": "https://github.com/breezyindustries/quark/releases/download/v0.2.0/quark-0.2.0-aarch64-apple-darwin.tar.gz",
       "sha256": "the tarball's SHA-256, 64 hex digits",
       "size": 3984512
     }
@@ -35,7 +35,7 @@ system, where its tarball is, its SHA-256 and its size:
 ```
 
 The command asks for it at
-`https://github.com/loopyreviews/quark/releases/latest/download/latest.json`, which GitHub
+`https://github.com/breezyindustries/quark/releases/latest/download/latest.json`, which GitHub
 answers with the file of the release it calls the latest. So the release marked latest is the one
 every installed copy moves to, and a copy only ever moves to a higher version than its own.
 
@@ -74,13 +74,13 @@ every installed copy moves to, and a copy only ever moves to a higher version th
    fetched the formula, which it does every hour, and at once when its workflow is started:
 
    ```sh
-   gh workflow run update.yml --repo loopyreviews/homebrew-quark
+   gh workflow run update.yml --repo breezyindustries/homebrew-quark
    quark update --check
    quark update
    ```
 
 The same tag also starts the image workflow, which publishes the server's image under the tag's
-name, `ghcr.io/loopyreviews/quark:v0.2.1`.
+name, `ghcr.io/breezyindustries/quark:v0.2.1`.
 
 ## What the workflow does
 
@@ -126,8 +126,8 @@ the command's own code.
 
 ## The Homebrew tap
 
-`brew install loopyreviews/quark/quark` reads the formula `Formula/quark.rb` in the repository
-`loopyreviews/homebrew-quark`: Homebrew finds the tap `loopyreviews/quark` in the repository of
+`brew install breezyindustries/quark/quark` reads the formula `Formula/quark.rb` in the repository
+`breezyindustries/homebrew-quark`: Homebrew finds the tap `breezyindustries/quark` in the repository of
 that owner named `homebrew-quark`. The formula is written for each release from
 [`deploy/homebrew/quark.rb.in`](../deploy/homebrew/quark.rb.in) and published with it as
 `quark.rb`. A change made to it in the tap is lost with the next release: change the template.
@@ -144,7 +144,7 @@ a fix for an older line never reaches it.
 Once, before the first release, from a checkout of this repository:
 
 ```sh
-gh repo create loopyreviews/homebrew-quark --public --clone \
+gh repo create breezyindustries/homebrew-quark --public --clone \
     --description "Homebrew tap for the quark command"
 mkdir -p homebrew-quark/.github/workflows
 cp deploy/homebrew/tap/README.md homebrew-quark/
@@ -164,8 +164,8 @@ Until the tap has the new formula, `quark update` on a Homebrew installation say
 still has the old version. Start the tap's workflow and read what its run says:
 
 ```sh
-gh workflow run update.yml --repo loopyreviews/homebrew-quark
-gh run list --repo loopyreviews/homebrew-quark --limit 1
+gh workflow run update.yml --repo breezyindustries/homebrew-quark
+gh run list --repo breezyindustries/homebrew-quark --limit 1
 ```
 
 GitHub turns a repository's scheduled workflows off after 60 days without activity in it, which
@@ -173,13 +173,13 @@ a tap sees when releases are further apart than that. Turn the workflow on again
 it:
 
 ```sh
-gh workflow enable update.yml --repo loopyreviews/homebrew-quark
+gh workflow enable update.yml --repo breezyindustries/homebrew-quark
 ```
 
 The formula can also be put there by hand, from a clone of the tap:
 
 ```sh
-curl -fsSLo Formula/quark.rb https://github.com/loopyreviews/quark/releases/download/v0.2.1/quark.rb
+curl -fsSLo Formula/quark.rb https://github.com/breezyindustries/quark/releases/download/v0.2.1/quark.rb
 git commit -m "quark 0.2.1" Formula/quark.rb
 git push
 ```

@@ -62,7 +62,7 @@ file, set `VALUES` to its path, and pass the same `-f "$VALUES"` argument to ins
 
 | Values | Effect |
 |---|---|
-| `image.repository`, `image.tag`, `image.pullPolicy`, `imagePullSecrets` | Default `ghcr.io/loopyreviews/quark:latest`. Use a SHA for reproducible upgrades. Pull policy defaults to `Always` for all containers. Pull secrets are a list of objects with a `name`. |
+| `image.repository`, `image.tag`, `image.pullPolicy`, `imagePullSecrets` | Default `ghcr.io/breezyindustries/quark:latest`. Use a SHA for reproducible upgrades. Pull policy defaults to `Always` for all containers. Pull secrets are a list of objects with a `name`. |
 | `nodeSelector` | Map of node labels. Set before first bind for node-local storage. |
 | `persistence.size`, `persistence.storageClass` | One 20Gi ReadWriteOnce claim by default. An empty class selects the cluster default. |
 | `prometheus.enabled`, `grafana.enabled` | Both default to true. Switch either off independently or use [minimal.yaml](../deploy/examples/minimal.yaml). |

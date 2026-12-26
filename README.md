@@ -47,7 +47,7 @@ quark service create --name demo --image ada/demo:1 --port 8080 --cpu 1 --memory
 [Quickstart](docs/guide/getting-started.md):
 
 ```sh
-brew install loopyreviews/quark/quark
+brew install breezyindustries/quark/quark
 quark auth login --server https://quark.example.com
 quark doctor
 quark whoami

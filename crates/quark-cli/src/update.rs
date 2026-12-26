@@ -919,15 +919,15 @@ fn replace(running: &Running, feed: &Feed, feed_url: &str) -> Result<()> {
 // Updating through Homebrew
 // ---------------------------------------------------------------------------------------------
 
-/// The formula's full name, `user/tap/formula`, from the repository: `loopyreviews/quark` on
-/// GitHub is the tap `loopyreviews/quark` (the repository `homebrew-quark`) and its formula
+/// The formula's full name, `user/tap/formula`, from the repository: `breezyindustries/quark` on
+/// GitHub is the tap `breezyindustries/quark` (the repository `homebrew-quark`) and its formula
 /// `quark`.
 pub fn formula() -> String {
     let owner = REPOSITORY
         .trim_end_matches('/')
         .rsplit('/')
         .nth(1)
-        .unwrap_or("loopyreviews");
+        .unwrap_or("breezyindustries");
     format!("{owner}/{FORMULA}/{FORMULA}")
 }
 
@@ -1568,7 +1568,7 @@ mod tests {
         );
         touch(
             "cargo/.crates.toml",
-            "[v1]\n\"quark-cli 0.2.0 (git+https://github.com/loopyreviews/quark#0123abcd)\" = [\"quark\"]\n",
+            "[v1]\n\"quark-cli 0.2.0 (git+https://github.com/breezyindustries/quark#0123abcd)\" = [\"quark\"]\n",
         );
         assert_eq!(
             Install::detect(&installed),
@@ -1821,10 +1821,10 @@ mod tests {
 
     #[test]
     fn the_formula_is_named_in_full() {
-        assert_eq!(formula(), "loopyreviews/quark/quark");
+        assert_eq!(formula(), "breezyindustries/quark/quark");
         assert_eq!(
             FEED,
-            "https://github.com/loopyreviews/quark/releases/latest/download/latest.json"
+            "https://github.com/breezyindustries/quark/releases/latest/download/latest.json"
         );
     }
 }

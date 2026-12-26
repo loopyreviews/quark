@@ -10,7 +10,7 @@ wrong, dry runs, and retries that cannot create anything twice. The
 The [quickstart](getting-started.md) installs the command and signs in. In short:
 
 ```sh
-brew install loopyreviews/quark/quark
+brew install breezyindustries/quark/quark
 quark auth login --server https://quark.example.com
 quark doctor
 ```
@@ -202,7 +202,7 @@ How a copy is updated depends on how it was installed, which `quark update --che
 
 | this copy | `quark update` |
 |---|---|
-| installed with Homebrew | runs `brew update`, then `brew upgrade loopyreviews/quark/quark` |
+| installed with Homebrew | runs `brew update`, then `brew upgrade breezyindustries/quark/quark` |
 | a release's executable, in a directory you can write to | downloads the release for this system, checks its size and SHA-256 against what the release names, and puts it in place of the old one in one step |
 | a release's executable, anywhere else | changes nothing, and prints the command that replaces it |
 | built from source, with `cargo install` or in a build directory | changes nothing, and says how to build the new version |

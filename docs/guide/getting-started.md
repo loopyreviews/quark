@@ -13,27 +13,27 @@ gives you an invite link.
    <!-- tabs -->
 
    ```sh title="Homebrew"
-   brew install loopyreviews/quark/quark
+   brew install breezyindustries/quark/quark
    ```
 
    ```sh title="From a release"
-   # The newest version is at https://github.com/loopyreviews/quark/releases/latest
+   # The newest version is at https://github.com/breezyindustries/quark/releases/latest
    version=0.2.1
    # Or x86_64-apple-darwin, aarch64-unknown-linux-musl, x86_64-unknown-linux-musl.
    target=aarch64-apple-darwin
    # Any directory of yours that is on your PATH.
    dir=~/.local/bin
    mkdir -p "$dir"
-   curl -fsSL "https://github.com/loopyreviews/quark/releases/download/v$version/quark-$version-$target.tar.gz" \
+   curl -fsSL "https://github.com/breezyindustries/quark/releases/download/v$version/quark-$version-$target.tar.gz" \
        | tar -xzf - -C "$dir" quark
    ```
 
    ```sh title="From source"
-   cargo install --locked --git https://github.com/loopyreviews/quark quark-cli
+   cargo install --locked --git https://github.com/breezyindustries/quark quark-cli
    ```
 
    ```sh title="From the image (Linux)"
-   docker create --name quark-cli ghcr.io/loopyreviews/quark:latest
+   docker create --name quark-cli ghcr.io/breezyindustries/quark:latest
    docker cp quark-cli:/usr/local/bin/quark ./quark
    docker rm quark-cli
    ```

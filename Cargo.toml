@@ -19,7 +19,7 @@ version = "0.2.1"
 edition = "2024"
 license = "MIT"
 publish = false
-repository = "https://github.com/loopyreviews/quark"
+repository = "https://github.com/breezyindustries/quark"
 
 [workspace.dependencies]
 anyhow = "1"

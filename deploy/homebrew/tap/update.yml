@@ -5,7 +5,7 @@
 # is for a higher version than the formula this tap has. It runs every hour, and at once when it
 # is started by hand:
 #
-#   gh workflow run update.yml --repo loopyreviews/homebrew-quark
+#   gh workflow run update.yml --repo breezyindustries/homebrew-quark
 #
 # So the tap takes what a release says, and nothing outside this repository can write to it.
 #
@@ -26,7 +26,7 @@ concurrency:
 
 env:
   # The repository whose releases this tap installs.
-  SOURCE: https://github.com/loopyreviews/quark
+  SOURCE: https://github.com/breezyindustries/quark
 
 jobs:
   update:

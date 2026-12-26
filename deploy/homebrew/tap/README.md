@@ -1,10 +1,10 @@
 # homebrew-quark
 
-The Homebrew tap of [`quark`](https://github.com/loopyreviews/quark), the command for a Quark
+The Homebrew tap of [`quark`](https://github.com/breezyindustries/quark), the command for a Quark
 cluster.
 
 ```sh
-brew install loopyreviews/quark/quark
+brew install breezyindustries/quark/quark
 ```
 
 Installed this way, `quark` keeps itself up to date through Homebrew: it looks for a newer
