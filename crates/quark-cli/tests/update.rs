@@ -1307,6 +1307,30 @@ fn a_homebrew_installation_is_upgraded_by_homebrew() {
     assert!(!q.path("elsewhere/bin/ran").exists());
 }
 
+/// A tap keeps its name when its repository moves to another owner, and Homebrew refuses the
+/// name of a tap it does not have.
+#[test]
+fn a_homebrew_installation_is_upgraded_from_the_tap_it_came_from() {
+    let fake = Fake::start();
+    publish(&fake, NEW, &tarball(NEW));
+    let q = brewed(&fake);
+    write(q.home.path(), "brew/tap-is-current", "");
+    write(
+        q.home.path(),
+        &format!("brew/Cellar/quark/{THIS}/INSTALL_RECEIPT.json"),
+        r#"{"source": {"tap": "ada/quark", "spec": "stable"}}"#,
+    );
+    let r = q.run(&["update"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(
+        brew_log(&q),
+        [
+            "update|no_auto_update=unset|no_ask=1|git_prompt=0",
+            "upgrade ada/quark/quark|no_auto_update=1|no_ask=1|git_prompt=0",
+        ]
+    );
+}
+
 #[test]
 fn a_homebrew_upgrade_that_does_not_get_there_says_why() {
     let fake = Fake::start();
