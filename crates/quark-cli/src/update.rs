@@ -423,7 +423,10 @@ impl Running {
                     "quark {latest} is out, but Homebrew's brew is not at {}.",
                     brew_path(prefix).display()
                 ),
-                format!("Run: brew update && brew upgrade {}", formula()),
+                format!(
+                    "Run: brew update && brew upgrade {}",
+                    installed_formula(prefix)
+                ),
             ),
             Install::Standalone => match target().map(|t| (t, feed.asset(t))) {
                 Some((_, Ok(asset))) => (
@@ -919,16 +922,55 @@ fn replace(running: &Running, feed: &Feed, feed_url: &str) -> Result<()> {
 // Updating through Homebrew
 // ---------------------------------------------------------------------------------------------
 
-/// The formula's full name, `user/tap/formula`, from the repository: `loopyreviews/quark` on
-/// GitHub is the tap `loopyreviews/quark` (the repository `homebrew-quark`) and its formula
+/// The formula's full name, `user/tap/formula`, from the repository: `breezyindustries/quark` on
+/// GitHub is the tap `breezyindustries/quark` (the repository `homebrew-quark`) and its formula
 /// `quark`.
 pub fn formula() -> String {
     let owner = REPOSITORY
         .trim_end_matches('/')
         .rsplit('/')
         .nth(1)
-        .unwrap_or("loopyreviews");
+        .unwrap_or("breezyindustries");
     format!("{owner}/{FORMULA}/{FORMULA}")
+}
+
+/// The part of the receipt Homebrew keeps in a keg (`INSTALL_RECEIPT.json`) that says which tap
+/// the formula came from.
+#[derive(Deserialize)]
+struct Receipt {
+    source: ReceiptSource,
+}
+
+#[derive(Deserialize)]
+struct ReceiptSource {
+    tap: String,
+}
+
+/// The full name of the formula the copy in `prefix` was installed from.
+///
+/// That is not always [`formula`]: a tap keeps the name it was added under when its repository
+/// moves to another owner. Homebrew refuses a full name whose tap it does not have, so a copy
+/// asks for the one it came from, and GitHub's redirect keeps that tap up to date.
+fn installed_formula(prefix: &Path) -> String {
+    let receipt = prefix
+        .join("opt")
+        .join(FORMULA)
+        .join("INSTALL_RECEIPT.json");
+    read_json::<Receipt>(&receipt)
+        .map(|receipt| receipt.source.tap)
+        .filter(|tap| is_tap(tap))
+        .map_or_else(formula, |tap| format!("{tap}/{FORMULA}"))
+}
+
+/// True for a tap's name, `user/tap`, and for nothing `brew` could read as an option or a path.
+fn is_tap(name: &str) -> bool {
+    let word = |w: &str| {
+        w.starts_with(|c: char| c.is_ascii_alphanumeric())
+            && w.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+    };
+    name.split_once('/')
+        .is_some_and(|(user, tap)| word(user) && word(tap))
 }
 
 /// The `brew` of the Homebrew a Cellar belongs to. Never the one on `PATH`: that can be a
@@ -976,10 +1018,10 @@ fn brew(prefix: &Path, args: &[&str], quiet: bool) -> Command {
 /// nothing newer than what is installed. That is not a failure of the command; the caller sees
 /// it in the version returned.
 fn brew_upgrade(prefix: &Path, quiet: bool) -> Result<Version> {
+    let name = installed_formula(prefix);
     let failed = |what: &str, why: String| {
         CliError::local(format!("Homebrew could not {what}: {why}.")).hint(format!(
-            "Run it yourself to see why: brew update && brew upgrade {}",
-            formula()
+            "Run it yourself to see why: brew update && brew upgrade {name}"
         ))
     };
     let run = |what: &str, cmd: &mut Command| match run_for(cmd, BREW_TIMEOUT) {
@@ -991,7 +1033,6 @@ fn brew_upgrade(prefix: &Path, quiet: bool) -> Result<Version> {
             format!("{} did not start ({e})", brew_path(prefix).display()),
         )),
     };
-    let name = formula();
     run(
         "update itself and its taps",
         &mut brew(prefix, &["update"], quiet),
@@ -1568,7 +1609,7 @@ mod tests {
         );
         touch(
             "cargo/.crates.toml",
-            "[v1]\n\"quark-cli 0.2.0 (git+https://github.com/loopyreviews/quark#0123abcd)\" = [\"quark\"]\n",
+            "[v1]\n\"quark-cli 0.2.0 (git+https://github.com/breezyindustries/quark#0123abcd)\" = [\"quark\"]\n",
         );
         assert_eq!(
             Install::detect(&installed),
@@ -1821,10 +1862,33 @@ mod tests {
 
     #[test]
     fn the_formula_is_named_in_full() {
-        assert_eq!(formula(), "loopyreviews/quark/quark");
+        assert_eq!(formula(), "breezyindustries/quark/quark");
         assert_eq!(
             FEED,
-            "https://github.com/loopyreviews/quark/releases/latest/download/latest.json"
+            "https://github.com/breezyindustries/quark/releases/latest/download/latest.json"
         );
+    }
+
+    #[test]
+    fn a_homebrew_copy_is_named_after_the_tap_it_came_from() {
+        let tmp = tempfile::tempdir().unwrap();
+        let keg = tmp.path().join("opt").join(FORMULA);
+        std::fs::create_dir_all(&keg).unwrap();
+        assert_eq!(installed_formula(tmp.path()), formula(), "no receipt");
+        for (receipt, want) in [
+            (r#"{"source": {"tap": "ada/quark"}}"#, "ada/quark/quark"),
+            (r#"{"source": {"tap": "ada/tools"}}"#, "ada/tools/quark"),
+            // A receipt that names no tap, or something that is not one.
+            (r#"{"source": {"tap": null}}"#, &formula()),
+            (r#"{"source": {"tap": "quark"}}"#, &formula()),
+            (r#"{"source": {"tap": "--force/quark"}}"#, &formula()),
+            (r#"{"source": {"tap": "../quark"}}"#, &formula()),
+            (r#"{"source": {"tap": "ada/quark/more"}}"#, &formula()),
+            ("{}", &formula()),
+            ("not JSON", &formula()),
+        ] {
+            std::fs::write(keg.join("INSTALL_RECEIPT.json"), receipt).unwrap();
+            assert_eq!(installed_formula(tmp.path()), want, "{receipt}");
+        }
     }
 }

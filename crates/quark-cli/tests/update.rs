@@ -739,7 +739,7 @@ fn a_copy_built_from_source_is_left_alone() {
     write(
         installed.home.path(),
         "cargo/.crates.toml",
-        "[v1]\n\"quark-cli 0.2.0 (git+https://github.com/loopyreviews/quark#0123abcd)\" = [\"quark\"]\n",
+        "[v1]\n\"quark-cli 0.2.0 (git+https://github.com/breezyindustries/quark#0123abcd)\" = [\"quark\"]\n",
     );
 
     let cases = [
@@ -759,7 +759,7 @@ fn a_copy_built_from_source_is_left_alone() {
             &installed,
             "this copy was installed with cargo install",
             "was installed with cargo install, which quark does not replace.",
-            "Run: cargo install --locked --git https://github.com/loopyreviews/quark quark-cli",
+            "Run: cargo install --locked --git https://github.com/breezyindustries/quark quark-cli",
         ),
     ];
     for (q, reason, message, hint) in cases {
@@ -1294,7 +1294,7 @@ fn a_homebrew_installation_is_upgraded_by_homebrew() {
         brew_log(&q),
         [
             "update|no_auto_update=unset|no_ask=1|git_prompt=0",
-            "upgrade loopyreviews/quark/quark|no_auto_update=1|no_ask=1|git_prompt=0",
+            "upgrade breezyindustries/quark/quark|no_auto_update=1|no_ask=1|git_prompt=0",
         ]
     );
     assert_eq!(state(&q)["outcome"], "updated");
@@ -1305,6 +1305,30 @@ fn a_homebrew_installation_is_upgraded_by_homebrew() {
         std::fs::read(env!("CARGO_BIN_EXE_quark")).unwrap()
     );
     assert!(!q.path("elsewhere/bin/ran").exists());
+}
+
+/// A tap keeps its name when its repository moves to another owner, and Homebrew refuses the
+/// name of a tap it does not have.
+#[test]
+fn a_homebrew_installation_is_upgraded_from_the_tap_it_came_from() {
+    let fake = Fake::start();
+    publish(&fake, NEW, &tarball(NEW));
+    let q = brewed(&fake);
+    write(q.home.path(), "brew/tap-is-current", "");
+    write(
+        q.home.path(),
+        &format!("brew/Cellar/quark/{THIS}/INSTALL_RECEIPT.json"),
+        r#"{"source": {"tap": "ada/quark", "spec": "stable"}}"#,
+    );
+    let r = q.run(&["update"]);
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert_eq!(
+        brew_log(&q),
+        [
+            "update|no_auto_update=unset|no_ask=1|git_prompt=0",
+            "upgrade ada/quark/quark|no_auto_update=1|no_ask=1|git_prompt=0",
+        ]
+    );
 }
 
 #[test]
@@ -1357,7 +1381,7 @@ fn a_homebrew_upgrade_that_does_not_get_there_says_why() {
         );
         assert_eq!(
             e["hint"],
-            "Run it yourself to see why: brew update && brew upgrade loopyreviews/quark/quark"
+            "Run it yourself to see why: brew update && brew upgrade breezyindustries/quark/quark"
         );
         assert_eq!(state(&q)["outcome"], "failed");
         std::fs::remove_file(marker).unwrap();
@@ -1381,7 +1405,7 @@ fn a_homebrew_upgrade_that_does_not_get_there_says_why() {
     assert_eq!(e["message"], format!("quark {NEW} is out, but {missing}."));
     assert_eq!(
         e["hint"],
-        "Run: brew update && brew upgrade loopyreviews/quark/quark"
+        "Run: brew update && brew upgrade breezyindustries/quark/quark"
     );
     assert!(
         !q.path("elsewhere/bin/ran").exists(),
@@ -1434,7 +1458,7 @@ fn a_homebrew_installation_updates_itself_in_the_background() {
         brew_log(&q),
         [
             "update|no_auto_update=unset|no_ask=1|git_prompt=0",
-            "upgrade loopyreviews/quark/quark|no_auto_update=1|no_ask=1|git_prompt=0",
+            "upgrade breezyindustries/quark/quark|no_auto_update=1|no_ask=1|git_prompt=0",
         ]
     );
     assert_eq!(notice(&q), json!({"from": THIS, "to": NEW}));
@@ -1456,7 +1480,7 @@ fn a_homebrew_installation_updates_itself_in_the_background() {
         brew_log(&q),
         [
             "update|no_auto_update=1|no_ask=1|git_prompt=0",
-            "upgrade loopyreviews/quark/quark|no_auto_update=1|no_ask=1|git_prompt=0",
+            "upgrade breezyindustries/quark/quark|no_auto_update=1|no_ask=1|git_prompt=0",
         ]
     );
 }

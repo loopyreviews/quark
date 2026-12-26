@@ -5,4 +5,4 @@ type: application
 version: 0.2.1
 appVersion: "0.2.1"
 sources:
-  - https://github.com/loopyreviews/quark
+  - https://github.com/breezyindustries/quark

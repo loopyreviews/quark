@@ -7,7 +7,7 @@
 # SHA256SUMS is the file a release publishes (deploy/release/assemble.sh writes it), with a
 # line "SUM  quark-VERSION-TARGET.tar.gz" for every tarball the template names. The release
 # workflow publishes the result with the release as quark.rb, and the tap fetches it from there
-# (deploy/homebrew/tap), which is where `brew install loopyreviews/quark/quark` finds it.
+# (deploy/homebrew/tap), which is where `brew install breezyindustries/quark/quark` finds it.
 set -euo pipefail
 
 if [ $# -ne 2 ] || [ ! -f "$2" ]; then

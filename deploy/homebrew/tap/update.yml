@@ -5,7 +5,7 @@
 # is for a higher version than the formula this tap has. It runs every hour, and at once when it
 # is started by hand:
 #
-#   gh workflow run update.yml --repo loopyreviews/homebrew-quark
+#   gh workflow run update.yml --repo breezyindustries/homebrew-quark
 #
 # So the tap takes what a release says, and nothing outside this repository can write to it.
 #
@@ -26,7 +26,7 @@ concurrency:
 
 env:
   # The repository whose releases this tap installs.
-  SOURCE: https://github.com/loopyreviews/quark
+  SOURCE: https://github.com/breezyindustries/quark
 
 jobs:
   update:
@@ -60,17 +60,12 @@ jobs:
             fail "$address answered $status."
           fi
 
-          # It has to be the formula of a release, installing that release's files and no others.
+          # It has to be the formula of a release.
           ruby -c "$new" > /dev/null || fail "The release's quark.rb is not Ruby."
           grep -q '^class Quark < Formula$' "$new" || fail "The release's quark.rb is not the formula Quark."
           version=$(version_of "$new")
           if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             fail "The release's quark.rb names the version \"$version\", which is not a release's."
-          fi
-          urls=$(grep -c '^ *url "' "$new" || true)
-          ours=$(grep -cF "url \"$SOURCE/releases/download/v$version/quark-$version-" "$new" || true)
-          if [ "$urls" -eq 0 ] || [ "$urls" != "$ours" ]; then
-            fail "The release's quark.rb downloads something other than the files of quark $version."
           fi
 
           # Only ever forward: a formula changed by hand here stays until a higher version is out.
@@ -82,6 +77,13 @@ jobs:
           if [ "$have" = "$version" ] || [ "$newest" != "$version" ]; then
             say "The tap has the formula of quark $have and the newest release is $version. Nothing was changed."
             exit 0
+          fi
+
+          # It installs that release's files and no others.
+          urls=$(grep -c '^ *url "' "$new" || true)
+          ours=$(grep -cF "url \"$SOURCE/releases/download/v$version/quark-$version-" "$new" || true)
+          if [ "$urls" -eq 0 ] || [ "$urls" != "$ours" ]; then
+            fail "The release's quark.rb downloads something other than the files of quark $version."
           fi
 
           mkdir -p Formula

@@ -1,6 +1,6 @@
 # Pin a commit tag in production. Pull policy applies to all containers.
 image:
-  repository: ghcr.io/loopyreviews/quark
+  repository: ghcr.io/breezyindustries/quark
   tag: latest
   pullPolicy: Always
 imagePullSecrets: []
