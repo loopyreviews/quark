@@ -187,6 +187,7 @@ formula_of 999.0.0
 formula_of 1000.0.0
 formula_of 1001.0.0-rc.1
 sed 's|url "https://[^/]*/|url "https://example.com/|' "$temp/quark-1000.0.0.rb" > "$temp/elsewhere.rb"
+sed 's|url "https://[^/]*/|url "https://example.com/|' "$temp/quark.rb" > "$temp/moved.rb"
 # The same formula without its last line, the `end` of the class: no longer Ruby.
 sed '$d' "$temp/quark-1000.0.0.rb" > "$temp/cut-short.rb"
 
@@ -197,6 +198,9 @@ expect "the tap did not take the release's formula" tap_has 1 "quark $version"
 expect "the tap's formula is not the release's" cmp -s "$temp/quark.rb" "$temp/tap/Formula/quark.rb"
 expect "the tap's workflow fails on the release it already has" tap "$temp/quark.rb"
 expect "the tap took the same release twice" tap_has 1 "quark $version"
+# A release keeps the addresses it was published with when the repository moves to another owner.
+expect "the tap's workflow fails on the release it has, published under another address" tap "$temp/moved.rb"
+expect "the tap took the same release from another address" tap_has 1 "quark $version"
 expect "the tap's workflow fails on an older release" tap "$temp/quark-0.0.1.rb"
 expect "the tap went back to an older release" tap_has 1 "quark $version"
 expect "the tap's workflow fails on a newer release" tap "$temp/quark-999.0.0.rb"
